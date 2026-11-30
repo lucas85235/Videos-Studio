@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from studio.core.project import ops as ops_mod
 from studio.core.project import service
@@ -88,30 +88,65 @@ def numbered_outline(doc: ProjectDoc, lang: str, max_chars: int = 110) -> tuple[
     return "\n".join(lines), scene_ids, segment_ids
 
 
-def flat_to_ops(flat: list[dict[str, Any]]) -> list[Any]:
-    """Converte operações 'achatadas' (todos os campos anuláveis) em operações tipadas e validadas."""
-    raw: list[dict[str, Any]] = []
+def _validation_text(exc: Exception) -> str:
+    """O motivo curto de uma operação recusada (o 1º erro do pydantic, sem o link da documentação)."""
+    if isinstance(exc, ValidationError) and exc.errors():
+        first = exc.errors()[0]
+        where = ".".join(str(p) for p in first.get("loc", ())[1:] if not isinstance(p, int))
+        return f"{where}: {first.get('msg', 'inválido')}" if where else str(first.get("msg", "inválido"))
+    return str(exc)[:300]
+
+
+def flat_to_ops(flat: list[dict[str, Any]], rejected: list[dict[str, str]] | None = None) -> list[Any]:
+    """Converte operações 'achatadas' (todos os campos anuláveis) em operações tipadas e validadas.
+
+    Sem `rejected`, a primeira operação inválida derruba a proposta inteira com `OpError` (nunca o `ValidationError` cru
+    do pydantic, que a rota não trata e virava erro 500). Com a lista, a operação inválida (campo obrigatório faltando,
+    nome desconhecido, `value_json` quebrado) sai com o motivo e as outras ficam.
+    """
+    out: list[Any] = []
     for item in flat:
         name = item.get("op")
-        cls = _OP_CLASSES.get(name or "")
-        if cls is None:
-            raise OpError(f"operação desconhecida: {name}")
-        fields = set(cls.model_fields)
-        data: dict[str, Any] = {"op": name}
-        for key, value in item.items():
-            if key in ("op", "value_json") or value is None or key not in fields:
-                continue
-            data[key] = value
-        if name == "set_style":
-            try:
-                data["value"] = json.loads(item.get("value_json") or "null")
-            except json.JSONDecodeError as exc:
-                raise OpError(f"value_json inválido em set_style: {exc}") from exc
-        if name in ("set_scene_motion", "set_scene_transition"):
-            key = "motion" if name == "set_scene_motion" else "transition"
-            data.setdefault(key, None)
-        raw.append(data)
-    return parse_ops(raw)
+        try:
+            cls = _OP_CLASSES.get(name or "")
+            if cls is None:
+                raise OpError(f"operação desconhecida: {name}")
+            fields = set(cls.model_fields)
+            data: dict[str, Any] = {"op": name}
+            for key, value in item.items():
+                if key in ("op", "value_json") or value is None or key not in fields:
+                    continue
+                data[key] = value
+            if name == "set_style":
+                try:
+                    data["value"] = json.loads(item.get("value_json") or "null")
+                except json.JSONDecodeError as exc:
+                    raise OpError(f"value_json inválido em set_style: {exc}") from exc
+            if name in ("set_scene_motion", "set_scene_transition"):
+                key = "motion" if name == "set_scene_motion" else "transition"
+                data.setdefault(key, None)
+            out.extend(parse_ops([data]))
+        except (OpError, ValidationError) as exc:
+            reason = _validation_text(exc)
+            if rejected is None:
+                raise OpError(f"{name or '?'}: {reason}") from exc
+            rejected.append({"op": str(name or "?"), "error": reason, "reason": str(item.get("reason") or "")})
+    return out
+
+
+def _applicable(doc: ProjectDoc, ops: list[Any], style: StyleSpec, rejected: list[dict[str, str]]) -> list[Any]:
+    """As operações que valem no documento, na ordem: a que esbarra no documento (cena que não existe, item travado,
+    estilo inválido) sai com o motivo em `rejected`, e as outras continuam na proposta."""
+    kept: list[Any] = []
+    for op in ops:
+        try:
+            apply_ops(doc, [*kept, op], style)
+        except OpError as exc:
+            rejected.append({"op": str(getattr(op, "op", "?")), "error": str(exc)[:300],
+                             "reason": str(getattr(op, "reason", "") or "")})
+            continue
+        kept.append(op)
+    return kept
 
 
 def _llm(task: str, system: str, prompt: str, schema: dict[str, Any], context: dict[str, Any], project_id: str | None):
@@ -171,13 +206,25 @@ Instrução do usuário: {instruction}"""
     }
     result, provider_id = _llm("edit", EDIT_SYSTEM, prompt, EDIT_SCHEMA, context, project_id)
     flat = result.data.get("ops", [])
-    ops = flat_to_ops(flat) if flat else []
-    new_doc = apply_ops(doc, ops, get_style(doc.style_id)) if ops else doc
+    # Operação que não fecha (campo obrigatório faltando, cena inexistente) sai da proposta com o motivo: o resto do
+    # pedido continua de pé, em vez de a proposta inteira cair num erro 500.
+    rejected: list[dict[str, str]] = []
+    ops = flat_to_ops(flat, rejected) if flat else []
+    base_style = get_style(doc.style_id)
+    ops = _applicable(doc, ops, base_style, rejected) if ops else []
+    new_doc = apply_ops(doc, ops, base_style) if ops else doc
     # A edição aplicada refaz a prévia (narração pela voz local, sem cota).
     estimate = plan(project_id, doc=new_doc, mode="preview") if ops else None
+    summary = result.data.get("summary", "")
+    if rejected:
+        head_text = ("Uma operação proposta pela IA ficou de fora porque não vale" if len(rejected) == 1
+                     else f"{len(rejected)} operações propostas pela IA ficaram de fora porque não valem")
+        detail = "; ".join(f"{r['op']} ({r['error']})" for r in rejected[:3])
+        summary = f"{summary}\n\n{head_text}: {detail}".strip()
     return {
-        "summary": result.data.get("summary", ""),
+        "summary": summary,
         "ops": [op.model_dump(mode="json") for op in ops],
+        "rejected": rejected,
         "estimate": estimate,
         "provider": provider_id,
         "base_version": head,

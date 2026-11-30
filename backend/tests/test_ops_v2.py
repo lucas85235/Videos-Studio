@@ -165,3 +165,38 @@ def test_card_without_background_turned_image_asks_for_an_image():
     assert text.visual.type == "none"
     prompt = _apply(doc, {"op": "update_scene_prompt", "scene_id": "scn_stat", "prompt": "a crowd"}).scene("scn_stat")
     assert prompt.visual.type == "ai_image" and prompt.visual.prompt == "a crowd"
+
+
+def _flat(**fields) -> dict:
+    item = {key: None for key in FLAT_OP_FIELDS}
+    item.update(fields)
+    return item
+
+
+def test_invalid_op_from_the_agent_is_dropped_not_a_500():
+    # O caso do QA: "falas do personagem com outra voz" virou update_segment_text sem `text` e a proposta inteira caía
+    # num ValidationError do pydantic (erro 500 na tela). Agora a op inválida sai com o motivo e a válida fica.
+    rejected: list[dict] = []
+    ops = flat_to_ops([_flat(op="update_segment_text", segment_id="seg_a", lang="pt-BR", reason="voz do personagem"),
+                       _flat(op="set_scene_motion", scene_id="scn_root", motion="drift", reason="mexer")], rejected)
+    assert [op.op for op in ops] == ["set_scene_motion"]
+    assert [r["op"] for r in rejected] == ["update_segment_text"]
+    assert "text" in rejected[0]["error"] and rejected[0]["reason"] == "voz do personagem"
+    # Sem a lista, a proposta cai com OpError (a rota responde 422), nunca com o ValidationError cru.
+    with pytest.raises(OpError, match="update_segment_text"):
+        flat_to_ops([_flat(op="update_segment_text", segment_id="seg_a", lang="pt-BR")])
+    unknown: list[dict] = []
+    assert flat_to_ops([_flat(op="set_speaker_voice")], unknown) == []
+    assert unknown[0]["error"] == "operação desconhecida: set_speaker_voice"
+
+
+def test_op_that_does_not_fit_the_document_is_dropped():
+    from studio.core.agent.editor import _applicable
+    from studio.core.styles.library import get_style
+
+    ops = parse_ops([{"op": "set_scene_motion", "scene_id": "scn_nao_existe", "motion": "drift"},
+                     {"op": "set_scene_motion", "scene_id": "scn_root", "motion": "drift"}])
+    rejected: list[dict] = []
+    kept = _applicable(_doc(), ops, get_style("misterios-short"), rejected)
+    assert [op.scene_id for op in kept] == ["scn_root"]
+    assert rejected[0]["op"] == "set_scene_motion" and "scn_nao_existe" in rejected[0]["error"]
