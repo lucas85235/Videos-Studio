@@ -3,6 +3,7 @@ import {
   CircleX,
   FileText,
   Film,
+  Gamepad2,
   Languages,
   LayoutGrid,
   MonitorPlay,
@@ -29,6 +30,7 @@ const JOB_ICONS: Record<string, LucideIcon> = {
   autopilot: Wand2,
   publish_youtube: Upload,
   video_research: Telescope,
+  video_library: Gamepad2,
 };
 
 const FAILURE_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -73,6 +75,7 @@ export const JobsDock: React.FC<{ collapsed?: boolean; onNavigate?: () => void }
     if (job.project_id) return `/projetos/${job.project_id}`;
     // A pesquisa de vídeos é por canal, sem projeto: leva para a tela da pesquisa daquele canal.
     if (job.kind === 'video_research' && typeof job.payload?.channel_id === 'string') return `/pesquisa?canal=${encodeURIComponent(job.payload.channel_id)}`;
+    if (job.kind === 'video_library') return '/videos';
     return '/';
   };
 

@@ -38,6 +38,8 @@ MIN_STEP = 0.02
 MIN_SPEECH_S = 1.0
 ALPHA = 0.5
 """Peso da medida nova na razão aprendida (média móvel)."""
+MAX_SAMPLES = 60
+"""Medidas já contadas que cada par guarda (as mais antigas saem)."""
 _LOCK = threading.Lock()
 
 
@@ -69,21 +71,28 @@ def clamp(tempo: float) -> float:
 
 
 def learn(preview_key: str, final_key: str, preview_s: float, final_s: float) -> None:
-    """Atualiza a razão final/prévia do par de vozes com uma medida (as somas dos trechos com as duas gravações)."""
+    """Atualiza a razão final/prévia do par de vozes com uma medida (as somas dos trechos com as duas gravações). A
+    mesma medida só conta uma vez: cada prévia de um projeto já gravado a repetia, o peso do par crescia sozinho, a
+    média do provedor andava e a prévia dos outros projetos mudava de duração a cada build (achado de 30/11)."""
     if preview_s < MIN_SPEECH_S or final_s < MIN_SPEECH_S:
         return
     ratio = final_s / preview_s
     if not 1 / MAX_TEMPO <= ratio <= 1 / MIN_TEMPO:
         return  # medida fora do que a prévia aplicaria: não vale como referência
     key = f"{preview_key} > {final_key}"
+    sample = f"{preview_s:.2f}/{final_s:.2f}"
     with _LOCK:
         data = load()
         pairs = data.setdefault("pairs", {})
         entry = pairs.get(key) or {}
+        samples = [s for s in entry.get("samples") or [] if isinstance(s, str)]
+        if sample in samples:
+            return
         n = int(entry.get("n") or 0)
         old = float(entry.get("ratio") or ratio)
         value = ratio if n == 0 else old + ALPHA * (ratio - old)
         pairs[key] = {"preview": preview_key, "final": final_key, "ratio": round(value, 4), "n": n + 1,
+                      "samples": [*samples, sample][-MAX_SAMPLES:],
                       "updated": datetime.now(UTC).isoformat(timespec="seconds")}
         path = _path()
         try:

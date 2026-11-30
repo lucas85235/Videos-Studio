@@ -22,6 +22,7 @@ from studio.api import (
     routes_checks,
     routes_comments,
     routes_edit,
+    routes_editor,
     routes_factcheck,
     routes_import,
     routes_instagram,
@@ -37,6 +38,7 @@ from studio.api import (
     routes_series,
     routes_shorts,
     routes_video,
+    routes_videos,
     routes_visual,
 )
 from studio.config import REPO_ROOT, get_settings
@@ -117,8 +119,10 @@ def create_app() -> FastAPI:
     app.include_router(routes_import.router)
     app.include_router(routes_video.router)
     app.include_router(routes_characters.router)
+    app.include_router(routes_videos.router)  # Meus vídeos: a biblioteca do usuário por canal
     app.include_router(routes_background.router)  # vídeo de fundo (gameplay) do projeto e do canal
     app.include_router(routes_edit.router)  # editor automático: reeditar (ADR 0004)
+    app.include_router(routes_editor.router)  # a tela Timeline
     # Caixa de comentários do YouTube
     app.include_router(routes_comments.router)
 

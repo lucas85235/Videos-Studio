@@ -1,0 +1,591 @@
+/* Tela Timeline: a grade (mídia, vídeo, detalhes e timeline) e as faixas. O resto usa o Tailwind do app. */
+
+.ed {
+  --ed-timeline: min(54vh, 510px);
+  --ed-heads: 112px;
+  display: grid;
+  height: 100%;
+  min-height: 0;
+  grid-template: 48px minmax(0, 1fr) auto / 288px minmax(0, 1fr) 320px;
+  grid-template-areas: 'top top top' 'bin stage insp' 'tl tl tl';
+  background: var(--color-canvas);
+  font-size: 13px;
+}
+.ed-top {
+  grid-area: top;
+}
+.ed-bin {
+  grid-area: bin;
+  min-height: 0;
+}
+.ed-stage {
+  grid-area: stage;
+}
+.ed-insp {
+  grid-area: insp;
+  min-height: 0;
+}
+.ed-tl {
+  grid-area: tl;
+  position: relative;
+  display: flex;
+  min-height: 0;
+  max-height: var(--ed-timeline);
+  flex-direction: column;
+  border-top: 1px solid var(--color-line-strong);
+  background: var(--color-panel);
+}
+
+/* Janela estreita: mídia e detalhes viram gavetas por cima do vídeo. */
+@media (max-width: 1120px) {
+  .ed {
+    --ed-heads: 44px;
+    grid-template-columns: 0 minmax(0, 1fr) 0;
+  }
+  .ed-bin,
+  .ed-insp {
+    position: absolute;
+    grid-row: 2 / 3;
+    grid-column: 1 / -1;
+    top: 0;
+    bottom: 0;
+    z-index: 30;
+    width: min(320px, 86vw);
+    display: none;
+    box-shadow: 0 0 40px #000;
+  }
+  .ed-bin {
+    left: 0;
+  }
+  .ed-insp {
+    right: 0;
+  }
+  .ed-bin[data-open],
+  .ed-insp[data-open] {
+    display: flex;
+  }
+}
+@media (max-width: 640px) {
+  .ed {
+    --ed-timeline: 300px;
+  }
+}
+
+/* Alça de altura entre o vídeo e a timeline. */
+.ed-grip {
+  position: absolute;
+  top: -5px;
+  right: 0;
+  left: 0;
+  z-index: 12;
+  height: 10px;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.ed-grip:hover::after,
+.ed-grip:focus-visible::after {
+  position: absolute;
+  top: 4px;
+  right: 0;
+  left: 0;
+  height: 2px;
+  background: var(--color-accent);
+  content: '';
+}
+
+/* Minimapa. */
+.ed-mini {
+  position: relative;
+  height: 36px;
+  margin: 4px 10px 4px calc(var(--ed-heads) + 10px);
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--color-card);
+  cursor: pointer;
+  touch-action: none;
+}
+.ed-mini-seg {
+  position: absolute;
+  top: 0;
+  height: 12px;
+  overflow: hidden;
+  border-left: 1px solid var(--color-line-strong);
+  padding-left: 3px;
+  color: var(--color-subtle);
+  font-size: 10px;
+  line-height: 12px;
+  white-space: nowrap;
+}
+.ed-mini-shot {
+  position: absolute;
+  top: 13px;
+  bottom: 4px;
+}
+.ed-mini-warn {
+  position: absolute;
+  top: 13px;
+  bottom: 0;
+  width: 2px;
+  background: #fde047;
+}
+.ed-mini-win {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border: 2px solid var(--color-accent);
+  border-radius: 5px;
+  background: rgb(245 165 36 / 0.1);
+}
+.ed-mini-head {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: #fff;
+  pointer-events: none;
+}
+
+/* Área das faixas: cabeçalhos à esquerda, rolagem horizontal à direita. */
+.ed-body {
+  display: grid;
+  min-height: 0;
+  flex: 1;
+  grid-template-columns: var(--ed-heads) minmax(0, 1fr);
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.ed-heads {
+  border-right: 1px solid var(--color-line);
+  background: var(--color-panel);
+}
+.ed-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--color-line);
+  padding: 0 8px;
+  color: var(--color-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+@media (max-width: 1120px) {
+  .ed-head {
+    justify-content: center;
+    padding: 0;
+  }
+  .ed-head span {
+    display: none;
+  }
+}
+.ed-scroll {
+  position: relative;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+}
+.ed-inner {
+  position: relative;
+  user-select: none;
+}
+.ed-ruler {
+  position: relative;
+  height: 24px;
+  border-bottom: 1px solid var(--color-line);
+  cursor: pointer;
+  touch-action: none;
+}
+.ed-ruler span {
+  position: absolute;
+  top: 4px;
+  height: 20px;
+  border-left: 1px solid var(--color-line-strong);
+  padding-left: 3px;
+  color: var(--color-subtle);
+  font-size: 10.5px;
+  pointer-events: none;
+}
+.ed-warn {
+  position: absolute;
+  top: 2px;
+  z-index: 3;
+  width: 18px;
+  height: 20px;
+  margin-left: -9px;
+  background: var(--color-panel);
+  color: #fde047;
+}
+.ed-track {
+  position: relative;
+  border-bottom: 1px solid var(--color-line);
+}
+.ed-track[data-drop] {
+  background: rgb(245 165 36 / 0.12);
+  box-shadow: inset 0 0 0 1px var(--color-accent);
+}
+.ed-hint {
+  position: absolute;
+  inset: 3px 6px;
+  display: flex;
+  align-items: center;
+  overflow: clip;
+  border: 1px dashed var(--color-line-strong);
+  border-radius: 5px;
+  padding: 0 8px;
+  color: var(--color-subtle);
+  font-size: 11.5px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+/* Cena. */
+.ed-scene {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  overflow: hidden;
+  border: 1px solid #000;
+  border-radius: 5px;
+  background: var(--color-raised);
+  cursor: pointer;
+}
+.ed-scene[data-over] {
+  box-shadow: inset 0 0 0 3px var(--color-accent);
+}
+.ed-scene[data-selected],
+.ed-item[data-selected],
+.ed-narr[data-selected],
+.ed-music[data-selected] {
+  z-index: 4;
+  outline: 2px solid var(--color-accent);
+  outline-offset: -1px;
+}
+.ed-shot {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  overflow: hidden;
+  border-left: 1px dashed rgb(255 255 255 / 0.35);
+  background: #111114 left center / auto 100% repeat-x;
+}
+.ed-shot[data-first] {
+  border-left: 0;
+}
+.ed-shot[data-card] {
+  background: repeating-linear-gradient(135deg, #1c1c22 0 8px, #202028 8px 16px);
+}
+.ed-shot[data-dim]::after {
+  position: absolute;
+  inset: 0;
+  background: rgb(9 9 11 / 0.55);
+  content: '';
+}
+.ed-shot[data-selected] {
+  box-shadow: inset 0 0 0 2px var(--color-accent-strong);
+}
+.ed-shot img {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  max-width: none;
+  object-fit: cover;
+  pointer-events: none;
+}
+.ed-prov {
+  position: absolute;
+  top: 0;
+  z-index: 2;
+  height: 4px;
+  pointer-events: none;
+}
+.ed-label {
+  position: absolute;
+  right: 4px;
+  bottom: 2px;
+  left: 4px;
+  z-index: 2;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 1.3;
+  pointer-events: none;
+  text-overflow: ellipsis;
+  text-shadow:
+    0 1px 3px #000,
+    0 0 2px #000;
+  white-space: nowrap;
+}
+.ed-badge {
+  position: absolute;
+  top: 7px;
+  right: 3px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 0.7);
+  padding: 0 4px;
+  font-size: 10px;
+  pointer-events: none;
+}
+.ed-badge[data-left] {
+  right: auto;
+  left: 3px;
+}
+/* Borda entre duas cenas: a área de pegar é maior que a linha. */
+.ed-cut {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 6;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.ed-cut:hover::after,
+.ed-cut:focus-visible::after,
+.ed-cut[data-dragging]::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(50% - 1.5px);
+  width: 3px;
+  border-radius: 2px;
+  background: var(--color-accent);
+  content: '';
+}
+
+/* Etiquetas: textos, reações, efeitos. */
+.ed-item {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  overflow: hidden;
+  border: 1px solid rgb(0 0 0 / 0.5);
+  border-radius: 5px;
+  padding: 0 5px;
+  color: #0b0b0d;
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: grab;
+  touch-action: none;
+}
+.ed-item[data-static] {
+  cursor: pointer;
+}
+.ed-item[data-dragging] {
+  z-index: 8;
+  cursor: grabbing;
+  opacity: 0.85;
+}
+.ed-item[data-far] {
+  padding: 0;
+  opacity: 0.8;
+}
+.ed-item[data-off] {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+.ed-item img {
+  width: 24px;
+  height: 24px;
+  margin-left: -3px;
+  flex: none;
+  border-radius: 3px;
+  object-fit: cover;
+}
+
+/* Narração. */
+.ed-narr {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  overflow: hidden;
+  border: 1px solid #1f4a3f;
+  border-radius: 5px;
+  background: #12231f;
+  cursor: pointer;
+}
+.ed-narr[data-estimated] {
+  border-style: dashed;
+  border-color: #7a6a1f;
+  background: #221f12;
+}
+.ed-narr svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.ed-narr p {
+  position: absolute;
+  right: 4px;
+  bottom: 1px;
+  left: 5px;
+  overflow: hidden;
+  color: #b6e7d6;
+  font-size: 10.5px;
+  pointer-events: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ed-word {
+  position: absolute;
+  top: 2px;
+  border-left: 1px solid rgb(52 211 153 / 0.35);
+  padding-left: 2px;
+  color: #d7f5ea;
+  font-size: 10.5px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.ed-music {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  overflow: hidden;
+  border: 1px solid #4c3f86;
+  border-radius: 5px;
+  background: #1b1630;
+  padding: 0 6px;
+  color: #c9c0ff;
+  font-size: 11px;
+  line-height: 20px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ed-drop {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  z-index: 2;
+  background: var(--color-canvas);
+}
+.ed-sfx {
+  position: absolute;
+  top: 6px;
+  width: 11px;
+  height: 11px;
+  margin-left: -5px;
+  border-radius: 50%;
+  background: #f0abfc;
+  cursor: pointer;
+}
+.ed-sfx[data-auto] {
+  background: #7c6f86;
+  cursor: default;
+}
+.ed-caption {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #1f2937;
+  padding: 0 4px;
+  color: #cbd5e1;
+  font-size: 10.5px;
+  line-height: 17px;
+  white-space: nowrap;
+}
+
+/* Cursor do vídeo. */
+.ed-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 9;
+  width: 1px;
+  background: #fff;
+  pointer-events: none;
+  will-change: transform;
+}
+.ed-playhead::before {
+  position: absolute;
+  top: 0;
+  left: -5px;
+  border: 5px solid transparent;
+  border-top: 8px solid #fff;
+  content: '';
+}
+/* Onde o corte ou o efeito vai cair, enquanto se arrasta. */
+.ed-ghost {
+  position: absolute;
+  top: 24px;
+  bottom: 0;
+  z-index: 8;
+  width: 0;
+  border-left: 2px dashed var(--color-accent);
+  pointer-events: none;
+}
+.ed-tip {
+  position: fixed;
+  z-index: 60;
+  border: 1px solid var(--color-accent);
+  border-radius: 6px;
+  background: #000;
+  padding: 2px 8px;
+  font-size: 12px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+/* Biblioteca de mídia. */
+.ed-media {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  background: var(--color-card);
+  cursor: grab;
+  text-align: left;
+}
+.ed-media:hover,
+.ed-media:focus-visible {
+  border-color: var(--color-accent);
+}
+.ed-media img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #0c0c0f;
+  object-fit: cover;
+  pointer-events: none;
+}
+.ed-media[data-square] img {
+  aspect-ratio: 1;
+  object-fit: contain;
+}
+.ed-media b {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 4px 6px;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.ed-media i {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 0.75);
+  padding: 0 4px;
+  font-size: 11px;
+  font-style: normal;
+}
+.ed-media u {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 4px;
+  height: 100%;
+}

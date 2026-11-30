@@ -14,6 +14,9 @@ import { useBackendEvents } from './useEvents';
 const ProjectsPage = lazy(() => import('./pages/Projects').then((m) => ({ default: m.ProjectsPage })));
 const NewProjectPage = lazy(() => import('./pages/NewProject').then((m) => ({ default: m.NewProjectPage })));
 const ProjectPage = lazy(() => import('./pages/ProjectPage').then((m) => ({ default: m.ProjectPage })));
+// A Timeline ocupa a janela inteira (sem a barra lateral).
+const EditorPage = lazy(() => import('./pages/editor/EditorPage').then((m) => ({ default: m.EditorPage })));
+const FULL_SCREEN = /^\/projetos\/[^/]+\/timeline\/?$/;
 const StylesPage = lazy(() => import('./pages/Styles').then((m) => ({ default: m.StylesPage })));
 const StyleEditorPage = lazy(() => import('./pages/StyleEditor').then((m) => ({ default: m.StyleEditorPage })));
 const ChannelsPage = lazy(() => import('./pages/Channels').then((m) => ({ default: m.ChannelsPage })));
@@ -30,6 +33,8 @@ const MoneyPage = lazy(() => import('./pages/Money').then((m) => ({ default: m.M
 const RadarPage = lazy(() => import('./pages/Radar').then((m) => ({ default: m.RadarPage })));
 const VideoResearchPage = lazy(() => import('./pages/VideoResearch').then((m) => ({ default: m.VideoResearchPage })));
 const ReferencesPage = lazy(() => import('./pages/References').then((m) => ({ default: m.ReferencesPage })));
+// Meus vídeos: a biblioteca do usuário por canal
+const VideosPage = lazy(() => import('./pages/Videos').then((m) => ({ default: m.VideosPage })));
 
 const COLLAPSED_KEY = 'vulto.barraRecolhida';
 
@@ -113,6 +118,7 @@ const DocumentTitle: React.FC = () => {
 export const App: React.FC = () => {
   useBackendEvents();
   const { pathname } = useLocation();
+  const fullScreen = FULL_SCREEN.test(pathname);
   const mainRef = useRef<HTMLElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
@@ -177,11 +183,13 @@ export const App: React.FC = () => {
       </a>
 
       {/* overflow-hidden: o que sobra da barra lateral não deixa a raiz rolar (a raiz rolava 4 px e tudo subia). */}
-      <aside className={`hidden shrink-0 overflow-hidden transition-[width] duration-200 md:block ${collapsed ? 'w-16' : 'w-64'}`} aria-label="Barra lateral">
-        <SidebarBoundary>
-          <Sidebar collapsed={collapsed} mode="desktop" onToggleCollapsed={toggleCollapsed} />
-        </SidebarBoundary>
-      </aside>
+      {fullScreen ? null : (
+        <aside className={`hidden shrink-0 overflow-hidden transition-[width] duration-200 md:block ${collapsed ? 'w-16' : 'w-64'}`} aria-label="Barra lateral">
+          <SidebarBoundary>
+            <Sidebar collapsed={collapsed} mode="desktop" onToggleCollapsed={toggleCollapsed} />
+          </SidebarBoundary>
+        </aside>
+      )}
 
       {drawerOpen ? (
         <div className="fixed inset-0 z-50 md:hidden" role="dialog" aria-modal="true" aria-label="Menu" data-drawer="">
@@ -196,7 +204,7 @@ export const App: React.FC = () => {
 
       {/* Com a gaveta aberta, o resto fica inerte: o Tab não navega atrás do fundo escuro. */}
       <div className="flex min-w-0 flex-1 flex-col" inert={drawerOpen || undefined}>
-        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line bg-panel px-3 md:hidden">
+        <header className={`h-14 shrink-0 items-center gap-2 border-b border-line bg-panel px-3 md:hidden ${fullScreen ? 'hidden' : 'flex'}`}>
           <IconButton
             ref={menuButton}
             label="Abrir menu"
@@ -216,13 +224,14 @@ export const App: React.FC = () => {
         {/* relative: o `main` é o bloco de referência do que é `absolute` lá dentro. Sem ele, o texto só para leitor de
             tela (`sr-only`) no fim de um formulário longo se posicionava pela janela e esticava a página (2833 px em
             /novo): a página ganhava uma segunda rolagem e, rolando, a barra lateral subia junto. */}
-        <main id="conteudo" ref={mainRef} tabIndex={-1} className="@container relative min-w-0 flex-1 scroll-pt-32 overflow-y-auto focus:outline-none">
+        <main id="conteudo" ref={mainRef} tabIndex={-1} className={`@container relative min-w-0 flex-1 scroll-pt-32 focus:outline-none ${fullScreen ? 'overflow-hidden' : 'overflow-y-auto'}`}>
           <RouteErrorBoundary resetKey={pathname}>
             <Suspense fallback={<PageLoading />}>
               <Routes>
                 <Route path="/" element={<ProjectsPage />} />
                 <Route path="/novo" element={<NewProjectPage />} />
                 <Route path="/projetos/:projectId" element={<ProjectPage />} />
+                <Route path="/projetos/:projectId/timeline" element={<EditorPage />} />
                 <Route path="/estilos" element={<StylesPage />} />
                 <Route path="/estilos/:styleId" element={<StyleEditorPage />} />
                 <Route path="/agenda" element={<AgendaPage />} />
@@ -234,6 +243,7 @@ export const App: React.FC = () => {
                 <Route path="/dinheiro" element={<MoneyPage />} />
                 <Route path="/radar" element={<RadarPage />} />
                 <Route path="/pesquisa" element={<VideoResearchPage />} />
+                <Route path="/videos" element={<VideosPage />} />
                 <Route path="/referencias" element={<ReferencesPage />} />
                 <Route path="/canais" element={<ChannelsPage />} />
                 <Route path="/configuracoes" element={<SettingsPage />} />

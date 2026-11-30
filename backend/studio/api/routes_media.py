@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
 import unicodedata
 import uuid
 from collections.abc import Iterator
@@ -27,14 +28,14 @@ from studio.core.project.document import MediaRef, ProjectDoc, RealHint, RealKin
 from studio.core.project.ops import OpError
 from studio.core.project.pool import load_pool
 from studio.core.styles.library import StyleNotFound, get_style
-from studio.media import clips, real_media
+from studio.media import clips, own_videos, real_media
 from studio.media.clips import ClipError
 from studio.media.ffmpeg import FFmpegError
 from studio.media.real_media import SOURCE_LABELS, MediaError
 from studio.media.safe_http import BlockedUrl, FetchError, TooLarge
 from studio.providers import media_search
 from studio.workers.jobs import get_runner
-from studio.workers.pipeline import media_pool
+from studio.workers.pipeline import media_pool, pool_library
 from studio.workers.publish.credits import media_credits
 
 router = APIRouter(prefix="/api/projects", tags=["mídia real"])
@@ -53,13 +54,20 @@ class FoundBody(BaseModel):
 
 
 class AttachBody(BaseModel):
-    via: Literal["candidate", "link", "pool"]
+    via: Literal["candidate", "link", "pool", "video"]
     candidate_id: str | None = Field(default=None, max_length=400)
     pool_id: str | None = Field(default=None, max_length=40)
     """`via="pool"`: o item do acervo do projeto (`pool.json`) que a cena passa a mostrar (trocar candidato)."""
     url: str | None = Field(default=None, max_length=2000)
     kind: RealKind | None = None
     found: FoundBody | None = None
+    video: str | None = Field(default=None, max_length=400)
+    """`via="video"`: um vídeo dos Meus vídeos (`library/videos/<coleção>/<arquivo>`)."""
+    start_s: float = Field(default=0.0, allow_inf_nan=False)
+    dur_s: float | None = Field(default=None, allow_inf_nan=False)
+    """O trecho dele, de 0,5 a 60 s e dentro do arquivo (`own_videos.clip_span`); sem duração, até o fim."""
+    as_image: bool = False
+    """`via="video"` numa cena de cartão: ela vira cena de imagem e mostra o vídeo no lugar do cartão."""
     rebuild: bool = False
 
 
@@ -116,14 +124,16 @@ def _errors() -> Iterator[None]:
         raise HTTPException(status_code=422, detail=message) from exc
 
 
-def _commit_media(project_id: str, scene_id: str, media: MediaRef, warnings: list[str], rebuild: bool) -> dict[str, Any]:
+def _commit_media(project_id: str, scene_id: str, media: MediaRef, warnings: list[str], rebuild: bool, *,
+                  what: str | None = None, as_image: bool = False) -> dict[str, Any]:
     doc, _ = _load(project_id, scene_id)  # de novo: o download pode ter demorado
     with _errors():
-        new_doc = media_edit.attach_media(doc, scene_id, media)
+        new_doc = media_edit.attach_media(doc, scene_id, media, as_image=as_image)
     if media.kind == "news" and new_doc.scene(scene_id).kind != "image":
         warnings = [*warnings, NEWS_ONLY_IMAGE]
     label = media_edit.scene_label(new_doc, scene_id)
-    version = service.commit(project_id, new_doc, f"{label}: mídia real anexada ({SOURCE_LABELS.get(media.source, media.source)})")
+    what = what or f"mídia real anexada ({SOURCE_LABELS.get(media.source, media.source)})"
+    version = service.commit(project_id, new_doc, f"{label}: {what}")
     return {"version": version, "media": media.model_dump(mode="json"), "warnings": list(dict.fromkeys(warnings)),
             **_rebuild(project_id, new_doc, rebuild)}
 
@@ -142,29 +152,45 @@ def media_candidates(project_id: str, scene_id: str, q: str = "", refresh: bool 
 
 @router.post("/{project_id}/scenes/{scene_id}/media")
 def attach_media(project_id: str, scene_id: str, body: AttachBody) -> dict[str, Any]:
-    """Anexa um candidato da busca ou o que um link aponta (página ou imagem)."""
-    doc, scene = _load(project_id, scene_id)
+    """Anexa um candidato da busca, o que um link aponta (página ou imagem), um item do acervo ou um trecho de um
+    vídeo dos Meus vídeos."""
+    doc, _ = _load(project_id, scene_id)
+    media, warnings = resolve_media(project_id, doc, scene_id, body)
+    if body.via == "video":
+        return _commit_media(project_id, scene_id, media, warnings, body.rebuild, what=f"vídeo seu ({media.title})",
+                             as_image=body.as_image)
+    return _commit_media(project_id, scene_id, media, warnings, body.rebuild)
+
+
+def resolve_media(project_id: str, doc: ProjectDoc, scene_id: str, body: AttachBody) -> tuple[MediaRef, list[str]]:
+    """A mídia que o pedido aponta, já baixada ou cortada (com o pôster) na pasta do projeto, e os avisos. Só resolve:
+    não muda o documento nem grava versão, para quem anexa de outro jeito (a Timeline, num commit só com outras
+    mudanças). Levanta `HTTPException`: 404 sem a cena, o item ou o vídeo, 409 na cena travada, 422 e 502 no resto."""
+    try:
+        scene = doc.scene(scene_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="cena não encontrada") from exc
     _editable(scene)
     if body.via == "pool":
-        return _attach_pool(project_id, scene_id, doc, (body.pool_id or "").strip(), body.rebuild)
+        return _resolve_pool(project_id, doc, scene, (body.pool_id or "").strip())
+    if body.via == "video":
+        return _resolve_video(project_id, doc, body), []
     with _errors():
         if body.via == "candidate":
             if not (body.candidate_id or "").strip():
                 raise MediaError("Escolha uma foto.")
-            media, warnings = real_media.media_from_candidate(body.candidate_id.strip(), project_id,  # type: ignore[union-attr]
-                                                              kind=body.kind or "photo")
-        else:
-            url = (body.url or "").strip()
-            if not url:
-                raise MediaError("Cole um link.")
-            kind = body.kind or (scene.real.kind if scene.real is not None else None)
-            media, warnings = real_media.media_from_link(url, project_id, kind=kind, lang=doc.primary_language,
-                                                         found=body.found.model_dump() if body.found else None)
-    return _commit_media(project_id, scene_id, media, warnings, body.rebuild)
+            return real_media.media_from_candidate(body.candidate_id.strip(), project_id,  # type: ignore[union-attr]
+                                                   kind=body.kind or "photo")
+        url = (body.url or "").strip()
+        if not url:
+            raise MediaError("Cole um link.")
+        kind = body.kind or (scene.real.kind if scene.real is not None else None)
+        return real_media.media_from_link(url, project_id, kind=kind, lang=doc.primary_language,
+                                          found=body.found.model_dump() if body.found else None)
 
 
-def _attach_pool(project_id: str, scene_id: str, doc: ProjectDoc, pool_id: str, rebuild: bool) -> dict[str, Any]:
-    """Anexa um item do acervo à cena (baixa ou copia como o anexo automático, com `tier` e `pool_id`)."""
+def _resolve_pool(project_id: str, doc: ProjectDoc, scene: Scene, pool_id: str) -> tuple[MediaRef, list[str]]:
+    """Um item do acervo como mídia da cena (baixa ou copia como o anexo automático, com `tier` e `pool_id`)."""
     if not pool_id:
         raise HTTPException(status_code=422, detail="Escolha um item do acervo.")
     item = load_pool(project_id).item(pool_id)
@@ -175,11 +201,33 @@ def _attach_pool(project_id: str, scene_id: str, doc: ProjectDoc, pool_id: str, 
     except StyleNotFound as exc:
         raise HTTPException(status_code=422, detail=f"estilo não encontrado: {doc.style_id}") from exc
     try:
-        media = media_pool.materialize(item, doc, style, base=doc.scene(scene_id).visual.media)
+        media = media_pool.materialize(item, doc, style, base=scene.visual.media)
     except (OSError, ValueError, MediaError, FetchError, BlockedUrl, TooLarge, ClipError, FFmpegError) as exc:
         raise HTTPException(status_code=422, detail=f"O item {pool_id} não deu para anexar: {exc}") from exc
-    warnings = ["Material oficial: pode gerar reivindicação de Content ID."] if media.editorial else []
-    return _commit_media(project_id, scene_id, media, warnings, rebuild)
+    return media, ["Material oficial: pode gerar reivindicação de Content ID."] if media.editorial else []
+
+
+def _resolve_video(project_id: str, doc: ProjectDoc, body: AttachBody) -> MediaRef:
+    """Um trecho de um vídeo dos Meus vídeos como mídia da cena (o proxy do trecho fica no projeto: a cena não depende
+    mais da biblioteca). De que vídeo e de que segundo ele saiu fica em `candidate_id` (`own_videos.source_of`)."""
+    path = (body.video or "").strip()
+    if not path:
+        raise HTTPException(status_code=422, detail="Escolha um vídeo.")
+    try:
+        own_videos.split_path(path)
+    except own_videos.VideoError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    video = own_videos.get(path)
+    if video is None:
+        raise HTTPException(status_code=404, detail="Este vídeo não está mais nos Meus vídeos.")
+    try:
+        style = get_style(doc.style_id, doc.style_overrides)
+    except StyleNotFound as exc:
+        raise HTTPException(status_code=422, detail=f"estilo não encontrado: {doc.style_id}") from exc
+    try:
+        return pool_library.scene_media(video, project_id, style, body.start_s, body.dur_s)
+    except (OSError, ValueError, ClipError, FFmpegError, subprocess.TimeoutExpired) as exc:
+        raise HTTPException(status_code=422, detail=f"O vídeo “{video.title}” não deu para anexar: {exc}") from exc
 
 
 @router.post("/{project_id}/scenes/{scene_id}/media/upload")

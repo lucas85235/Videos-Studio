@@ -10,7 +10,8 @@ import { E2E_DATA_DIR, E2E_PORT } from './ambiente.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const backend = join(root, 'backend');
-const dist = join(root, 'apps', 'web', 'dist');
+// VS_E2E_DIST: testar uma interface compilada noutra pasta (vite build --outDir), sem mexer na que o app aberto serve.
+const dist = process.env.VS_E2E_DIST ? resolve(process.env.VS_E2E_DIST) : join(root, 'apps', 'web', 'dist');
 
 const sair = (mensagem) => {
   console.error(mensagem);

@@ -845,10 +845,14 @@ def _attach_and_plan(doc: Any, style: Any, pool: Pool) -> tuple[Any, list[Issue]
     fica como estava antes do passo (nada aplicado pela metade) e sai um aviso em português (o detalhe vai para o log).
     Devolve o documento final e os achados."""
     issues: list[Issue] = []
-    # Depois do anexo, a cena que ficou sem material passa pela hierarquia do cartão tipográfico (`typographic`).
+    # Depois do anexo, a cena que ficou sem material passa pela hierarquia do cartão tipográfico (`typographic`). Ela
+    # preenche pelo tema do vídeo, sem olhar a fala: dos Meus vídeos (a biblioteca do canal) só vê os trechos que falam
+    # deste vídeo. O anexo continua com o acervo inteiro: a cena que o storyboard mandou para um trecho ainda acha ele.
     steps = (("anexo do acervo", ATTACH_FAILED, lambda d: media_pool.attach_chosen(d, pool)),
              ("cartões tipográficos", TYPO_FAILED, lambda d: typographic.settle(
-                 d, style, pool, prompts=lambda doc, scenes: typographic.write_prompts(doc, scenes, project_id=doc.id))),
+                 d, style, media_pool.auto_pool(pool, d.title, d.topic),
+                 attach=lambda done: media_pool.attach_chosen(done, pool),
+                 prompts=lambda doc, scenes: typographic.write_prompts(doc, scenes, project_id=doc.id))),
              ("planejador de edição", PLAN_FAILED, lambda d: edit_plan.plan(d, style, pool)))
     for name, failed, step in steps:
         work = doc.model_copy(deep=True)
@@ -975,7 +979,9 @@ def _build(ctx: JobContext, payload: dict[str, Any], mode: str) -> dict[str, Any
     project_id = ctx.project_id
     assert project_id
     version = service.get_project_row(project_id)["current_version"]
-    builder = Builder(project_id, mode=mode, langs=payload.get("langs"), sink=ctx)  # type: ignore[arg-type]
+    # A versão é fixada no começo: uma edição feita com o build correndo não pode sair carimbada nele.
+    builder = Builder(project_id, mode=mode, langs=payload.get("langs"), version=version, sink=ctx,  # type: ignore[arg-type]
+                      keep_voice=bool(payload.get("keep_voice")))
     result = {**builder.run(), "version": version}
     result["built_at"] = utcnow().isoformat()  # ordem de renderização (música sem repetir no canal)
     service.update_settings(project_id, {f"last_{mode}": result})

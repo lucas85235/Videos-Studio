@@ -3,6 +3,7 @@ import {
   CalendarClock,
   Clapperboard,
   Film,
+  Gamepad2,
   Lightbulb,
   MessagesSquare,
   PanelLeftClose,
@@ -46,6 +47,7 @@ const MANAGEMENT: NavDef[] = [
   { to: '/dinheiro', label: 'Dinheiro', icon: Wallet, match: (p) => p.startsWith('/dinheiro') },
 ];
 const LIBRARY: NavDef[] = [
+  { to: '/videos', label: 'Meus vídeos', icon: Gamepad2, match: (p) => p.startsWith('/videos') },
   { to: '/estilos', label: 'Estilos', icon: Palette, match: (p) => p.startsWith('/estilos') },
   { to: '/referencias', label: 'Referências', icon: Film, match: (p) => p.startsWith('/referencias') },
   { to: '/canais', label: 'Canais', icon: Tv, match: (p) => p.startsWith('/canais') },
@@ -78,8 +80,9 @@ const NavItem: React.FC<{ def: NavDef; active: boolean; collapsed: boolean; extr
         to={def.to}
         onClick={onNavigate}
         aria-current={active ? 'page' : undefined}
-        className={`group relative flex h-9 items-center rounded-lg text-sm font-medium transition-colors ${
-          collapsed ? 'mx-auto w-10 justify-center' : 'gap-3 px-2.5'
+        // Janela baixa: itens mais justos, para os 15 caberem (aberta, a 900 px; recolhida, que não rola, a 720 px).
+        className={`group relative flex h-9 items-center rounded-lg text-sm font-medium transition-colors [@media(max-height:940px)]:h-8 ${
+          collapsed ? 'mx-auto w-10 justify-center [@media(max-height:760px)]:h-7!' : 'gap-3 px-2.5'
         } ${
           active
             ? 'bg-raised text-fg before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-accent'
@@ -170,6 +173,7 @@ export const Sidebar: React.FC<{
   );
 
   const creating = pathname === '/novo';
+  const gap = collapsed ? 'mb-4 [@media(max-height:800px)]:mb-2' : 'mb-4';
 
   return (
     <div className="flex h-full flex-col border-r border-line bg-panel">
@@ -216,27 +220,27 @@ export const Sidebar: React.FC<{
 
       {/* py-1: o contorno de foco (2 px + 2 px de afastamento) não é cortado no topo/fundo. Recolhida, sem rolagem: as dicas saem à direita. */}
       <nav aria-label="Principal" className={`mt-4 flex min-h-0 flex-1 flex-col py-1 ${collapsed ? 'px-2' : 'overflow-y-auto px-3'}`}>
-        <section aria-labelledby={`grupo-producao-${mode}`} className="mb-4">
+        <section aria-labelledby={`grupo-producao-${mode}`} className={gap}>
           <GroupTitle id={`grupo-producao-${mode}`} collapsed={collapsed}>
             Produção
           </GroupTitle>
           <ul className="flex flex-col gap-0.5">{PRODUCTION.map(renderItem)}</ul>
         </section>
-        {collapsed ? <hr className="mx-3 mb-4 border-line" /> : null}
-        <section aria-labelledby={`grupo-gestao-${mode}`} className="mb-4">
+        {collapsed ? <hr className={`mx-3 border-line ${gap}`} /> : null}
+        <section aria-labelledby={`grupo-gestao-${mode}`} className={gap}>
           <GroupTitle id={`grupo-gestao-${mode}`} collapsed={collapsed}>
             Gestão
           </GroupTitle>
           <ul className="flex flex-col gap-0.5">{MANAGEMENT.map(renderItem)}</ul>
         </section>
-        {collapsed ? <hr className="mx-3 mb-4 border-line" /> : null}
+        {collapsed ? <hr className={`mx-3 border-line ${gap}`} /> : null}
         <section aria-labelledby={`grupo-biblioteca-${mode}`}>
           <GroupTitle id={`grupo-biblioteca-${mode}`} collapsed={collapsed}>
             Biblioteca
           </GroupTitle>
           <ul className="flex flex-col gap-0.5">{LIBRARY.map(renderItem)}</ul>
         </section>
-        <ul className="mt-auto flex flex-col gap-0.5 pt-4">{renderItem(SETTINGS)}</ul>
+        <ul className={`mt-auto flex flex-col gap-0.5 pt-4 ${collapsed ? '[@media(max-height:800px)]:pt-1' : ''}`}>{renderItem(SETTINGS)}</ul>
       </nav>
 
       <div className={`flex shrink-0 flex-col gap-2 border-t border-line pb-3 pt-3 ${collapsed ? 'px-2' : 'px-3'}`}>

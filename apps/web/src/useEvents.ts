@@ -62,6 +62,8 @@ const firstLine = (text: string | null | undefined, max = 180) => {
 };
 
 const jobToast = (client: QueryClient, job: Job): ToastOptions | null => {
+  // Trabalho que a própria tela começou e acompanha (a prévia que a Timeline refaz sozinha): só a falha avisa.
+  if (job.status === 'done' && job.payload?.quiet === true) return null;
   const projectId = job.project_id;
   const title = projectId ? projectTitle(client, projectId) : null;
   const projectPath = projectId ? `/projetos/${projectId}` : null;
@@ -93,6 +95,17 @@ const jobToast = (client: QueryClient, job: Job): ToastOptions | null => {
           ? 'A síntese rodou, mas nenhuma ideia sobrou; veja as lacunas e as descartadas na aba Sugestões.'
           : undefined,
       action: channelId && !onPage ? { label: 'Ver sugestões', to: `/pesquisa?canal=${encodeURIComponent(channelId)}` } : undefined,
+    };
+  }
+  if (job.status === 'done' && job.kind === 'video_library') {
+    // Análise dos vídeos novos: sem projeto; diz quantos e leva aos Meus vídeos.
+    const result = (job.result ?? {}) as { analyzed?: number; warnings?: string[] };
+    const n = Number(result.analyzed ?? 0);
+    return {
+      tone: result.warnings?.length ? 'warn' : 'good',
+      title: n === 1 ? '1 vídeo analisado' : `${n} vídeos analisados`,
+      description: result.warnings?.length ? result.warnings.join(' ') : 'Os próximos storyboards já podem usar trechos.',
+      action: window.location.pathname === '/videos' ? undefined : { label: 'Ver meus vídeos', to: '/videos' },
     };
   }
   if (job.status === 'done') {

@@ -44,6 +44,22 @@ def test_learned_ratio_by_voice_pair_and_by_provider(isolated_settings):
     assert voice_pace.learned_ratio(KOKORO, GEMINI)[0] == pytest.approx(1.15)
 
 
+def test_the_same_measure_counts_only_once(isolated_settings):
+    """30/11: cada prévia de um projeto já gravado repetia a mesma medida; o peso do par crescia, a média do provedor
+    andava e a prévia de outro projeto mudava de duração a cada build (363,3 → 362,5 → 361,7 s)."""
+    voice_pace.learn(KOKORO, GEMINI, 50.0, 60.0)
+    other = "kokoro|pm_alex|pt-BR|1.0"
+    voice_pace.learn(other, GEMINI, 40.0, 42.0)
+    third = "gemini_tts|Sadaltager|pt-BR|1.0"
+    before = voice_pace.learned_ratio(KOKORO, third)
+    for _ in range(5):
+        voice_pace.learn(KOKORO, GEMINI, 50.0, 60.0)
+    assert voice_pace.learned_ratio(KOKORO, third) == before
+    assert voice_pace.load()["pairs"][f"{KOKORO} > {GEMINI}"]["n"] == 1
+    voice_pace.learn(KOKORO, GEMINI, 50.0, 61.0)  # trecho regravado: medida nova
+    assert voice_pace.load()["pairs"][f"{KOKORO} > {GEMINI}"]["n"] == 2
+
+
 def _wav(path: Path, seconds: float) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     t = np.arange(int(seconds * 48000)) / 48000

@@ -5,7 +5,8 @@ independente: a falha de um vira aviso em `Pool.warnings` e os outros seguem.
 
 1. Material próprio (`own`): mídia anexada à mão no projeto (também a de coletas anteriores, enquanto o arquivo
    existir), arquivos em `uploads/<projeto>/acervo/` (enviados pela tela do Acervo) e a biblioteca do canal
-   (thumbkit: quadros e objetos sem transparência; os vídeos do kit viram trechos oficiais).
+   (thumbkit: quadros e objetos sem transparência; os vídeos do kit viram trechos oficiais). Também os trechos dos
+   Meus vídeos do canal e de todos os canais (`pool_library`), com teto, rodízio e faixa própria no corte.
 2. Capturas de página (`capture`): as provas já feitas no projeto e, na coleta completa com o Playwright, as fontes
    do roteiro (`doc.sources`) — sempre a imagem LIMPA, com os retângulos dos trechos para o renderer animar o destaque.
 3. Trechos de links oficiais dados pelo usuário (`settings.pool_links`), cortados em planos por `media/clips.py`.
@@ -67,8 +68,10 @@ from studio.core.sources import (
     reuse_problem,
 )
 from studio.core.styles.schema import StyleSpec
+from studio.media import own_videos
 from studio.media.lookalike import LookIndex
 from studio.workers.jobs import JobContext, job
+from studio.workers.pipeline import pool_library
 
 log = logging.getLogger(__name__)
 
@@ -130,11 +133,12 @@ TOPIC_FILES = "Arquivos do projeto"
 TOPIC_KIT = "Biblioteca do canal"
 TOPIC_SOURCES = "Fontes do roteiro"
 TOPIC_LINKS = "Links oficiais"
+TOPIC_VIDEOS = pool_library.TOPIC
 
 # Origem do item (prefixo do `source_id`) → `MediaRef.source`.
 _PREFIX_SOURCE = {"acervo": "upload", "kit": "library", "kitvideo": "library", "yt": "youtube", "cap": "capture",
                   "capurl": "capture", "commons": "commons", "openverse": "openverse", "pexels": "pexels",
-                  "pexels-video": "pexels", "found": "link", "own": "upload"}
+                  "pexels-video": "pexels", "found": "link", "own": "upload", own_videos.SOURCE_PREFIX: "library"}
 
 
 # --------------------------------------------------------------------------------------------
@@ -765,6 +769,33 @@ def fits_scene(item: PoolItem, *texts: object, common: Iterable[str] = ()) -> bo
     return fits_text(item.tier, item.desc, [*item.tags, *item.entities], item.topic, *texts, curated=item.curated)
 
 
+def from_library(item: dict[str, Any] | PoolItem) -> bool:
+    """O item é um trecho dos Meus vídeos (a biblioteca do canal), não um arquivo que o usuário pôs neste projeto."""
+    sid = item.get("source_id") if isinstance(item, dict) else item.source_id
+    return str(sid or "").startswith(f"{own_videos.SOURCE_PREFIX}:")
+
+
+def library_fits(item: PoolItem, *texts: object) -> bool:
+    """Os textos falam deste trecho dos Meus vídeos: dividem uma palavra de conteúdo com o que o usuário escreveu nele
+    (título, o que aparece, etiquetas; `pool_library.tags_of`)."""
+    return bool((content_terms(*item.tags) - _WEAK_TERMS) & content_terms(*texts))
+
+
+def auto_fits(item: PoolItem, *texts: object, common: Iterable[str] = ()) -> bool:
+    """`fits_scene` para o que o app põe SOZINHO na cena (gancho, reserva, preenchimento). O material próprio sempre
+    passa, porque o usuário o pôs no projeto; o trecho dos Meus vídeos é do canal (ou de todos os canais) e só entra
+    sozinho na cena que fala dele: sem isto, o gameplay geral virava o gancho de um vídeo sobre café. O que o storyboard
+    escolhe pela descrição não passa por aqui."""
+    return fits_scene(item, *texts, common=common) and (not from_library(item) or library_fits(item, *texts))
+
+
+def auto_pool(pool: Pool, *texts: object) -> Pool:
+    """O acervo para o passo automático que escolhe pelo VÍDEO inteiro, e não pela fala da cena (o preenchimento dos
+    cartões tipográficos): uma cópia sem os trechos dos Meus vídeos que não falam do projeto (`texts`: o título e o
+    tema). O resto do acervo fica como está."""
+    return pool.model_copy(update={"items": [i for i in pool.items if not from_library(i) or library_fits(i, *texts)]})
+
+
 def _topic_for(texts: Iterable[str], topics: list[Topic], default: str) -> str:
     """O tópico que aparece no texto (tags, título); senão `default`."""
     blob = " " + " ".join(fold(t) for t in texts if t) + " "
@@ -802,6 +833,13 @@ class _Ctx:
     notes: list[str] = field(default_factory=list)
     unanalyzed: int = 0
     """Vídeos locais ainda não cortados em planos (coleta rápida: ficam para o "Atualizar acervo")."""
+    history: tuple[list[str], set[str]] | None = None
+
+    def marks(self) -> tuple[list[str], set[str]]:
+        """`history_marks` do canal, lido uma vez por coleta (o coletor dos Meus vídeos e a nota usam o mesmo)."""
+        if self.history is None:
+            self.history = history_marks(self.doc)
+        return self.history
 
     @property
     def width(self) -> int:
@@ -1169,6 +1207,7 @@ def _fresh(when: object, days: int = 7) -> bool:
 
 COLLECTORS: list[tuple[str, Callable[[_Ctx], list[dict[str, Any]]]]] = [
     ("material próprio", _collect_own),
+    ("meus vídeos", pool_library.collect),
     ("biblioteca do canal", _collect_kit),
     ("capturas de página", _collect_captures),
     ("links oficiais", _collect_links),
@@ -1409,8 +1448,10 @@ def _assign_ids(items: list[dict[str, Any]], previous: Pool, doc: ProjectDoc | N
 def _select(items: list[dict[str, Any]], topics: list[Topic]) -> list[dict[str, Any]]:
     """O corte do acervo e a ordem de exibição. O corte é pela nota, com lugar garantido para o mais real: primeiro os
     níveis `own`/`official`/`capture` (até `RESERVED_MAX`, `RESERVED_PER_TOPIC` por tópico), depois o resto até
-    `MAX_ITEMS` (`MAX_PER_TOPIC` por tópico). Só então a ordem: por tópico (na ordem do roteiro, depois os grupos
-    fixos) e, dentro dele, pela nota."""
+    `MAX_ITEMS` (`MAX_PER_TOPIC` por tópico). Os Meus vídeos têm faixa própria, fora dos reservados e só com o que eles
+    não ocupam (`MAX_ITEMS - RESERVED_MAX`): a biblioteca do canal, por maior que seja, não tira o lugar do material do
+    projeto, do oficial nem da captura. Só então a ordem: por tópico (na ordem do roteiro, depois os grupos fixos) e,
+    dentro dele, pela nota."""
     ranked = sorted(items, key=lambda i: -float(i.get("score") or 0.0))
     kept: list[dict[str, Any]] = []
     taken: set[int] = set()
@@ -1419,10 +1460,14 @@ def _select(items: list[dict[str, Any]], topics: list[Topic]) -> list[dict[str, 
         if len(kept) >= RESERVED_MAX:
             break
         topic = str(item.get("topic") or "")
-        if item.get("tier") in RESERVED_TIERS and per_reserved.get(topic, 0) < RESERVED_PER_TOPIC:
+        if (item.get("tier") in RESERVED_TIERS and not from_library(item)
+                and per_reserved.get(topic, 0) < RESERVED_PER_TOPIC):
             per_reserved[topic] = per_reserved.get(topic, 0) + 1
             kept.append(item)
             taken.add(n)
+    library = [n for n, item in enumerate(ranked) if from_library(item)]
+    taken.update(library)  # o que passa da faixa não volta no lugar dos outros
+    kept += [ranked[n] for n in library[:MAX_ITEMS - RESERVED_MAX]]
     per_topic: dict[str, int] = {}
     for n, item in enumerate(ranked):
         if len(kept) >= MAX_ITEMS:
@@ -1531,7 +1576,7 @@ def gather(doc: ProjectDoc, style: StyleSpec, *, http: Any = None, open_page: An
         told = "; ".join(f"{n} por {why}" for why, n in sorted(misfits.items(), key=lambda kv: -kv[1]))
         warnings.append(f"Fotos e vídeos de banco que ficaram fora do acervo: {told}.")
     try:
-        hashes, refs = history_marks(doc)
+        hashes, refs = ctx.marks()
         apply_novelty(items, hashes, refs)
     except Exception as exc:  # noqa: BLE001 - sem histórico, sem penalidade
         log.warning("anti-repetição do acervo falhou: %s", exc)
@@ -1693,6 +1738,10 @@ def _clip_source(item: PoolItem, doc: ProjectDoc, http: Any = None) -> Path:
         path = kit_video_path(kit, raw) if raw else None
         if path is not None:
             return path
+    if from_library(item):  # o vídeo mudou de canal depois da coleta: acha pelo conteúdo
+        moved = own_videos.find_by_key(own_videos.source_key(item.source_id))
+        if moved is not None:
+            return data_dir / moved.path
     if item.url:
         found = clips.cached_source(item.url)
         if found is not None:
@@ -1710,7 +1759,7 @@ def _needs_network(item: PoolItem) -> bool:
     if item.source_id.startswith("file:") or (item.path and (data_dir / item.path).is_file()):
         return False
     if item.media == "clip":
-        if item.source_id.startswith("kitvideo:"):
+        if item.source_id.startswith("kitvideo:") or from_library(item):
             return False
         return not (item.url and clips.cached_source(item.url) is not None)
     return True
@@ -1813,7 +1862,9 @@ def materialize(item: PoolItem, doc: ProjectDoc, style: StyleSpec | None = None,
         stored = _store_local(poster_rel, project_id)
         media = MediaRef(kind="clip", source=_media_source(item), asset=stored.rel, video=video, start_s=0.0,  # type: ignore[arg-type]
                          dur_s=dur, hold=True, mute=True, width=stored.width, height=stored.height, url=item.url,
-                         page_url=item.page_url, title=item.desc[:300])
+                         page_url=item.page_url, title=item.desc[:300],
+                         # Dos Meus vídeos: de que vídeo e de que segundo o trecho saiu (`own_videos.source_of`).
+                         candidate_id=item.source_id if from_library(item) else "")
     elif item.path:
         stored = _store_local(item.path, project_id)
         media = MediaRef(kind=_media_kind(item), source=_media_source(item), asset=stored.rel, url=item.url,  # type: ignore[arg-type]
@@ -2050,7 +2101,7 @@ def _spread_reserve(pool: Pool, item: PoolItem, taken: set[str], around: _Around
     distribuição é que decide), depois dos inéditos: pegar o item de uma cena adiante empurra a troca para ela."""
     fits = [c for c in fallbacks(pool, item, set())
             if c.tier in REAL_TIERS and c.media != "meme" and (c.tier != "official" or item.tier == "official")
-            and fits_scene(c, *texts, common=common) and around.problem(around.item(c)) is None]
+            and auto_fits(c, *texts, common=common) and around.problem(around.item(c)) is None]
     return sorted(fits, key=lambda c: c.id in taken)
 
 
@@ -2193,7 +2244,7 @@ def attach_chosen(doc: ProjectDoc, pool: Pool, *, http: Any = None) -> list[str]
         wallpaper = (pre is not None and not off_topic and scene.kind == "image" and not own
                      and not line_about(item, scene_text(doc, scene), common))
         if pre is None and not off_topic:
-            reserve = [c for c in fallbacks(pool, item, used) if fits_scene(c, *texts, common=common)]
+            reserve = [c for c in fallbacks(pool, item, used) if auto_fits(c, *texts, common=common)]
             order = [item, *reserve[:MAX_FALLBACK_TRIES]]
         else:
             # A reserva que cabe na cena (outro material real do assunto); o item só fica quando não é de outro
@@ -2201,7 +2252,7 @@ def attach_chosen(doc: ProjectDoc, pool: Pool, *, http: Any = None) -> list[str]
             fit_reserve = (_spread_reserve(pool, item, used | cited, around, texts, common) if around is not None else
                            [c for c in fallbacks(pool, item, used) if c.tier in REAL_TIERS and c.media != "meme"
                             and (c.tier != "official" or item.tier == "official")
-                            and fits_scene(c, *texts, common=common)])
+                            and auto_fits(c, *texts, common=common)])
             keep_item = [] if off_topic or wallpaper or card or capped else [item]
             order = [*fit_reserve[:MAX_FALLBACK_TRIES], *keep_item]
         spread_why = pre

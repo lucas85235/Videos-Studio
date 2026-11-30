@@ -1305,6 +1305,7 @@ export const JOB_LABELS: Record<string, string> = {
   ab_build: 'Versões A/B',
   media_find: 'Busca de mídia oficial',
   video_research: 'Pesquisa de vídeos',
+  video_library: 'Analisando seus vídeos',
 };
 
 /* ------------------------------------------------------------------ */

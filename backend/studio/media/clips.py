@@ -647,6 +647,33 @@ def _load_json(path: Path) -> Any:
         return None
 
 
+def _analysis_dir(key: str, max_clip_s: float, max_shots: int) -> tuple[dict[str, Any], Path]:
+    """Os parâmetros da análise e a pasta dela, pela impressão do arquivo (`file_key`)."""
+    params = {"max": round(max_clip_s, 3), "n": max_shots, "v": ANALYSIS_VERSION}
+    pkey = hashlib.sha256(json.dumps(params, sort_keys=True).encode()).hexdigest()[:12]
+    return params, clips_dir() / key / pkey
+
+
+def _cached_shots(folder: Path) -> list[ClipShot] | None:
+    """Os planos da análise pronta (com todos os pôsteres no disco); None sem análise que sirva."""
+    shots_file = folder / "shots.json"
+    data = _load_json(shots_file) if shots_file.is_file() else None
+    if not isinstance(data, dict):
+        return None
+    try:
+        shots = [ClipShot(**s) for s in data.get("shots") or []]
+    except TypeError:
+        return None
+    root = get_settings().data_dir
+    return shots if all((root / s.poster).is_file() for s in shots) else None
+
+
+def has_analysis(key: str, *, max_clip_s: float, max_shots: int = MAX_SHOTS) -> bool:
+    """Os planos do arquivo com a impressão `key` (`file_key`) já foram cortados com esta duração máxima: a coleta
+    rápida do acervo pode usar ele. Só olha o cache."""
+    return _cached_shots(_analysis_dir(key, max_clip_s, max_shots)[1]) is not None
+
+
 def analyze(src: Path, *, max_clip_s: float, label: str = "", max_shots: int = MAX_SHOTS,
             cuts_of: Callable[[Path], list[float]] | None = None, cached_only: bool = False,
             cancelled: Callable[[], bool] | None = None,
@@ -662,21 +689,11 @@ def analyze(src: Path, *, max_clip_s: float, label: str = "", max_shots: int = M
     quando o provedor de visão ou o rótulo mudam). `cached_only`: sem análise pronta devolve None, sem ffmpeg."""
     if not src.is_file():
         raise ClipError("O vídeo não existe.")
-    params = {"max": round(max_clip_s, 3), "n": max_shots, "v": ANALYSIS_VERSION}
-    pkey = hashlib.sha256(json.dumps(params, sort_keys=True).encode()).hexdigest()[:12]
-    folder = clips_dir() / file_key(src) / pkey
+    params, folder = _analysis_dir(file_key(src), max_clip_s, max_shots)
     root = get_settings().data_dir
     src_rel = rel_or_none(src) or ""
     shots_file = folder / "shots.json"
-    data = _load_json(shots_file) if shots_file.is_file() else None
-    shots: list[ClipShot] | None = None
-    if isinstance(data, dict):
-        try:
-            shots = [ClipShot(**s) for s in data.get("shots") or []]
-        except TypeError:
-            shots = None
-        if shots is not None and not all((root / s.poster).is_file() for s in shots):
-            shots = None
+    shots = _cached_shots(folder)
     if shots is None:
         if cached_only:
             return None
@@ -703,10 +720,14 @@ def analyze(src: Path, *, max_clip_s: float, label: str = "", max_shots: int = M
                                                  ensure_ascii=False, indent=1))
     for shot in shots:
         shot.src = src_rel
-    vid = vision_id()
-    desc_file = folder / (f"desc-{hashlib.sha256(vid.encode()).hexdigest()[:6]}-"
-                          f"{hashlib.sha256(label.encode('utf-8')).hexdigest()[:8]}.json")
+    prefix = f"desc-{hashlib.sha256(vision_id().encode()).hexdigest()[:6]}-"
+    desc_file = folder / f"{prefix}{hashlib.sha256(label.encode('utf-8')).hexdigest()[:8]}.json"
     descs = _load_json(desc_file) if desc_file.is_file() else None
+    if not label and descs is None:
+        # Sem rótulo, serve a descrição que estes mesmos planos já ganharam com outro (o vídeo do usuário que estava no
+        # acervo de um projeto e veio para os Meus vídeos): a visão não é chamada de novo.
+        other = (_load_json(f) for f in sorted(folder.glob(f"{prefix}*.json")))
+        descs = next((d for d in other if isinstance(d, list) and len(d) == len(shots)), None)
     if not (isinstance(descs, list) and len(descs) == len(shots)):
         if cached_only and not _is_mock_vision():
             descs = [[plain_desc(label, s.k, s.a), ""] for s in shots]  # sem chamar a visão (pode ser paga)

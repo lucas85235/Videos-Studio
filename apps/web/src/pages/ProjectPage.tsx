@@ -12,6 +12,7 @@ import {
   MoreHorizontal,
   Palette,
   Pencil,
+  SquareChartGantt,
   Star,
   Trash2,
   TriangleAlert,
@@ -595,6 +596,8 @@ export const ProjectPage: React.FC = () => {
           countBadge(doc.scenes.length, `(${doc.scenes.length} cenas)`)
         ) : null,
     },
+    // Tela cheia própria (`/projetos/:id/timeline`): o clique sai desta página.
+    { id: 'timeline', label: 'Timeline', icon: SquareChartGantt, disabled: !doc.scenes.length, manual: true },
     {
       id: 'preview',
       label: tabLabel('Prévia e edição', 'Prévia'),
@@ -724,7 +727,7 @@ export const ProjectPage: React.FC = () => {
         <Tabs
           tabs={tabs}
           active={tab}
-          onChange={(id) => setTab(id as ProjectTab)}
+          onChange={(id) => (id === 'timeline' ? navigate(`/projetos/${projectId}/timeline`) : setTab(id as ProjectTab))}
           ariaLabel="Etapas do projeto"
           idPrefix="projeto"
           // "Versões" é consulta, não etapa: fica à direita.

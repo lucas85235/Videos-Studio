@@ -151,3 +151,30 @@ def test_new_style_preview_offline(isolated_settings, style_id, mood):
     # Uma faixa só: uma cama do começo ao fim, sem loop (ADR 0003, bloco G).
     assert len(music["beds"]) == 1 and music["beds"][0]["start_s"] == 0.0 and music["beds"][0]["loop"] is None
     assert (isolated_settings.data_dir / preview["langs"]["pt-BR"]["mix"]).exists()
+
+
+def test_preset_is_read_once_and_again_when_the_file_changes(isolated_settings, tmp_path, monkeypatch):
+    """Ler o YAML de todos os presets a cada `get_style` custava 0,3 s. O guardado nunca vaza: mexer no estilo devolvido
+    não muda o próximo."""
+    import shutil
+
+    from studio.core.styles import library
+
+    folder = tmp_path / "presets" / "styles"
+    folder.mkdir(parents=True)
+    path = folder / "curiosidades-short.yaml"
+    shutil.copy2(library.presets_dir() / "curiosidades-short.yaml", path)
+    monkeypatch.setattr(library, "presets_dir", lambda: folder)
+    reads: list[str] = []
+    original = library.yaml.safe_load
+    monkeypatch.setattr(library.yaml, "safe_load", lambda text: reads.append("x") or original(text))
+    first = library.load_presets()["curiosidades-short"]
+    first.name = "mexido"
+    first.edit.camera["static"] = 99.0
+    style = library.get_style("curiosidades-short")
+    assert style.name != "mexido" and style.edit.camera.get("static") != 99.0
+    assert library.load_presets()["curiosidades-short"].name != "mexido" and len(reads) == 1
+    text = path.read_text(encoding="utf-8").replace(f'name: "{style.name}"', 'name: "Outro nome do preset"')
+    assert "Outro nome do preset" in text
+    path.write_text(text, encoding="utf-8")
+    assert library.get_style("curiosidades-short").name == "Outro nome do preset" and len(reads) == 2

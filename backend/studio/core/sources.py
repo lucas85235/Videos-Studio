@@ -95,8 +95,9 @@ def media_is_synthetic(media: MediaRef) -> bool:
     return looks_synthetic(media.title, media.credit, media.author)
 
 
-OWN_SOURCE_PREFIXES = ("file:", "acervo:", "kit:", "kitvideo:")
-"""Itens do acervo que o usuário pôs (arquivo anexado, pasta do projeto, biblioteca do canal): ficam como estão."""
+OWN_SOURCE_PREFIXES = ("file:", "acervo:", "kit:", "kitvideo:", "meus:")
+"""Itens do acervo que o usuário pôs (arquivo anexado, pasta do projeto, biblioteca do canal, Meus vídeos): ficam como
+estão."""
 
 
 # Texto na tela do plano que a visão leu (`clips.describe`: 'texto "RIP Rudi - C U in heaven, cuz."').

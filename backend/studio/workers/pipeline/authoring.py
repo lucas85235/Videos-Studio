@@ -1245,7 +1245,7 @@ def _fallback_item(pool: Pool, topic: set[str], picks: list[_Pick], policy: Sour
         return min(same, key=lambda c: (order[c[1].tier], -len(topic & _item_tokens(c[1])), uses.get(c[1].id, 0),
                                         -c[1].score, c[0]))[1]
     generic = [c for c in candidates if c[1].tier not in media_pool.KEYWORD_TIERS
-               and media_pool.fits_scene(c[1], *texts, common=common)]
+               and media_pool.auto_fits(c[1], *texts, common=common)]
     if not generic:
         return None
     return min(generic, key=lambda c: (uses.get(c[1].id, 0), order[c[1].tier], -c[1].score, c[0]))[1]
@@ -1291,8 +1291,8 @@ def _real_hook(picks: list[_Pick], pool: Pool, policy: SourcePolicy, hook: int |
     if p.source == "pool" and p.item is not None and p.item.tier in policy.hook:
         return []
     candidates = [it for it in pool.items if it.tier in policy.hook and usable_item(it)
-                  and media_pool.fits_scene(it, *p.texts, common=p.common)] or [
-        it for it in pool.items if usable_item(it) and media_pool.fits_scene(it, *p.texts, common=p.common)]
+                  and media_pool.auto_fits(it, *p.texts, common=p.common)] or [
+        it for it in pool.items if usable_item(it) and media_pool.auto_fits(it, *p.texts, common=p.common)]
     if not candidates:
         return []
     rank = {t: k for k, t in enumerate(policy.hook)}

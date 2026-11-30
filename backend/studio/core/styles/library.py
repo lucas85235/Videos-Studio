@@ -102,20 +102,36 @@ def presets_dir() -> Path:
     return get_settings().presets_dir / "styles"
 
 
-def load_presets() -> dict[str, StyleSpec]:
-    styles: dict[str, StyleSpec] = {}
-    folder = presets_dir()
-    if not folder.exists():
-        return styles
-    for path in sorted(folder.glob("*.yaml")):
+_PARSED: dict[Path, tuple[tuple[int, int], StyleSpec]] = {}
+"""Presets já lidos, por arquivo: (data e tamanho, estilo). Ler o YAML dos 19 a cada `get_style` custava 0,3 s, e a
+Timeline chama algumas vezes por edição."""
+
+
+def _parse_preset(path: Path) -> StyleSpec:
+    """O preset do arquivo, lido de novo só quando ele muda. É o objeto guardado: quem devolve para fora copia."""
+    stat = path.stat()
+    stamp = (stat.st_mtime_ns, stat.st_size)
+    hit = _PARSED.get(path)
+    if hit is None or hit[0] != stamp:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         try:
-            style = StyleSpec.model_validate(data)
+            hit = (stamp, StyleSpec.model_validate(data))
         except ValidationError as exc:
             raise ValueError(f"preset inválido em {path.name}: {exc}") from exc
-        styles[style.id] = style
+        _PARSED[path] = hit
+    return hit[1]
+
+
+def _presets() -> dict[str, StyleSpec]:
+    folder = presets_dir()
+    styles = (_parse_preset(path) for path in sorted(folder.glob("*.yaml"))) if folder.exists() else ()
+    return {style.id: style for style in styles}
+
+
+def load_presets() -> dict[str, StyleSpec]:
     rank = {style_id: i for i, style_id in enumerate(PRESET_ORDER)}
-    return dict(sorted(styles.items(), key=lambda item: rank.get(item[0], len(rank))))
+    ordered = sorted(_presets().items(), key=lambda item: rank.get(item[0], len(rank)))
+    return {style_id: style.model_copy(deep=True) for style_id, style in ordered}
 
 
 def list_styles() -> list[dict[str, Any]]:
@@ -140,7 +156,7 @@ def get_style(style_id: str, overrides: dict[str, Any] | None = None) -> StyleSp
         row = s.get(Style, style_id)
         data: dict[str, Any] | None = dict(row.data) if row else None
     if data is None:
-        preset = load_presets().get(style_id)
+        preset = _presets().get(style_id)
         if preset is None:
             raise StyleNotFound(style_id)
         data = preset.model_dump(mode="json")
@@ -154,7 +170,7 @@ def save_user_style(style: StyleSpec, parent_id: str | None = None) -> int:
     from studio.db import session_scope
     from studio.models import Style
 
-    if style.id in load_presets():
+    if style.id in _presets():
         raise ValueError("esse id pertence a um preset; duplique com outro id")
     with session_scope() as s:
         row = s.get(Style, style.id)

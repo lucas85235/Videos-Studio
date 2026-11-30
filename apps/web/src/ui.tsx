@@ -536,7 +536,8 @@ export function SegmentedControl<T extends string>({
 /* Abas                                                                */
 /* ------------------------------------------------------------------ */
 
-export type TabItem = { id: string; label: React.ReactNode; icon?: LucideIcon; badge?: React.ReactNode; disabled?: boolean };
+/** `manual`: a aba abre outra tela; as setas só levam o foco até ela, e quem abre é o clique ou o Enter. */
+export type TabItem = { id: string; label: React.ReactNode; icon?: LucideIcon; badge?: React.ReactNode; disabled?: boolean; manual?: boolean };
 
 const tabDomId = (prefix: string, id: string) => `${prefix}-aba-${id}`;
 const panelDomId = (prefix: string, id: string) => `${prefix}-painel-${id}`;
@@ -611,9 +612,9 @@ export const Tabs: React.FC<{
           ? `linear-gradient(to right, transparent, #000 ${fade}px)`
           : undefined;
 
-  const focusTab = (id: string) => {
-    onChange(id);
-    refs.current[id]?.focus();
+  const focusTab = (tab: TabItem) => {
+    if (!tab.manual) onChange(tab.id);
+    refs.current[tab.id]?.focus();
   };
 
   const onKeyDown = (event: React.KeyboardEvent, id: string) => {
@@ -626,7 +627,7 @@ export const Tabs: React.FC<{
     else if (event.key === 'End') next = enabled[enabled.length - 1];
     if (next) {
       event.preventDefault();
-      focusTab(next.id);
+      focusTab(next);
     }
   };
 

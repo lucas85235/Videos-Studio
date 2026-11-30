@@ -186,7 +186,36 @@ powershell -ExecutionPolicy Bypass -File scripts\agendar-rotinas.ps1 -Remover   
 - Em **Hoje → Rotinas** aparece se a tarefa existe, o comando para instalar (já com o horário da manhã) ou tirar e a última execução com o app fechado. Se o horário da manhã mudar depois de instalar, a página avisa e mostra o comando para agendar de novo. A saída de cada execução fica em `<pasta de dados>\logs\rotinas.log`.
 - Para rodar à mão: `uv run --project backend python -m studio rotinas` (ou `videos-studio rotinas`).
 
-## 6. Editar por instrução
+## 6. Editar o vídeo
+
+### Na Timeline
+
+A aba **Timeline** do projeto (ao lado de Cenas) abre o editor em tela cheia: a mídia à esquerda, o vídeo no meio, os detalhes do que está selecionado à direita e as faixas embaixo. A imagem mostra cada edição na hora; nada gasta cota sozinho.
+
+- **Faixas**: Reações (memes), Textos, Vídeo, Fundo, Narração e Trilha. O botão **Completo** mostra também Efeitos, Legenda e Sons. A faixa colorida em cima de cada cena diz de onde vem a imagem (vídeo seu, banco, oficial, captura, IA, cartão).
+- **Navegar**: o minimapa no topo leva a qualquer ponto; **Ctrl+roda** aproxima, **F** mostra o vídeo inteiro, dois cliques numa cena aproximam nela. **Ctrl+F** busca na fala, no texto da tela e no material. O botão de avisos pula de um aviso da checagem para o próximo.
+- **Cortes**: arraste a borda entre duas cenas e ela gruda na palavra (com o teclado: foque a borda e use as setas). **S** divide a cena no cursor; **Del** apaga, e a cena vizinha cobre a fala. O começo de cada trecho da narração não se move (a cena começa com a fala). Os efeitos presos a palavras acompanham a palavra deles; só os que apontam para a imagem (marca-texto, seta, zoom no trecho) ficam para trás quando a cena muda de imagem, e a tela avisa.
+- **Trocar o material**: arraste um vídeo seu ou um item do acervo para cima da cena. Num cartão ele pergunta se troca o cartão ou fica atrás dele; numa cena com vários planos, se vale para a cena ou só para aquele plano. No vídeo seu, **Escolher o trecho** (nos detalhes) muda que pedaço aparece.
+- **Memes e sons**: arraste para a palavra em que entram. O som do meme anda e some junto com ele.
+- **Fundo**: solte um vídeo seu na faixa Fundo; nos detalhes, escolha atrás dos textos ou no vídeo todo e quanto escurecer.
+- **Textos**: clique na etiqueta e mude nos detalhes (vazio tira).
+- **Desfazer**: **Ctrl+Z** e **Ctrl+Y**, quantas vezes quiser. Cada edição é uma versão do projeto, então nada se perde. Se o projeto mudar por fora da Timeline (outra aba, um trabalho da IA), o desfazer recomeça dali, para não apagar essa mudança: as versões de antes ficam na aba Versões.
+- **Som**: a tela toca o áudio da última prévia. Quando uma edição muda o som (meme, efeito, trilha), a prévia se refaz sozinha alguns segundos depois de você parar, desde que não gaste cota; se gastaria (imagem de IA nova, por exemplo), o botão **Atualizar** diz o que gasta e espera você. Num vídeo já renderizado ela mantém a voz final. Se a fala mudou, o trecho fica com o tempo estimado até a prévia gravar.
+- Em outro idioma a Timeline é só para ver: os cortes e os efeitos são do idioma principal, e a tradução acompanha.
+
+Avatar, vídeo IA, busca de foto e cartão de notícia continuam na aba **Cenas**; voz, pronúncia e conferência do áudio, na **Prévia**.
+
+### Meus vídeos
+
+Os seus gameplays e gravações ficam na página **Meus vídeos** (no menu) e valem em todos os vídeos do canal, sem enviar de novo. Arraste os arquivos para a página (MP4, MOV, MKV, WebM ou M4V, até 2 GB cada) ou para a aba Meus vídeos da Timeline.
+
+- **Nas cenas**: ao coletar o acervo, o app oferece trechos dos seus vídeos ao diretor de cenas. Escreva em cada vídeo o que aparece nele (a IA lê) e desligue **A IA pode usar** no que for só para fundo ou escolha à mão.
+- **De fundo**: escolha no painel Vídeo de fundo (projeto ou canal) ou na faixa Fundo da Timeline.
+- **De outro canal**: a IA só usa os do canal do projeto e os de **Todos os canais**, mas na Timeline dá para arrastar qualquer um (os de outros canais ficam no fim da lista).
+- Vídeos de um projeto apagado que ainda estão no disco aparecem com **Trazer para cá**: eles são copiados, e os originais ficam onde estão.
+- Apagar um vídeo da biblioteca não mexe nas cenas em que você pôs um trecho dele (cada cena guarda o próprio trecho). Os planos que a IA montou com ele voltam para a imagem da cena, com aviso.
+
+### Por instrução
 
 Exemplos que funcionam bem:
 - "deixa a cena 5 mais clara" ou "mais sombria" (só ajusta a cor, sem gerar imagem nova);
@@ -213,7 +242,7 @@ Ao criar as cenas, o Claude marca algumas batidas em que uma imagem real vale ma
 - Depois de anexar: **Crédito (na descrição)**, **Enquadramento** (Automático, Preencher a tela ou Imagem inteira com fundo desfocado), **Sujeito na foto** e, na notícia, veículo, data e manchete.
 - A cena com mídia real **não gera imagem de IA** (não gasta cota). O prompt fica de reserva: **Tirar a mídia real** volta para a imagem de IA, e o arquivo fica guardado. Cenas que reaproveitam a imagem dela mostram a mesma mídia.
 - **Créditos**: nada aparece na tela (o vídeo fica limpo); o crédito vai na lista *Créditos das imagens* no fim da descrição do YouTube e dos pacotes (`creditos.txt`). A lista aparece na aba 4, abaixo da descrição.
-- Vídeo real (b-roll em movimento) ainda não: por enquanto só imagem e cartão de notícia.
+- Vídeo real em movimento: os trechos do acervo e os seus vídeos (veja **Meus vídeos** e a **Timeline**).
 
 ## 7. Estilos
 
@@ -311,7 +340,7 @@ cd apps/web; npx playwright test e2e/fluxo.spec.ts --headed   # um arquivo só, 
 
 - Os testes sobem o próprio backend em **modo offline** (`VS_OFFLINE=1`: roteiro simulado, voz de teste, imagens procedurais), com uma **pasta de dados temporária** (`%TEMP%\vulto-e2e-8786`, apagada e recriada a cada rodada) na **porta 8786**. Nada vai para a internet e o seu banco real não é tocado: o backend dos testes ignora os `VS_*` do terminal e força `VS_DATABASE_URL` vazio (sem banco externo, mesmo que o `.env` tenha um), além da pasta, da porta, da interface compilada e dos workers. `VS_E2E_PORT` e `VS_E2E_DATA_DIR` trocam a porta e a pasta. **A pasta de `VS_E2E_DATA_DIR` é apagada a cada rodada**, por isso o script só aceita uma pasta dentro de `%TEMP%`, com nome começando por `vulto-e2e` ou já marcada pelos testes (arquivo `.vulto-e2e`), e recusa a pasta de dados real, o repositório e a sua pasta pessoal.
 - Não é preciso baixar navegador: o config usa o **Edge** ou o **Chrome** já instalados (canais `msedge`/`chrome` do Playwright). `VS_E2E_CHANNEL=chrome` força um deles. Sem nenhum dos dois, instale o Chromium do Playwright você mesmo (`npx playwright install chromium`) e use `VS_E2E_CHANNEL=chromium`.
-- Cobrem as páginas principais (Projetos, Novo projeto, Estilos, editor de estilo, Agenda, Canais, Configurações, página não encontrada, menu no celular) e o fluxo criar projeto → roteiro → cenas → prévia. Qualquer erro de JavaScript, erro no console ou resposta 5xx da API reprova o teste.
+- Cobrem as páginas principais (Projetos, Novo projeto, Estilos, editor de estilo, Agenda, Canais, Configurações, página não encontrada, menu no celular) e o fluxo criar projeto → roteiro → cenas → prévia, a Timeline e os Meus vídeos. `VS_E2E_DIST` testa uma interface compilada noutra pasta (`npx vite build --outDir ...`), sem mexer na que o app aberto serve. Qualquer erro de JavaScript, erro no console ou resposta 5xx da API reprova o teste.
 - O FFmpeg precisa estar no PATH (a prévia usa; `VS_FFMPEG`/`VS_FFPROBE` também valem). O backend usa o ambiente Python que já existir, nesta ordem: o de `UV_PROJECT_ENVIRONMENT`, `backend/.venv` (o do CI) ou `%USERPROFILE%\VideosStudioData\.venv-backend` (o criado pelo `scripts\setup.ps1`). Sem nenhum deles, o script para e explica: rode o `scripts\setup.ps1`.
 
 ### CI (GitHub Actions)

@@ -18,7 +18,7 @@ import threading
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
-from functools import cached_property
+from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
@@ -93,6 +93,12 @@ _depth_lock = threading.Lock()  # mesma imagem em duas cenas: um mapa e um jogo 
 _media_lock = threading.Lock()  # duas cenas com a mesma mídia real não recortam nem gravam o mesmo cache ao mesmo tempo
 _key_locks: dict[str, threading.Lock] = {}
 _key_locks_guard = threading.Lock()
+
+
+@lru_cache(maxsize=4096)
+def _speech_plan(text: str, lang: str, entries: tuple[str, ...], local: bool) -> SpeechPlan:
+    """`speech_plan` guardado: a mesma fala é consultada várias vezes por build e a cada edição na Timeline."""
+    return speech_plan(text, lang, [PronunciationEntry.model_validate_json(e) for e in entries], auto=local)
 
 
 def _key_lock(key: str) -> threading.Lock:
@@ -350,11 +356,17 @@ class Builder:
     _lean: bool | None = None
     pending_media: tuple[str, ...] | list[str] = ()
     """Cenas cuja mídia do acervo ainda não foi anexada (o build mostra a reserva delas)."""
+    keep_voice: bool = False
+    """Prévia com a voz final quando ela já está toda gravada (`recorded_voice`): a Timeline atualiza o áudio de um
+    vídeo já renderizado sem trocar a narração pela voz local."""
 
     def __init__(self, project_id: str, *, mode: Mode = "preview", langs: list[str] | None = None,
-                 version: int | None = None, sink: ProgressSink | None = None, branch: str | None = None) -> None:
+                 version: int | None = None, sink: ProgressSink | None = None, branch: str | None = None,
+                 keep_voice: bool = False) -> None:
         self.project_id = project_id
         self.mode = mode
+        self.keep_voice = keep_voice
+        self._recorded: dict[str, bool] = {}
         self.version = version
         # Ramo A/B: a saída vai para outputs/<projeto>/ramos/<nome>/<idioma> e não pisa na da principal.
         self.branch = branch if branch and branch != service.MAIN_BRANCH else None
@@ -495,7 +507,18 @@ class Builder:
     def local_preview(self, lang: str) -> bool:
         """A narração desta build sai da voz local grátis (prévia) em vez da voz final?"""
         return (self.mode == "preview" and self.style.voice.preview.local and not self.settings.offline
-                and kokoro.supports(lang))
+                and kokoro.supports(lang) and not self.recorded_voice(lang))
+
+    def recorded_voice(self, lang: str) -> bool:
+        """Prévia pedida com a voz final (`keep_voice`) e todos os trechos já gravados com ela: nada é gravado de
+        novo. Falta um trecho (texto editado): False, e a prévia inteira sai da voz local."""
+        if not self.keep_voice:
+            return False
+        if lang not in self._recorded:
+            found = (self.store.lookup("tts", hash_obj(self.narration_inputs(seg.id, lang, local=False)))
+                     for seg in self.doc.segments)
+            self._recorded[lang] = all(out is not None and out.get("commercial", True) for out in found)
+        return self._recorded[lang]
 
     def _final_gender(self, voice: str | None, lang: str) -> str | None:
         if not voice:
@@ -534,7 +557,8 @@ class Builder:
     def speech(self, text: str, lang: str, *, local: bool) -> SpeechPlan:
         """Texto falado: o dicionário do canal sempre; nas vozes locais, também números, datas, siglas e
         estrangeirismos por extenso (`core.speech`). A legenda continua com `text`."""
-        return speech_plan(text, lang, self.pronunciation, auto=local)
+        plan = _speech_plan(text, lang, tuple(e.model_dump_json() for e in self.pronunciation), local)
+        return SpeechPlan(plan.text, plan.spoken, list(plan.groups))
 
     def narration_inputs(self, seg_id: str, lang: str, *, local: bool | None = None) -> dict[str, Any]:
         """Entrada (e chave do cache) da narração do trecho. `local`: None segue a build (voz local na prévia);
@@ -714,11 +738,11 @@ class Builder:
         except Exception:  # noqa: BLE001
             return False
 
-    def preview_pace(self, lang: str, tts_out: dict[tuple[str, str], tuple[str, dict[str, Any]]]
-                     ) -> tuple[dict[str, float], dict[str, Any] | None]:
+    def preview_pace(self, lang: str, tts_out: dict[tuple[str, str], tuple[str, dict[str, Any]]], *,
+                     learn: bool = True) -> tuple[dict[str, float], dict[str, Any] | None]:
         """Tempo de cada trecho da prévia com a voz local para durar o que vai durar no final, e o resumo para a
         timeline ({"tempo", "source"}). Fora da prévia com voz local: nada. Aprende a razão do par de vozes quando
-        há trechos com as duas gravações."""
+        há trechos com as duas gravações (`learn=False`: só lê, para o rascunho da Timeline)."""
         if self.mode != "preview" or not self.local_preview(lang) or self.multi_track:
             return {}, None
         preview_s: dict[str, float] = {}
@@ -747,7 +771,7 @@ class Builder:
         if not preview_s or keys is None:
             return {}, None
         both = [sid for sid, d in final_s.items() if d]
-        if both:
+        if both and learn:
             voice_pace.learn(keys[0], keys[1], sum(preview_s[sid] for sid in both),
                              sum(float(final_s[sid] or 0.0) for sid in both))
         tempos, source = voice_pace.plan(preview_s, final_s, voice_pace.learned_ratio(*keys))

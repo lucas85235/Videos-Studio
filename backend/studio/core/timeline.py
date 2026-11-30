@@ -424,9 +424,10 @@ def digit_captions(doc: ProjectDoc) -> bool:
     """Legenda e texto cinético com algarismos ('dois mil e treze' → '2013')?
 
     Só nos documentos do storyboard novo (com direção de arte ou cortes por `span`): os antigos continuam
-    com a legenda de antes, e os blocos já renderizados não mudam.
+    com a legenda de antes, e os blocos já renderizados não mudam (nem quando a Timeline grava os cortes deles:
+    `captions_digits`).
     """
-    return doc.art is not None or any(s.span is not None for s in doc.scenes)
+    return doc.art is not None or (doc.captions_digits is not False and any(s.span is not None for s in doc.scenes))
 
 
 def scene_word_ranges(scenes: list[Scene], words: list[Word]) -> list[tuple[int, int]]:
@@ -436,6 +437,30 @@ def scene_word_ranges(scenes: list[Scene], words: list[Word]) -> list[tuple[int,
     if spans and all(span is not None for span in spans):
         return span_ranges([int(span) for span in spans], len(words))  # type: ignore[arg-type]
     return split_word_indices(len(words), len(scenes), [w.text for w in words])
+
+
+CUT_LEAD_S = 0.05
+"""Quanto antes da primeira palavra da cena o corte cai."""
+
+
+def scene_bounds(ranges: list[tuple[int, int]], words: list[Word], begin: float, end: float, fps: int) -> list[float]:
+    """Onde cada cena de um trecho começa (s no vídeo), mais o fim da última: `len(ranges) + 1` instantes. O corte cai
+    `CUT_LEAD_S` antes da primeira palavra da cena; a primeira começa com o trecho (`begin`) e a última vai até o fim
+    dele (`end`). Cena sem palavra divide o que sobra por igual."""
+    n_scenes = len(ranges)
+    min_step = 1.5 / fps
+    bounds: list[float] = [begin]
+    for k in range(1, n_scenes):
+        a = ranges[k][0]
+        if a < len(words):
+            candidate = words[a].start - CUT_LEAD_S
+        else:
+            candidate = bounds[-1] + (end - bounds[-1]) / (n_scenes - k + 1)
+        low = bounds[-1] + min_step
+        high = end - (n_scenes - k) * min_step
+        bounds.append(max(low, min(candidate, high)) if high >= low else low)
+    bounds.append(end)
+    return bounds
 
 
 def _same_number(a: float, b: float) -> bool:
@@ -562,7 +587,7 @@ def edit_pool(doc: ProjectDoc) -> Pool | None:
         return None
 
 
-def _script_words(doc: ProjectDoc, seg: Any, scenes: list[Scene], lang: str) -> list[list[str]] | None:
+def script_words(doc: ProjectDoc, seg: Any, scenes: list[Scene], lang: str) -> list[list[str]] | None:
     """As palavras de cada cena no idioma principal (o gatilho da edição é escrito nele): no vídeo de outro idioma,
     a palavra-gatilho vira a posição proporcional na fala traduzida. None: o vídeo já é do idioma principal."""
     if lang == doc.primary_language:
@@ -694,21 +719,10 @@ def build_timeline(
         abs_words = [Word(w.text, start + w.start, start + w.end) for w in words_rel]
         seg_begin = 0.0 if index == 0 else start
         seg_end = placements[index + 1][1] if index + 1 < len(placements) else total
-        n_scenes = len(scenes)
-        min_step = 1.5 / fps
         ranges = scene_word_ranges(scenes, abs_words)
-        script = _script_words(doc, seg, scenes, lang) if grammar is not None else None
-        bounds: list[float] = [seg_begin]
-        for k in range(1, n_scenes):
-            a = ranges[k][0] if k < len(ranges) else len(abs_words)
-            if a < len(abs_words):
-                candidate = abs_words[a].start - 0.05
-            else:
-                candidate = bounds[-1] + (seg_end - bounds[-1]) / (n_scenes - k + 1)
-            low = bounds[-1] + min_step
-            high = seg_end - (n_scenes - k) * min_step
-            bounds.append(max(low, min(candidate, high)) if high >= low else low)
-        bounds.append(seg_end)
+        ranges += [(len(abs_words), len(abs_words))] * (len(scenes) - len(ranges))
+        script = script_words(doc, seg, scenes, lang) if grammar is not None else None
+        bounds = scene_bounds(ranges, abs_words, seg_begin, seg_end, fps)
         for k, scene in enumerate(scenes):
             s0, s1 = bounds[k], bounds[k + 1]
             f0, f1 = frame(s0), max(frame(s0) + 1, frame(s1))

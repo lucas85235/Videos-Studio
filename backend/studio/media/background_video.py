@@ -112,9 +112,10 @@ def make_proxy(src: Path, offset: float, length: float, out: Path, *, width: int
 
 
 def prepare(bg: BackgroundVideo, project_id: str, seed: str, need_s: float, *, width: int, height: int,
-            fps: int) -> tuple[list[dict[str, Any]], list[str]]:
+            fps: int, ready_only: bool = False) -> tuple[list[dict[str, Any]], list[str]]:
     """Os proxies dos arquivos do fundo ({"path", "seconds"}, na ordem) e os avisos. Arquivo que sumiu ou que não abre
-    sai com aviso; para quando o que já foi preparado cobre o vídeo (os seguintes nunca seriam alcançados)."""
+    sai com aviso; para quando o que já foi preparado cobre o vídeo (os seguintes nunca seriam alcançados).
+    `ready_only`: só os proxies que já existem (o rascunho da Timeline não espera o ffmpeg de um gameplay longo)."""
     from studio.media import clips
 
     data_dir = get_settings().data_dir
@@ -145,6 +146,9 @@ def prepare(bg: BackgroundVideo, project_id: str, seed: str, need_s: float, *, w
                   "loop": loop, "v": 1}
         key = hashlib.sha256(json.dumps(params, sort_keys=True).encode()).hexdigest()[:16]
         out_rel = f"uploads/{project_id}/clips/bg-{key}.mp4"
+        if ready_only and not (data_dir / out_rel).is_file():
+            warnings.append(f"O vídeo de fundo {name} aparece depois de atualizar a prévia.")
+            continue
         try:
             make_proxy(src, offset, window, data_dir / out_rel, width=width, height=height, fps=fps, loop=loop)
         except (BackgroundError, FFmpegError, OSError) as exc:

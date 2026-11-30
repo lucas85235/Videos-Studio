@@ -803,8 +803,10 @@ def effective_allow_editorial(style_allow: bool, bible: dict[str, Any] | None) -
 # --- Vídeo de fundo (style_bible["background"] do canal; ProjectDoc.background) -------------------------------------
 BACKGROUND_KEY = "background"
 """Chave do vídeo de fundo no `style_bible` do canal (como o avatar, sem migração de banco)."""
-BACKGROUND_FILE_RE = r"^(library/background/[A-Za-z0-9_\-]+|uploads/[A-Za-z0-9_\-]+/background)/[^/\\]+$"
-"""Arquivos do fundo: só os guardados pelo app (a biblioteca do canal ou a pasta do projeto)."""
+BACKGROUND_FILE_RE = (r"^(?:(?:library/background/[A-Za-z0-9_\-]+|uploads/[A-Za-z0-9_\-]+/background)/[^/\\]+"
+                      r"|library/videos/[A-Za-z0-9_\-]+/(?!\.)[^/\\]+\.(?i:mp4|mov|mkv|webm|m4v))$")
+"""Arquivos do fundo: só os guardados pelo app (a biblioteca de fundo do canal, a pasta do projeto ou, sem enviar de
+novo, um vídeo dos Meus vídeos: `media.own_videos`)."""
 BACKGROUND_MAX_FILES = 12
 BackgroundMode = Literal["off", "cards", "all"]
 
@@ -1123,6 +1125,9 @@ class ProjectDoc(BaseModel):
     """Avatar neste projeto: padrão do canal, ligado ou desligado."""
     background: BackgroundOverride = BackgroundOverride()
     """Vídeo de fundo (gameplay) neste projeto: padrão do canal, desligado, atrás dos cartões ou no vídeo todo."""
+    captions_digits: bool | None = None
+    """False: projeto de antes do storyboard novo com a divisão da fala já gravada pela Timeline (a legenda dele continua
+    por extenso, sem algarismos). None: o normal (`timeline.digit_captions`)."""
 
     @model_validator(mode="after")
     def _check(self) -> ProjectDoc:

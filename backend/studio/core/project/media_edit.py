@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from studio.core.editing.stale import drop_stale_edit
-from studio.core.project.document import REAL_KINDS, MediaRef, ProjectDoc, RealHint, Scene
+from studio.core.project.document import CARD_KINDS, REAL_KINDS, MediaRef, ProjectDoc, RealHint, Scene
 from studio.core.project.ops import OpError
 from studio.core.styles.visual import FOCUS_POINTS, pick
 from studio.media.link_preview import clean_headline, iso_date
@@ -45,10 +45,14 @@ def _done(doc: ProjectDoc, before: ProjectDoc | None = None) -> ProjectDoc:
     return ProjectDoc.model_validate(doc.model_dump())
 
 
-def attach_media(doc: ProjectDoc, scene_id: str, media: MediaRef) -> ProjectDoc:
-    """Cópia do documento com a mídia na cena (nada mais muda)."""
+def attach_media(doc: ProjectDoc, scene_id: str, media: MediaRef, *, as_image: bool = False) -> ProjectDoc:
+    """Cópia do documento com a mídia na cena (nada mais muda). `as_image`: a cena de cartão vira cena de imagem, para
+    a mídia aparecer no lugar do cartão e não atrás dele (os dados do cartão ficam guardados na cena)."""
     new_doc = doc.model_copy(deep=True)
-    _scene(new_doc, scene_id).visual.media = MediaRef.model_validate(media.model_dump())
+    scene = _scene(new_doc, scene_id)
+    scene.visual.media = MediaRef.model_validate(media.model_dump())
+    if as_image and scene.kind in CARD_KINDS:
+        scene.kind = "image"
     return _done(new_doc, doc)
 
 

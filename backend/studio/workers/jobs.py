@@ -217,7 +217,7 @@ def get_job(job_id: str) -> dict[str, Any] | None:
 
 # Registra os jobs do pipeline, de publicação, da gestão de canal (ADR 0002) e da qualidade e pesquisa (ADR 0003:
 # radar, pesquisa de vídeos, factcheck, audiocheck, finalcheck e visual)
-from studio.workers import publish_tasks, tasks  # noqa: E402,F401
+from studio.workers import publish_tasks, tasks, video_library  # noqa: E402,F401
 from studio.workers.analytics import tasks as _analytics_tasks  # noqa: E402,F401
 from studio.workers.audiocheck import tasks as _audiocheck_tasks  # noqa: E402,F401
 from studio.workers.factcheck import tasks as _factcheck_tasks  # noqa: E402,F401

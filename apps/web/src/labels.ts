@@ -465,4 +465,5 @@ export const JOB_DONE_LABELS: LabelMap = {
   ab_build: 'Versões A/B prontas',
   media_find: 'Busca de mídia oficial concluída',
   video_research: 'Pesquisa de vídeos concluída',
+  video_library: 'Vídeos analisados',
 };

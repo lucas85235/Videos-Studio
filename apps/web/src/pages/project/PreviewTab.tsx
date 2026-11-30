@@ -12,6 +12,7 @@ import {
   Pencil,
   RotateCw,
   Scissors,
+  SquareChartGantt,
 } from "lucide-react";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -28,6 +29,7 @@ import { useProviders } from "../../shell/data";
 import {
   Badge,
   Button,
+  buttonClass,
   Empty,
   ErrorBox,
   formatSeconds,
@@ -360,6 +362,13 @@ export const PreviewTab: React.FC<
         {t ? (
           <div className="flex flex-col items-stretch gap-1 sm:items-end">
             <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+              <Link
+                to={`/projetos/${doc.id}/timeline${current ? `?cena=${current.id}` : ""}`}
+                className={`${buttonClass({ variant: "secondary" })} w-full sm:w-auto`}
+              >
+                <SquareChartGantt size={16} aria-hidden="true" className="shrink-0" />
+                Editar na Timeline
+              </Link>
               {approved ? (
                 <>
                   {/* "Prévia aprovada" já aparece nos selos do cabeçalho do projeto. */}

@@ -671,6 +671,52 @@ def _meme_shape(item: Any) -> tuple[float, bool] | None:
     return (round(w / h, 3), transparent) if w > 0 and h > 0 else None
 
 
+def _meme_look(item: Any, media: dict[str, Any], tag: str, *, cut: bool, calm: bool, left: bool
+               ) -> tuple[dict[str, Any], int]:
+    """Os parâmetros do evento do meme e a duração (ms). Em corte (`cut`): no meio da tela, com caixa quando a imagem é
+    uma foto retangular. No canto: do lado `left`/direito, sem contorno por cima da figurinha pronta."""
+    max_ms = getattr(item, "max_ms", None) or 900
+    shape = _meme_shape(item)
+    params: dict[str, Any] = {**media, "lib_id": str(getattr(item, "id", "") or ""), "tag": tag}
+    if shape is not None:
+        params["aspect"] = shape[0]
+    if cut:
+        params["variant"] = "cut"
+        if shape is not None and not shape[1]:
+            params["box"] = True
+        dur_ms = int(min(1500, max(1100, max_ms)))
+    else:
+        params.update(variant="corner", side="left" if left else "right")
+        if _is_sticker(item):
+            params["baked"] = True
+        dur_ms = int(min(1500, max(400, max_ms)))
+    if calm:
+        params["calm"] = True
+    return params, dur_ms
+
+
+def meme_events(item: Any, at: str, style: StyleSpec, *, seed: int = 0) -> list[FxEvent]:
+    """O meme `item` no gatilho `at`, posto à mão na Timeline: do jeito que o estilo mostra (o mesmo do planejador), com
+    o som dele. São do usuário (o "Reeditar" não tira). Vazio: o arquivo do meme sumiu."""
+    media = _meme_params(item)
+    path_of = getattr(item, "path", None)
+    if media is None or (callable(path_of) and not path_of().is_file()):
+        return []
+    grammar = grammar_for(style)
+    cut = grammar.meme_display == "cut" or (grammar.meme_display == "auto" and _is_viral(item))
+    tags = list(getattr(item, "tags", None) or [])
+    left = random.Random(seed_from(seed, str(getattr(item, "id", "")), at)).random() < 0.5
+    params, dur_ms = _meme_look(item, media, tags[0] if tags else "", cut=cut, calm=grammar.intensity <= 1, left=left)
+    sfx_id = str(getattr(item, "sfx_id", None) or "")
+    sound: dict[str, Any] = {"purpose": "gag"}
+    if sfx_id in PROCEDURAL_SFX or not sfx_id:
+        sound["kind"] = _available_kind(sfx_id or (CUT_SFX if cut else "pop"))
+    else:
+        sound.update(kind=_available_kind("pop"), lib_id=sfx_id)
+    return [FxEvent(type="meme", at=at, dur_ms=dur_ms, params=params, origin="user"),
+            FxEvent(type="sfx", at=at, params=sound, origin="user")]
+
+
 def _meme_aspect(item: Any) -> float | None:
     """Largura/altura da imagem do meme (`_meme_shape`)."""
     shape = _meme_shape(item)
@@ -1669,25 +1715,9 @@ class _Planner:
         `sfx_id` do item (tipo procedural, como o "pop", ou som da biblioteca) ou o cômico da piada. Estilo calmo
         (`intensity` até 1): entra sem pulo (`calm`)."""
         lib_id = str(getattr(item, "id", "") or "")
-        max_ms = getattr(item, "max_ms", None) or 900
         display = self._display(item)
-        shape = _meme_shape(item)
-        params: dict[str, Any] = {**media, "lib_id": lib_id, "tag": tag}
-        if shape is not None:
-            params["aspect"] = shape[0]
-        if display == "cut":
-            params["variant"] = "cut"
-            if shape is not None and not shape[1]:
-                params["box"] = True
-            dur_ms = int(min(1500, max(1100, max_ms)))
-        else:
-            side = "left" if self._rng(beat, "meme-side", word.index).random() < 0.5 else "right"
-            params.update(variant="corner", side=side)
-            if _is_sticker(item):
-                params["baked"] = True
-            dur_ms = int(min(1500, max(400, max_ms)))
-        if self.g.intensity <= 1:
-            params["calm"] = True
+        params, dur_ms = _meme_look(item, media, tag, cut=display == "cut", calm=self.g.intensity <= 1,
+                                    left=self._rng(beat, "meme-side", word.index).random() < 0.5)
         self._add(beat, word, "meme", dur_ms=dur_ms, params=params)
         self.used_lib.add(lib_id)
         self.meme_beats.add(beat.pos)
