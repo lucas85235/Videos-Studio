@@ -176,7 +176,8 @@ export const App: React.FC = () => {
         Pular para o conteúdo
       </a>
 
-      <aside className={`hidden shrink-0 transition-[width] duration-200 md:block ${collapsed ? 'w-16' : 'w-64'}`} aria-label="Barra lateral">
+      {/* overflow-hidden: o que sobra da barra lateral não deixa a raiz rolar (a raiz rolava 4 px e tudo subia). */}
+      <aside className={`hidden shrink-0 overflow-hidden transition-[width] duration-200 md:block ${collapsed ? 'w-16' : 'w-64'}`} aria-label="Barra lateral">
         <SidebarBoundary>
           <Sidebar collapsed={collapsed} mode="desktop" onToggleCollapsed={toggleCollapsed} />
         </SidebarBoundary>
@@ -212,7 +213,10 @@ export const App: React.FC = () => {
           </Link>
         </header>
         <ConnectionBanner />
-        <main id="conteudo" ref={mainRef} tabIndex={-1} className="@container min-w-0 flex-1 scroll-pt-32 overflow-y-auto focus:outline-none">
+        {/* relative: o `main` é o bloco de referência do que é `absolute` lá dentro. Sem ele, o texto só para leitor de
+            tela (`sr-only`) no fim de um formulário longo se posicionava pela janela e esticava a página (2833 px em
+            /novo): a página ganhava uma segunda rolagem e, rolando, a barra lateral subia junto. */}
+        <main id="conteudo" ref={mainRef} tabIndex={-1} className="@container relative min-w-0 flex-1 scroll-pt-32 overflow-y-auto focus:outline-none">
           <RouteErrorBoundary resetKey={pathname}>
             <Suspense fallback={<PageLoading />}>
               <Routes>
