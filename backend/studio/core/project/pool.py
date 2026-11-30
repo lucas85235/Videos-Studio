@@ -65,6 +65,9 @@ class PoolItem(BaseModel):
     mantém o `id` estável entre coletas e diz como baixar o item no anexo."""
     topic: str = ""
     """Tópico do roteiro a que o item responde (as linhas do pedido do storyboard são agrupadas por ele)."""
+    curated: bool = False
+    """Passou pela curadoria por IA (`pool_curation`): é do assunto, da época e do lugar do vídeo. Na cena que cita o
+    tópico dele, vale sem a prova por palavra em comum (a descrição do banco vem em inglês e a fala em português)."""
 
     @field_validator("rects")
     @classmethod

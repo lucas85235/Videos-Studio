@@ -519,3 +519,13 @@ def mock_scene_prompts(ctx: dict[str, Any]) -> dict[str, Any]:
     scenes = ctx.get("scenes", []) or []
     return {"prompts": [{"id": s["id"], "prompt": _MOCK_SCENARIOS[i % len(_MOCK_SCENARIOS)]}
                         for i, s in enumerate(scenes)]}
+
+
+def mock_pool_curation(ctx: dict[str, Any]) -> dict[str, Any]:
+    """Curadoria do acervo offline (`pool_curation.curate`): não recusa nada (a conferência por palavras segue igual)."""
+    return {"reject": []}
+
+
+def mock_search_queries(ctx: dict[str, Any]) -> dict[str, Any]:
+    """Buscas do acervo offline (`pool_curation.english_topics`): o nome como está."""
+    return {"queries": [{"label": label, "query": label} for label in ctx.get("labels", []) or []]}

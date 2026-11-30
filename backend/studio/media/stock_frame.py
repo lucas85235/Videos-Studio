@@ -72,11 +72,66 @@ def describes_watermark(desc: str | None, *urls: str | None) -> str | None:
     return WATERMARK if found.group(1).startswith(("watermark", "marca", "stock", "preview")) else FAN_ART
 
 
+COVER_MIN_HEIGHT_SCALE = 0.6
+"""Foto deitada recortada para o vídeo em pé: a origem tem pelo menos 60% da altura do vídeo (o recorte amplia no
+máximo ~1,67×; o `large2x` do Pexels, ~1880x1253, passa). Abaixo disso (a miniatura de 1024 px do Flickr) a foto sai
+borrada e vale mais a imagem de IA ou o cartão."""
+COVER_MAX_ASPECT = 2.2
+"""Panorama mais largo que isso deixaria menos de 1/4 da foto no recorte em pé: fica de fora."""
+
+
+def coverable(src_w: int, src_h: int, width: int, height: int) -> bool:
+    """A foto deitada (`src_w` x `src_h`) preenche o vídeo em pé (`width` x `height`) recortada em volta do assunto,
+    sem as laterais desfocadas: resolução bastante e proporção não panorâmica.
+
+    No QA de 25/11 todo Short descartava as fotos deitadas de banco e livres (a regra era simétrica: o caso pensado era
+    a foto em pé num vídeo deitado). Sem foto real e com o teto de IA, o storyboard virava cartões sobre a mesma imagem
+    (a UVB-76 teve uma imagem em 23 cenas seguidas). O recorte cover é o que um editor de Shorts faz com foto deitada.
+    """
+    src_w, src_h, width, height = int(src_w or 0), int(src_h or 0), int(width or 0), int(height or 0)
+    if not (src_w and src_h and width and height) or height <= width or src_w <= src_h:
+        return False
+    return src_h >= height * COVER_MIN_HEIGHT_SCALE and src_w / src_h <= COVER_MAX_ASPECT
+
+
 def pillarboxed(src_w: int, src_h: int, width: int, height: int) -> str | None:
-    """`PILLARBOX` quando a foto de `src_w`x`src_h` só entra no quadro `width`x`height` com o fundo desfocado."""
+    """`PILLARBOX` quando a foto de `src_w`x`src_h` só entra no quadro `width`x`height` com o fundo desfocado. Foto
+    deitada que dá para recortar no vídeo em pé (`coverable`) entra: o anexo grava o recorte cover e o foco."""
     from studio.media.clips import needs_blur
 
-    return PILLARBOX if needs_blur(int(src_w or 0), int(src_h or 0), int(width or 0), int(height or 0)) else None
+    if not needs_blur(int(src_w or 0), int(src_h or 0), int(width or 0), int(height or 0)):
+        return None
+    return None if coverable(src_w, src_h, width, height) else PILLARBOX
+
+
+def subject_focus(path: Path, src_w: int, src_h: int, width: int, height: int) -> str:
+    """Onde recortar a foto deitada para o vídeo em pé: "left", "center" ou "right" (`FOCUS_POINTS`), pela janela da
+    largura do recorte com mais detalhe (bordas), com um leve peso para o meio (céu liso e parede ficam de fora).
+    Barato e sem modelo: numa foto de lugar ou objeto, o assunto é o que tem textura; sem diferença clara, o meio."""
+    from PIL import ImageFilter
+
+    try:
+        with Image.open(path) as im:
+            gray = im.convert("L")
+            gray.thumbnail((GRID_WIDTH, GRID_WIDTH), Image.Resampling.BILINEAR)
+            edges = np.asarray(gray.filter(ImageFilter.FIND_EDGES), dtype=np.float32)
+    except (OSError, ValueError):
+        return "center"
+    cols = edges[1:-1, 1:-1].sum(axis=0) if edges.shape[0] > 2 and edges.shape[1] > 2 else edges.sum(axis=0)
+    n = cols.size
+    keep = (width / height) / (src_w / src_h) if src_w and src_h and width and height else 1.0
+    win = max(1, min(n, round(n * keep)))
+    if win >= n or cols.sum() <= 0:
+        return "center"
+    sums = np.convolve(cols, np.ones(win, dtype=np.float32), mode="valid")
+    centers = (np.arange(sums.size) + win / 2) / n
+    scores = sums * (1.0 - 0.25 * np.abs(centers - 0.5))  # o meio desempata quando o detalhe é parecido
+    best = float(centers[int(np.argmax(scores))])
+    if best < 0.38:
+        return "left"
+    if best > 0.62:
+        return "right"
+    return "center"
 
 
 def _band(lines: np.ndarray) -> tuple[int, np.ndarray | None]:

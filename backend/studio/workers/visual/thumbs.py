@@ -236,6 +236,49 @@ def _editorial(doc: ProjectDoc, scene_id: str, allow: bool = False) -> bool:
     return bool(media is not None and media.editorial)
 
 
+VIDEO_BG_DARKEN = 0.15
+"""Escurecimento do fundo pela imagem do vídeo: o texto grande da thumb continua legível em cima de foto clara."""
+
+
+def cover_scene(doc: ProjectDoc, images: dict[str, str]) -> str | None:
+    """A cena cuja imagem vira o fundo da capa: a fixada (`doc.thumbnail.scene_id`) ou, sem ela, a primeira com
+    imagem que não é material de terceiros (o que mais chama reivindicação de direitos); sem nenhuma, a primeira."""
+    if doc.thumbnail.scene_id and images.get(doc.thumbnail.scene_id):
+        return doc.thumbnail.scene_id
+    with_image = [s.id for s in doc.ordered_scenes() if images.get(s.id)]
+    return next((sid for sid in with_image if not _editorial(doc, sid)), with_image[0] if with_image else None)
+
+
+def video_background(doc: ProjectDoc, layers: ThumbLayers, images: dict[str, str],
+                     fallback: str | None = None) -> ThumbLayers | None:
+    """As camadas com o fundo pela imagem do próprio vídeo, quando o candidato ficou no degradê só porque o canal não
+    tem quadros na biblioteca de thumbs (canal novo, sem kit). O pacote nasce antes das imagens, então o degradê
+    "vice" era só a prévia — e virava a capa: no QA de 25/11 o Short do Atlas saiu com a capa roxo-laranja lisa e os
+    longos dos 5 canais novos iam pelo mesmo caminho. Não gasta cota (usa a imagem que o vídeo já tem).
+
+    `fallback`: imagem (caminho na pasta de dados) para quando o vídeo não tem imagem de cena: o quadro do vídeo de
+    fundo (gameplay) no modo em que ele toma o lugar das imagens.
+
+    None quando não se aplica: fundo escolhido (quadro, mídia, envio), canal com quadros no kit (o degradê foi
+    escolha do pacote) ou vídeo ainda sem imagem."""
+    from studio.core.project.document import BgLayer
+    from studio.workers.pipeline import authoring
+
+    if layers.background.kind != "gradient" or not (images or fallback):
+        return None
+    if any((item.get("kind") or "frame") == "frame" for item in authoring.thumbkit_manifest(doc.channel_id)):
+        return None
+    scene_id = cover_scene(doc, images) if images else None
+    out = layers.model_copy(deep=True)
+    if scene_id is not None:
+        out.background = BgLayer(kind="media", ref=f"media:{scene_id}", darken=VIDEO_BG_DARKEN)
+    elif fallback:
+        out.background = BgLayer(kind="upload", ref=f"upload:{fallback}", darken=VIDEO_BG_DARKEN)
+    else:
+        return None
+    return out
+
+
 # --------------------------------------------------------------------------------------------
 # Pacote (título e thumb primeiro): as miniaturas saem dos candidatos, pelo compositor por camadas
 # --------------------------------------------------------------------------------------------

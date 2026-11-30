@@ -450,11 +450,22 @@ def run_media_find(project_id: str, *, refresh: bool = False, job_id: str | None
     kept = sum(len(v) for v in found.values())
     with_media = sum(1 for v in found.values() if v)
     message = f"{kept} imagens achadas para {with_media} de {len(batch)} cenas"
+    # Anexa sozinho o primeiro achado que baixa em cada cena aberta (antes pedia o "Usar as primeiras").
+    from studio.workers.pipeline import auto_attach
+
+    report(0.85, "Anexando as imagens achadas")
+    auto = auto_attach.attach_found(project_id, http=http, cancelled=cancelled)
+    if auto["attached"]:
+        message += f"; {auto['attached']} já anexada(s) nas cenas"
+        version = auto["version"] or version
     if rest:
         message += f" ({len(rest)} cenas ficaram para a próxima busca)"
     report(1.0, message)
-    return {"scenes": len(batch), "found": kept, "skipped": len(rest), "checked": total, "version": version,
-            "message": message}
+    out = {"scenes": len(batch), "found": kept, "skipped": len(rest), "checked": total, "version": version,
+           "attached": auto["attached"], "message": message}
+    if auto["warnings"]:
+        out["warnings"] = auto["warnings"]
+    return out
 
 
 # --------------------------------------------------------------------------------------------

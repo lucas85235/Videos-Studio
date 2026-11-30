@@ -389,6 +389,13 @@ def render_package_thumbs(project_id: str, candidate_ids: list[str] | None = Non
     palette = dict(style.thumbnail.palette)
     resolver = visual_thumbs.resolver_for(doc, style)
     logo = style.thumbnail.logo_asset
+    # Imagens do último build (a mesma fonte do `media:<cena>` do resolvedor): vazio antes da 1ª prévia.
+    built: dict[str, str] = {}
+    if doc.scenes:
+        try:
+            built = visual_thumbs.scene_images(service.get_project_row(project_id), doc, doc.primary_language)
+        except Exception as exc:  # noqa: BLE001 - sem as imagens, a prévia fica no fundo do candidato
+            log.warning("pacote: imagens do vídeo indisponíveis para a capa (%s)", exc)
     wanted = set(candidate_ids or [])
     targets = [c for c in doc.package.candidates if not wanted or c.id in wanted]
     target_ids = {c.id for c in targets}
@@ -465,7 +472,10 @@ def render_package_thumbs(project_id: str, candidate_ids: list[str] | None = Non
             # recorte com buraco no corpo (ou que não encaixa) não fica no automático: o do mesmo personagem
             layers, fixed_notes = _fix_low_figures(layers, cutouts, low_cutouts, cost_of("character"), frames,
                                                    cost_of("background"))
-        img, notes = _compose(layers, size, resolver=resolver, palette=palette, logo_asset=logo)
+        # Canal sem kit e vídeo que já tem imagens: a prévia mostra a capa como ela vai sair (fundo pela imagem do
+        # vídeo, `video_background`); as camadas guardadas do candidato não mudam.
+        shown = visual_thumbs.video_background(doc, layers, built) if built else None
+        img, notes = _compose(shown or layers, size, resolver=resolver, palette=palette, logo_asset=logo)
         digest, dup = dup_of(img)
         if dup < DUP_MIN_DISTANCE and may_fix and layers.background.kind == "frame" and frames:
             swapped = _swap_frame(layers, frames, index)
@@ -695,6 +705,13 @@ def run_package_thumbs(ctx: JobContext, payload: dict[str, Any]) -> dict[str, An
     return result
 
 
+def auto_pick(candidates: list[Any]) -> Any:
+    """O candidato que o pacote automático (Short e série) trava: o 1º com texto de thumb. O título de trabalho entra
+    como 1º candidato sem texto nem desenho próprio; travado, a capa do Short saía sem texto (QA de 25/11, "Qual país
+    tem mais fusos horários?"). Ele continua no pacote para quem quiser trocar."""
+    return next((c for c in candidates if (c.thumb_text or "").strip()), candidates[0])
+
+
 def _auto_package(ctx: JobContext, payload: dict[str, Any]) -> list[str]:
     """Short e série (portão do pacote gravado desligado na criação): gera o pacote sem parar e trava o 1º candidato,
     para o roteiro já sair com o título e a promessa. Falha vira aviso (o roteiro sai como antes)."""
@@ -705,7 +722,7 @@ def _auto_package(ctx: JobContext, payload: dict[str, Any]) -> list[str]:
                          job_id=ctx.job_id, progress=ctx.progress)
         doc = service.get_doc(project_id)
         if doc.package.candidates:
-            approve_package(project_id, doc.package.candidates[0].id)
+            approve_package(project_id, auto_pick(doc.package.candidates).id)
         return []
     except Exception as exc:  # noqa: BLE001 - sem pacote, o roteiro sai como antes
         log.warning("o pacote automático falhou: %s", exc)
@@ -801,6 +818,13 @@ def _gather_pool(ctx: JobContext, project_id: str, doc: Any, style: Any) -> tupl
     except Exception:  # noqa: BLE001 - sem acervo, o storyboard segue com IA e cartões
         log.warning("a coleta do acervo falhou", exc_info=True)
         pool = Pool(warnings=[POOL_FAILED])
+    else:
+        # Curadoria por IA antes do storyboard escolher: homônimo, época e lugar errados saem (QA de 25/11).
+        from studio.workers.pipeline import pool_curation
+
+        pool, curated = pool_curation.curate(doc, pool, job_id=ctx.job_id)
+        if curated:
+            pool = pool.model_copy(update={"warnings": [*pool.warnings, *curated]})
     if pool.gathered_at is None:
         pool = pool.model_copy(update={"gathered_at": utcnow().isoformat(timespec="seconds")})
     try:
@@ -880,6 +904,15 @@ def _prefetch_media(ctx: JobContext, doc: Any, style: Any) -> None:
         media_search.prefetch(doc, style, budget_s=25)
     except Exception as exc:  # noqa: BLE001 - a busca é só uma ajuda
         log.warning("a pré-busca de fotos livres falhou: %s", exc)
+    # Anexa sozinha a primeira foto livre que casa com a busca de cada sugestão (antes era escolha à mão).
+    assert ctx.project_id
+    try:
+        from studio.workers.pipeline import auto_attach
+
+        orientation = media_search.orientation_for(style.format.width, style.format.height)
+        auto_attach.attach_photos(ctx.project_id, orientation=orientation, cancelled=ctx.cancelled)
+    except Exception as exc:  # noqa: BLE001 - o anexo é só uma ajuda
+        log.warning("o anexo automático de fotos livres falhou: %s", exc)
 
 
 @job("translate")

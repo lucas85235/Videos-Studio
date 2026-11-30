@@ -78,7 +78,7 @@ MAX_LINKS = 12
 OWN_DIR = "acervo"
 """Pasta do projeto onde o usuário larga material próprio: `uploads/<projeto>/acervo/`."""
 MAX_TOPICS = 15
-MAX_PHOTO_TOPICS = 6
+MAX_PHOTO_TOPICS = 14  # cada país, cidade e pessoa citados ganha foto (QA de 25/11: China sem imagem)
 MAX_VIDEO_TOPICS = 4
 MAX_SOURCE_CAPTURES = 8
 """Fontes do roteiro capturadas por coleta completa (o vídeo longo cita 6 a 8 matérias; com 4, as do fim ficavam
@@ -466,8 +466,10 @@ def _gate_tokens(text: str) -> set[str]:
     return out
 
 
-def fits_text(tier: str, desc: str, tags: Iterable[str] = (), topic: str = "", *texts: object) -> bool:
-    """`fits_scene` pelos campos do item (nível, descrição, etiquetas e tópico da busca), sem precisar do `PoolItem`."""
+def fits_text(tier: str, desc: str, tags: Iterable[str] = (), topic: str = "", *texts: object,
+              curated: bool = False) -> bool:
+    """`fits_scene` pelos campos do item (nível, descrição, etiquetas e tópico da busca), sem precisar do `PoolItem`.
+    `curated`: o item passou pela curadoria por IA; com o tópico citado na cena, não precisa da prova por palavra."""
     if tier not in KEYWORD_TIERS:
         return True
     from studio.media.stock_frame import describes_watermark
@@ -509,6 +511,12 @@ def fits_text(tier: str, desc: str, tags: Iterable[str] = (), topic: str = "", *
     for head, models in shown.items():
         if cited.get(head) and not models & cited[head]:
             return False
+    # Item que a curadoria por IA conferiu (assunto, época e lugar do vídeo) e cujo tópico a cena cita: a foto da Torre
+    # Eiffel ("Stunning view of the Eiffel Tower in Paris") ilustra "quando Paris marca meio-dia". A prova por palavra
+    # em comum, abaixo, nunca passava com a descrição em inglês e a fala em português (QA de 26/11: o Short dos fusos
+    # saiu só com cartões e IA, com Paris, Taiti e Moscou no acervo).
+    if curated and topic_words:
+        return True
     # O nome próprio solto da fala não prova nada quando é o que foi buscado: o banco devolve o que tem a palavra em
     # qualquer sentido ("Rockstar" é a estrela do rock, "ISO" é a sensibilidade da câmera). A prova (com o prompt de
     # reserva reduzido ao assunto, `ScenePrompt`) é uma palavra comum em comum ("o farol" na fala, "lighthouse farol"
@@ -754,7 +762,7 @@ def fits_scene(item: PoolItem, *texts: object, common: Iterable[str] = ()) -> bo
     if is_source_capture(item):
         return capture_fits(item, *texts, common=common)
     texts = tuple(t for t in texts if not isinstance(t, Sentence))  # a frase inteira é só para a captura
-    return fits_text(item.tier, item.desc, [*item.tags, *item.entities], item.topic, *texts)
+    return fits_text(item.tier, item.desc, [*item.tags, *item.entities], item.topic, *texts, curated=item.curated)
 
 
 def _topic_for(texts: Iterable[str], topics: list[Topic], default: str) -> str:
@@ -1460,7 +1468,13 @@ def gather(doc: ProjectDoc, style: StyleSpec, *, http: Any = None, open_page: An
         previous = Pool()
     say = progress or (lambda f, m: None)
     stop = cancelled or (lambda: False)
-    ctx = _Ctx(doc=doc, style=style, project_id=doc.id, topics=topics_of(doc), settings=settings,
+    topics = topics_of(doc)
+    if not get_settings().offline:
+        # O banco de fotos entende inglês: "Rússia" vira "Russia" (a busca), o rótulo fica no idioma do vídeo.
+        from studio.workers.pipeline import pool_curation
+
+        topics = pool_curation.english_topics(doc, topics, job_id=job_id)
+    ctx = _Ctx(doc=doc, style=style, project_id=doc.id, topics=topics, settings=settings,
                offline=get_settings().offline, full=full, previous=previous, http=http, open_page=open_page,
                runner=runner, job_id=job_id, progress=say, cancelled=stop)
     raw: list[dict[str, Any]] = []
@@ -1824,6 +1838,18 @@ def materialize(item: PoolItem, doc: ProjectDoc, style: StyleSpec | None = None,
         for key in ("focus", "fit"):
             if getattr(base, key) is not None:
                 update[key] = getattr(base, key)
+    frame = _frame_of(style)
+    if (frame is not None and item.tier in MOCKUP_TIERS and not media.video and media.asset
+            and update.get("fit") is None and media.fit is None):
+        from studio.media import stock_frame
+
+        width, height = media.width or 0, media.height or 0
+        if stock_frame.coverable(width, height, *frame):
+            # Foto deitada no Short: preenche a tela recortada em volta do assunto (o automático poria as laterais
+            # desfocadas, o que denuncia o banco).
+            update["fit"] = "cover"
+            if update.get("focus") is None and media.focus is None:
+                update["focus"] = stock_frame.subject_focus(data_dir / media.asset, width, height, *frame)
     return MediaRef.model_validate({**media.model_dump(), **update})
 
 
@@ -2335,6 +2361,11 @@ def run_media_pool(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
                   cancelled=ctx.cancelled, full=True)
     if ctx.cancelled():
         return {"canceled": True}
+    from studio.workers.pipeline import pool_curation
+
+    pool, curated = pool_curation.curate(doc, pool, job_id=ctx.job_id)
+    if curated:
+        pool = pool.model_copy(update={"warnings": [*pool.warnings, *curated]})
     save_pool(project_id, pool)
     try:
         clips.prune_sources(keep={clips.link_key(link["url"]) for link in pool_links(project_id)})

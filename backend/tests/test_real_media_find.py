@@ -518,3 +518,135 @@ def test_attaching_a_found_item_keeps_outlet_page_and_chosen_image(isolated_sett
     assert chosen.kind == "official" and chosen.url == "https://img.example.com/big2.jpg"
     page, _ = media_from_link("https://news.example.com/recorde", "prj_x", kind="official", lang="pt-BR", http=http)
     assert page.url == "https://img.example.com/og.jpg"  # sem achado, a imagem principal da página
+
+
+# ------------------------------------------------------------------------------------------------
+# Anexo automático (QA dos testadores, 26/11: "o app não pesquisa imagens na internet automaticamente")
+# ------------------------------------------------------------------------------------------------
+
+
+def test_run_attaches_the_first_found_image_to_open_scenes(online, net, monkeypatch):
+    from studio.media import real_media
+
+    pid = make_project()
+    use(monkeypatch, FakeClaude(LLM_ANSWER))
+    calls: list[tuple[str, str]] = []
+
+    def fake_link(url, project_id, *, kind, lang, http=None, found=None):
+        calls.append((url, kind))
+        if url.endswith("/og.jpg") or "news.example.com" in url:
+            raise real_media.MediaError("a página não abriu")
+        return MediaRef(kind=kind, source="link", asset=f"uploads/{project_id}/media/0123456789abcdef.jpg",
+                        url=url), ["Material oficial: pode gerar reivindicação de Content ID."]
+
+    monkeypatch.setattr(real_media, "media_from_link", fake_link)
+    result = media_find.run_media_find(pid)
+    doc = service.get_doc(pid)
+    assert doc.scene("scn_off").visual.media is not None and doc.scene("scn_off").visual.media.kind == "official"
+    assert doc.scene("scn_news").visual.media is None  # o único achado não baixou: fica para a escolha à mão
+    assert doc.scene("scn_off").real.found  # os achados ficam como reserva para trocar
+    assert result["attached"] == 1 and "1 já anexada" in result["message"]
+    assert result["warnings"] == ["Material oficial: pode gerar reivindicação de Content ID."]
+    assert ("https://img.example.com/big.jpg", "official") in calls
+    assert any("anexada sozinha" in v["message"] for v in service.list_versions(pid))
+
+
+def test_auto_attach_leaves_locked_scenes_alone(online, net, monkeypatch):
+    from studio.media import real_media
+    from studio.workers.pipeline import auto_attach
+
+    pid = make_project()
+    doc = service.get_doc(pid)
+    doc.scene("scn_off").real.found = [FoundMedia(image="https://img.example.com/big.jpg", kind="official")]
+    doc.scene("scn_off").locked = True
+    service.commit(pid, doc, "trava")
+    monkeypatch.setattr(real_media, "media_from_link", lambda *a, **k: (_ for _ in ()).throw(AssertionError("baixou")))
+    assert auto_attach.attach_found(pid)["attached"] == 0
+
+
+def test_photo_auto_attach_needs_a_matching_title_and_size(isolated_settings, monkeypatch):
+    from studio.media import real_media
+    from studio.providers import media_search
+    from studio.workers.pipeline import auto_attach
+
+    pid = make_project()
+
+    def c(cid: str, title: str, w: int = 2000, h: int = 1300, warning: str = "") -> media_search.Candidate:
+        return media_search.Candidate(id=cid, source="commons", title=title, author="a", license="CC BY 4.0",
+                                      license_url="", page_url="", thumb="", width=w, height=h, credit="a",
+                                      attribution_required=True, warning=warning)
+
+    results = media_search.SearchResult(query="Miami skyline night", candidates=[
+        c("commons:1", "Rockstar logo"),  # não casa com a busca
+        c("commons:2", "Miami skyline at night", w=640, h=400),  # pequena
+        c("commons:3", "Miami Beach", warning="direito de imagem"),  # com restrição
+        c("commons:4", "Downtown Miami skyline from the bay"),
+    ])
+    monkeypatch.setattr(media_search, "search", lambda query, orientation, http=None, refresh=False: results)
+    got: list[str] = []
+
+    def fake_candidate(cid, project_id, *, kind="photo", http=None):
+        got.append(cid)
+        return MediaRef(kind="photo", source="commons", asset=f"uploads/{project_id}/media/0123456789abcdef.jpg"), []
+
+    monkeypatch.setattr(real_media, "media_from_candidate", fake_candidate)
+    out = auto_attach.attach_photos(pid, orientation="portrait")
+    assert got == ["commons:4"] and out["attached"] == 1
+    assert service.get_doc(pid).scene("scn_photo").visual.media.source == "commons"
+    assert auto_attach.photo_matches("Eiffel Tower Paris", "File:Tour Eiffel 2019.jpg")
+    assert not auto_attach.photo_matches("Marcus Aurelius statue", "Marco Aurélio Garcia velório")
+
+
+def _miami_candidates():
+    from studio.providers import media_search
+
+    def c(cid: str, title: str) -> media_search.Candidate:
+        return media_search.Candidate(id=cid, source="commons", title=title, author="a", license="CC BY 4.0",
+                                      license_url="", page_url="", thumb="", width=2000, height=1300, credit="a",
+                                      attribution_required=True)
+
+    return media_search.SearchResult(query="Miami skyline night", candidates=[
+        c("commons:4", "Downtown Miami skyline from the bay"), c("commons:5", "Miami skyline at night panorama")])
+
+
+def test_photo_auto_attach_skips_what_the_curator_refuses(isolated_settings, monkeypatch):
+    """QA de 26/11: a palavra em comum sozinha punha o dono de mercearia de Castro Alves no lugar do presidente
+    Rodrigues Alves; a curadoria por IA confere os candidatos antes do anexo automático."""
+    from studio.media import real_media
+    from studio.providers import media_search
+    from studio.workers.pipeline import authoring, auto_attach
+
+    pid = make_project()
+    monkeypatch.setattr(media_search, "search", lambda query, orientation, http=None, refresh=False: _miami_candidates())
+    asked: list[str] = []
+
+    def curator(task, system, prompt, schema, context, project_id, job_id):
+        asked.append(prompt)
+        return SimpleNamespace(data={"reject": [{"id": "p90001", "reason": "outra cidade"}]}), "claude_code"
+
+    monkeypatch.setattr(authoring, "_llm", curator)
+    got: list[str] = []
+
+    def fake_candidate(cid, project_id, *, kind="photo", http=None):
+        got.append(cid)
+        return MediaRef(kind="photo", source="commons", asset=f"uploads/{project_id}/media/0123456789abcdef.jpg"), []
+
+    monkeypatch.setattr(real_media, "media_from_candidate", fake_candidate)
+    out = auto_attach.attach_photos(pid, orientation="portrait")
+    assert got == ["commons:5"] and out["attached"] == 1
+    assert "p90001 | image" in asked[0] and "busca: Miami skyline night" in asked[0]
+
+
+def test_photo_auto_attach_waits_for_the_curator(isolated_settings, monkeypatch):
+    from studio.media import real_media
+    from studio.providers import media_search
+    from studio.workers.pipeline import authoring, auto_attach
+
+    pid = make_project()
+    monkeypatch.setattr(media_search, "search", lambda query, orientation, http=None, refresh=False: _miami_candidates())
+    monkeypatch.setattr(authoring, "_llm", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("limite do plano")))
+    monkeypatch.setattr(real_media, "media_from_candidate",
+                        lambda *a, **k: (_ for _ in ()).throw(AssertionError("anexou sem curadoria")))
+    out = auto_attach.attach_photos(pid, orientation="portrait")
+    assert out["attached"] == 0 and "curadoria por IA não rodou" in out["warnings"][0]
+    assert service.get_doc(pid).scene("scn_photo").visual.media is None

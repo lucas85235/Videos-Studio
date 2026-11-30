@@ -84,3 +84,36 @@ def test_pillarbox_by_proportion(w, h, out):
 ])
 def test_watermark_and_fan_art_by_description(desc, urls, out):
     assert sf.describes_watermark(desc, *urls) == out
+
+
+@pytest.mark.parametrize(("w", "h", "out"), [
+    (3000, 2000, None),  # foto deitada grande no Short: entra recortada (QA de 25/11: todo Short virava cartão)
+    (1880, 1253, None),  # o large2x do Pexels
+    (1024, 683, sf.PILLARBOX),  # a miniatura do Flickr: o recorte sairia borrado
+    (4000, 1000, sf.PILLARBOX),  # panorama: sobraria 1/4 da foto
+    (1080, 1920, None),  # já em pé
+])
+def test_landscape_photo_in_a_vertical_video(w, h, out):
+    assert sf.pillarboxed(w, h, 1080, 1920) == out
+    assert sf.coverable(w, h, 1080, 1920) == (out is None and w > h)
+
+
+def _subject_at(x0: float, x1: float) -> Image.Image:
+    """Foto deitada com o assunto (textura) entre `x0` e `x1` da largura e o resto liso (céu, parede)."""
+    img = np.full((800, 1200, 3), 200, dtype=np.float32)
+    a, b = int(x0 * 1200), int(x1 * 1200)
+    img[:, a:b] = _photo(b - a, 800, seed=3)
+    return Image.fromarray(img.astype(np.uint8))
+
+
+@pytest.mark.parametrize(("x0", "x1", "out"), [(0.02, 0.32, "left"), (0.4, 0.6, "center"), (0.7, 0.98, "right")])
+def test_subject_focus_follows_the_detail(tmp_path, x0, x1, out):
+    path = tmp_path / "foto.jpg"
+    _subject_at(x0, x1).save(path)
+    assert sf.subject_focus(path, 1200, 800, 1080, 1920) == out
+
+
+def test_subject_focus_without_detail_is_the_middle(tmp_path):
+    path = tmp_path / "lisa.jpg"
+    Image.new("RGB", (1200, 800), (120, 140, 160)).save(path)
+    assert sf.subject_focus(path, 1200, 800, 1080, 1920) == "center"

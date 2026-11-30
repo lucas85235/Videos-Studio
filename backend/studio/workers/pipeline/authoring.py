@@ -158,7 +158,20 @@ verdadeiros; quando o tema for real, use só fatos verificáveis e liste as font
 Escreva números de forma natural para leitura em voz alta.
 Datas: o pedido traz a data de hoje. Se o tema tem data marcada (lançamento, estreia, evento) perto de hoje, diga a
 data e quanto falta ("chega em <dia> de <mês>, daqui a <n> dias"). Evite afirmação que vence em poucos dias ("ainda
-não saiu", "ninguém jogou") sem dizer a data ("até hoje, <dia> de <mês>")."""
+não saiu", "ninguém jogou") sem dizer a data ("até hoje, <dia> de <mês>").
+Narrativa: o vídeo responde UMA pergunta, a do gancho, e todo trecho avança essa resposta. A virada é a mesma pergunta
+vista de outro ângulo (o contraste, a exceção, o porquê), aberta com uma frase-ponte que a liga ao que veio antes
+("E o contrário também existe:"), nunca um assunto novo solto. Antes da chamada final vem o fecho: uma ou duas frases
+que pagam a promessa do gancho (a resposta e o que ela muda para quem assiste); o vídeo nunca termina num dado solto
+nem corta logo depois de um fato. Nos longos, cada capítulo termina com uma frase que puxa o próximo.
+Gancho: a primeira frase é a mais estranha, surpreendente ou inquietante do roteiro — o fato que ninguém espera, o
+som, a contradição, a pergunta que incomoda —, dita já no primeiro segundo. Nunca abra com contexto, apresentação ou
+definição ("X é uma rádio que...", "Em 1982, na Rússia..."), nem com data ou lugar: isso vem depois, quando a
+curiosidade já pegou. Antes de fechar, releia o roteiro: se uma frase do meio prenderia mais, ela vira o gancho."""
+
+SHORT_LOOP_RULE = """Short (loop): a chamada final, se houver, vem antes da última frase. A ÚLTIMA frase do vídeo fecha o
+loop: retoma a pergunta ou a imagem do gancho de um jeito que, quando o Short recomeça, ela emenda na primeira frase.
+Não termine em "siga para mais..."."""
 
 
 def reference_voice_block(style: StyleSpec) -> str:
@@ -203,6 +216,8 @@ Proibido usar: {", ".join(style.script.banned_phrases) or "(nada)"}
 {f"Persona do canal: {persona}" if persona else ""}
 Use role 'hook' no primeiro segmento, 'chapter' para aberturas de capítulo, 'cta' no último e 'body' no resto.
 Use speaker 'narrator' (ou o nome de um personagem, se houver diálogo)."""
+    if style.format.type == "short":
+        prompt += "\n" + SHORT_LOOP_RULE
     voice_block = reference_voice_block(style)
     if voice_block:
         prompt += "\n" + voice_block
@@ -320,6 +335,11 @@ O que o app desenha:
 Todo cartão (stat, compare, title, text, quote) usa de fundo, desfocado e escurecido, o material de uma batida
 vizinha: prefira o real (source "pool" com o pool_id, ou "reuse" de uma batida com item do acervo); source "none"
 deixa o fundo liso (só quando o cartão pede fundo limpo); fundo de IA só quando não houver material real.
+Preenchimento: a batida que cita um país, cidade, lugar, pessoa histórica ou objeto real que tem item no acervo
+MOSTRA esse item (o Japão citado é foto do Japão), na própria cena de imagem ou como fundo do cartão; cartão de fundo
+liso no máximo em 1 de cada 3 cartões, e nunca dois seguidos. Em vídeo factual (dados, curiosidades, história,
+notícia, tecnologia), a imagem de IA é exceção: só onde não existe foto possível (hipótese, futuro, conceito, cena
+do passado sem registro).
 Em qualquer cena: headline (faixa no topo, até 5 palavras), stamp (carimbo, até 2 palavras: só o veredito sobre o que
 a cena afirma, ex. "CONFIRMADO", "BOATO", "FALSO", "RECORDE", e só onde o veredito importa; nunca rótulo: tipo ou nome
 da fonte ("IMPRENSA"), data ("13/11") nem numeração de lista ("SINAL 2"); nunca "INÉDITO" nem "EXCLUSIVO": as
@@ -409,8 +429,9 @@ STORYBOARD_DATA_RULES = """Estilo de dados e geografia: além de stat e compare,
   highlight é o lugar principal. Use quando a batida fala de onde algo acontece, de rota, fronteira ou comparação
   entre lugares. O mapa ocupa a tela inteira: não usa imagem de fundo (source "none").
 - stat continua sendo o número grande que conta na tela.
-- Prefira chart e map a imagens quando a batida trouxer série de números ou lugares, sem passar de 2 cartões
-  seguidos."""
+- chart quando a batida traz série de números; map quando a batida é sobre ONDE (rota, fronteira, lugares lado a
+  lado). O mapa não substitui a foto: lugar citado com foto no acervo aparece em foto (Preenchimento), e o mapa fica
+  com a batida que mostra a distribuição. No máximo 1 mapa ou gráfico a cada 3 batidas; nunca 2 cartões seguidos."""
 
 # Faixa da legenda na tela (mesmas alturas do renderer, Captions.tsx).
 _CAPTION_BANDS = {
