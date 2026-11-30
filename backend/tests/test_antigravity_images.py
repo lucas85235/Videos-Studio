@@ -178,3 +178,11 @@ def test_registered_after_codex_in_the_default_chain():
     assert registry.DEFAULT_CHAINS["image"] == ["codex_cli", "antigravity_cli"]
     assert ArtSpec().image_chain == ["codex_cli", "antigravity_cli"]
     assert registry.get("antigravity_cli").info.accepts_references
+
+
+def test_instruction_lets_the_agent_delegate_to_the_image_subagent():
+    # agy 1.5.17: o generate_image só existe no subagente image-generator; proibir delegar fazia a chamada terminar
+    # sem imagem ("The generate_image tool is not available in my tools directly"), 4 de 7 vezes no QA de 25/11.
+    text = agy_instruction("x", "9:16", [])
+    assert "do not delegate" not in text
+    assert "image-generator subagent" in text and "must not reword the prompt" in text

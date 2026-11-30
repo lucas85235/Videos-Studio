@@ -229,6 +229,10 @@ class CodexCLIImage(ImageProvider):
 #     (1376x768 no 16:9) e a resposta final (evento "result") traz o caminho;
 #   - 60–100 s por imagem; o agente tende a reescrever o prompt, por isso o pedido manda copiar o texto como está;
 #   - no modo `accept-edits` o agente não roda comandos (pedir para não copiar nem converter evita a tentativa).
+# Conferido de novo em 26/11/2026 com o agy 1.5.17: o `generate_image` saiu das ferramentas do agente principal e só
+# existe no subagente `image-generator` ("The generate_image tool is not available in my tools directly"). O pedido
+# antigo proibia delegar, então 4 de 7 chamadas do QA terminaram sem imagem: agora ele delega, com os argumentos
+# e o prompt literais (a imagem cai na pasta de uma das conversas da chamada, que `agy_new_images` já procura).
 
 AGY_ASPECTS = ("1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9")
 """Proporções que o `generate_image` (Nano Banana) aceita."""
@@ -367,9 +371,10 @@ def agy_instruction(prompt: str, aspect: str, references: list[Path]) -> str:
                 "proportions; do not copy their background, pose or framing, and do not edit them: create a new "
                 "image), ")
     return (
-        "Call the generate_image tool yourself exactly once (do not delegate to a subagent) and do nothing else: no "
-        f'other tools, no commands, do not copy, convert or move any file. Arguments: AspectRatio="{aspect}", '
-        f'ImageName="vulto", {refs}'
+        "Generate exactly one image with the generate_image tool and do nothing else: no other tools, no commands, do "
+        "not copy, convert or move any file. If generate_image is not in your own tools, delegate this single call to "
+        "the image-generator subagent with these exact arguments (it must not reword the prompt). Arguments: "
+        f'AspectRatio="{aspect}", ImageName="vulto", {refs}'
         "Prompt = the text between <prompt> and </prompt>, copied verbatim, without rewording, adding or removing "
         "anything. The image must have no text, letters, numbers or watermark. "
         f"<prompt>{prompt}</prompt> When done, reply only with the absolute path of the generated image file."
