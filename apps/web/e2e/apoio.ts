@@ -54,9 +54,9 @@ export { expect };
 /** Título principal da página (o <h1> dentro do conteúdo). */
 export const tituloDaPagina = (page: Page) => page.locator('main h1');
 
-/** Cria um projeto pela API (mais rápido que pela tela) e devolve o id. */
-export const criarProjetoPelaApi = async (page: Page, tema: string): Promise<string> => {
-  const res = await page.request.post('/api/projects', { data: { title: tema, topic: tema, autopilot: false } });
+/** Cria um projeto pela API (mais rápido que pela tela) e devolve o id. `extra`: outros campos do pedido (ex.: canal, estilo). */
+export const criarProjetoPelaApi = async (page: Page, tema: string, extra: Record<string, unknown> = {}): Promise<string> => {
+  const res = await page.request.post('/api/projects', { data: { title: tema, topic: tema, autopilot: false, ...extra } });
   expect(res.ok(), await res.text()).toBeTruthy();
   const body = (await res.json()) as { project: { id: string } };
   return body.project.id;
@@ -76,4 +76,101 @@ export const esperarApiQuieta = async (page: Page, quietoMs = 1_500, limiteMs = 
     if (Date.now() - inicio > limiteMs) throw new Error(`a API não ficou quieta em ${limiteMs / 1000} s`);
     await page.waitForTimeout(100);
   }
+};
+
+/** Projeto com um trecho e uma cena gravados direto no documento (sem roteiro nem storyboard): a aba Cenas já abre
+ * com os painéis do projeto. Devolve o id. */
+export const criarProjetoComCenaPelaApi = async (page: Page, tema: string, extra: Record<string, unknown> = {}): Promise<string> => {
+  const id = await criarProjetoPelaApi(page, tema, extra);
+  const atual = await page.request.get(`/api/projects/${id}`);
+  expect(atual.ok(), await atual.text()).toBeTruthy();
+  const { doc } = (await atual.json()) as { doc: Record<string, unknown> & { primary_language: string } };
+  const res = await page.request.put(`/api/projects/${id}/doc`, {
+    data: {
+      message: 'Cena de teste',
+      doc: {
+        ...doc,
+        segments: [{ id: 'seg_e2e', role: 'hook', text: { [doc.primary_language]: tema } }],
+        scenes: [{ id: 'scn_e2e', segment_id: 'seg_e2e', visual: { prompt: 'an old arcade cabinet glowing in the dark' } }],
+      },
+    },
+  });
+  expect(res.ok(), await res.text()).toBeTruthy();
+  return id;
+};
+
+/* ---------- Vídeo de fundo simulado ---------- */
+
+export type ModoDoFundo = 'off' | 'cards' | 'all';
+/** O fundo no projeto: `mode` null segue o canal; `files` vazio usa os do canal; `dim` null, o do canal. */
+export type FundoDoProjeto = { mode: ModoDoFundo | null; files: string[]; dim: number | null };
+export type FundoDoCanal = { id: string; mode: ModoDoFundo; files: string[]; dim: number };
+
+/**
+ * Simula no navegador as rotas do vídeo de fundo de um projeto (`/api/projects/<id>/background…`): o envio de verdade
+ * confere o vídeo com o FFmpeg. Guarda o estado como o servidor (o vídeo enviado entra na lista do projeto e liga o
+ * fundo que estava desligado) e anota os pedidos para o teste conferir. `canal`: o fundo do canal do projeto.
+ */
+export const simularFundoDoProjeto = async (page: Page, projeto: string, inicio: { canal?: FundoDoCanal; fundo?: Partial<FundoDoProjeto> } = {}) => {
+  const rota = `/api/projects/${projeto}/background`;
+  const pasta = `uploads/${projeto}/background`;
+  const canal = inicio.canal ?? null;
+  const pedidos = {
+    /** Corpo de cada PUT, na ordem, com a query string em `busca`. */
+    salvos: [] as (FundoDoProjeto & { busca: string })[],
+    /** Nomes dos arquivos de cada envio. */
+    enviados: [] as string[][],
+    apagados: [] as string[],
+  };
+  let fundo: FundoDoProjeto = { mode: null, files: [], dim: null, ...inicio.fundo };
+  let arquivos: { name: string; size: number; path: string }[] = [];
+  let versao = 1;
+  // Espelho de `effective_background`: o projeto vence o canal; desligado ou sem arquivo, nada vale.
+  const valendo = (f: FundoDoProjeto) => {
+    const mode = f.mode ?? canal?.mode ?? 'off';
+    const files = f.files.length ? f.files : (canal?.files ?? []);
+    return mode === 'off' || !files.length ? null : { mode, files, dim: f.dim ?? canal?.dim ?? 0.25 };
+  };
+  const vista = () => ({
+    override: fundo,
+    channel_id: canal?.id ?? null,
+    channel: canal ? { mode: canal.mode, files: canal.files, dim: canal.dim } : null,
+    effective: valendo(fundo),
+    files: arquivos,
+    channel_files: (canal?.files ?? []).map((path) => ({ name: path.slice(path.lastIndexOf('/') + 1), size: 50_000_000, path })),
+  });
+  const gravou = () => ({ version: ++versao, job: null, notice: null, ...vista() });
+
+  await page.route(`**${rota}**`, async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const resto = url.pathname.slice(rota.length);
+    const metodo = req.method();
+    if (metodo === 'GET' && resto === '') return route.fulfill({ json: vista() });
+    if (metodo === 'PUT' && resto === '') {
+      const corpo = req.postDataJSON() as FundoDoProjeto;
+      pedidos.salvos.push({ ...corpo, busca: url.search });
+      fundo = { mode: corpo.mode, files: corpo.files, dim: corpo.dim };
+      return route.fulfill({ json: gravou() });
+    }
+    if (metodo === 'POST' && resto === '/files') {
+      const corpo = req.postDataBuffer()?.toString('latin1') ?? '';
+      const nomes = [...corpo.matchAll(/filename="([^"]+)"/g)].map((m) => m[1]);
+      pedidos.enviados.push(nomes);
+      arquivos = [...arquivos, ...nomes.map((name) => ({ name, size: 12_345_678, path: `${pasta}/${name}` }))];
+      const files = [...new Set([...fundo.files, ...nomes.map((n) => `${pasta}/${n}`)])];
+      const liga = valendo({ ...fundo, files, mode: null }) === null && (fundo.mode === null || fundo.mode === 'off');
+      fundo = { ...fundo, files, mode: liga ? 'all' : fundo.mode };
+      return route.fulfill({ json: { saved: nomes, ...gravou() } });
+    }
+    if (metodo === 'DELETE' && resto.startsWith('/files/')) {
+      const nome = decodeURIComponent(resto.slice('/files/'.length));
+      pedidos.apagados.push(nome);
+      arquivos = arquivos.filter((a) => a.name !== nome);
+      fundo = { ...fundo, files: fundo.files.filter((f) => f !== `${pasta}/${nome}`) };
+      return route.fulfill({ json: gravou() });
+    }
+    return route.continue();
+  });
+  return pedidos;
 };

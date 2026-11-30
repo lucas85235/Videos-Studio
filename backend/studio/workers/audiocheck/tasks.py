@@ -1,5 +1,5 @@
-"""Jobs do bloco G (ADR 0003): `audio_check` (conferência de áudio sem renderizar) e `music_curate` (curadoria das
-trilhas da biblioteca), mais os da biblioteca de efeitos (ADR 0004 §3.8): `sfx_import_canais`, `sfx_voice` e
+"""Jobs do bloco G (ADR 0003): `audio_check` (conferência de áudio sem renderizar), `music_curate` (curadoria das
+trilhas da biblioteca) e `music_search` (músicas livres CC0/CC BY para a biblioteca), mais os da biblioteca de efeitos (ADR 0004 §3.8): `sfx_import_canais`, `sfx_voice` e
 `sfx_scan`. Importado por `studio.workers.jobs`."""
 
 from __future__ import annotations
@@ -38,6 +38,18 @@ def run_music_curate(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]
         done[rel] = {k: result.get(k) for k in ("ok", "reason", "bpm", "loop_start_s", "loop_s", "loop_bars")}
     ok = sum(1 for r in done.values() if r.get("ok"))
     return {"tracks": len(done), "ok": ok, "results": done}
+
+
+@job("music_search")
+def run_music_search(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
+    """`{moods?: [climas], per_mood?: n}` (vazio = os climas dos estilos): baixa músicas livres (CC0 e CC BY, do
+    Openverse) para `library/music/_livre/<clima>/`, com o crédito num `.json` ao lado de cada faixa."""
+    from studio.media import music_search
+
+    moods = [str(m) for m in payload.get("moods") or [] if str(m).strip()]
+    per_mood = int(payload.get("per_mood") or music_search.DEFAULT_PER_MOOD)
+    ctx.progress(0.01, "Buscando músicas livres")
+    return music_search.fill(moods or None, per_mood=per_mood, cancelled=ctx.cancelled, progress=ctx.progress)
 
 
 # --- biblioteca de efeitos (ADR 0004 §3.8): o trabalho longo sai da requisição ---------------------------------------

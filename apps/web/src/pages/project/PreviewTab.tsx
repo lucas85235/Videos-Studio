@@ -67,6 +67,15 @@ type Timeline = TimelineProps & {
   version: number;
   narration?: { segment_id: string; start: number }[];
   chapters: { title: string; start: number }[];
+  /** Voz local da prévia esticada para durar o que a voz do final vai durar (`voice_pace` no backend). */
+  pace?: { tempo: number; source: "final" | "projeto" | "voz" | "provedor" };
+};
+
+const PACE_SOURCE: Record<NonNullable<Timeline["pace"]>["source"], string> = {
+  final: "pela gravação do vídeo final",
+  projeto: "pela gravação final dos outros trechos",
+  voz: "pelo que a voz final mediu em outros vídeos",
+  provedor: "pela média da voz final em outros vídeos",
 };
 
 const PreviewComposition: React.FC<TimelineProps & { mixUrl?: string }> = ({
@@ -658,6 +667,13 @@ export const PreviewTab: React.FC<
               ) : null}
             </div>
           )}
+
+          {t?.pace ? (
+            <p className="text-xs text-subtle">
+              Voz da prévia no ritmo do vídeo final ({t.pace.tempo.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}x,{" "}
+              {PACE_SOURCE[t.pace.source] ?? "pela voz final"}): as cenas duram o que vão durar no vídeo.
+            </p>
+          ) : null}
 
           {/* Cena atual e capítulos */}
           {t ? (

@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from studio.api import (
     routes_analytics,
     routes_audio,
+    routes_background,
     routes_branches,
     routes_business,
     routes_characters,
@@ -116,6 +117,7 @@ def create_app() -> FastAPI:
     app.include_router(routes_import.router)
     app.include_router(routes_video.router)
     app.include_router(routes_characters.router)
+    app.include_router(routes_background.router)  # vídeo de fundo (gameplay) do projeto e do canal
     app.include_router(routes_edit.router)  # editor automático: reeditar (ADR 0004)
     # Caixa de comentários do YouTube
     app.include_router(routes_comments.router)

@@ -501,6 +501,196 @@ export const cornerStickerBox = (portrait: boolean, caption: Band | null) => {
   return { bottom, height: Math.min(height, below) };
 };
 
+/** Margem lateral (fração da largura) da figurinha de canto. */
+export const STICKER_SIDE = 0.04;
+/** Topo seguro da figurinha (fração da altura). */
+export const STICKER_TOP = 0.06;
+/** No vertical, a figurinha não desce abaixo disto (os 20% de baixo são do nome do canal e dos botões do Shorts). */
+export const STICKER_PORTRAIT_FLOOR = 0.8;
+/** Tamanhos que a figurinha tenta (fração do tamanho do canto de sempre) quando não acha lugar livre. */
+export const STICKER_SCALES = [1, 0.85, 0.7] as const;
+
+/** Lugar da figurinha: centro e altura (fração da tela) e se ficou do lado esquerdo (ela se inclina para o meio). */
+export type StickerSpot = { x: number; y: number; height: number; left: boolean };
+
+/**
+ * Onde entra a figurinha de canto (meme, reação), sem cobrir a legenda, a faixa do topo, o avatar nem outro texto da
+ * tela (`hard`; as letras da própria imagem, `soft`, só quando dá). `corner` é o canto de sempre (`cornerStickerBox`):
+ * ele vale quando está livre, do lado pedido e depois do outro; senão a altura livre mais perto em cada lado (o pedido
+ * primeiro); senão qualquer ponto livre da tela; cada tentativa também menor (`STICKER_SCALES`). Sem lugar livre de
+ * texto da tela em tamanho nenhum: null (a figurinha não entra: cobrir a fala, a faixa ou o avatar é pior que ficar
+ * sem ela). `wPerH`: largura da figurinha em fração da LARGURA por fração da ALTURA (proporção da imagem × altura /
+ * largura da tela).
+ */
+export const stickerSpot = (
+  corner: { bottom: number; height: number },
+  portrait: boolean,
+  caption: Band | null,
+  wPerH: number,
+  hard: Rect[],
+  soft: Rect[],
+  left: boolean,
+): StickerSpot | null => {
+  const wall: Rect[] = caption ? [...hard, [0, caption[0], 1, Math.max(0, caption[1] - caption[0])]] : [...hard];
+  const floor = portrait ? STICKER_PORTRAIT_FLOOR : 1 - STICKER_TOP;
+  const full = portrait ? 0.28 : 0.42;
+  const ratio = Math.max(0.2, wPerH);
+  // sem lugar livre de tudo: o que só cobre letra da imagem (nunca texto da tela), o de menor custo
+  const fallback: { spot: StickerSpot | null; cost: number } = { spot: null, cost: Infinity };
+  for (const s of STICKER_SCALES) {
+    // a base do canto de sempre (acima da legenda quando ela está no caminho) é a altura preferida da figurinha
+    const h = Math.min(full * s, (1 - 2 * STICKER_SIDE) / ratio, floor - STICKER_TOP);
+    const hw = (h * ratio) / 2;
+    const hh = h / 2;
+    const lo = STICKER_TOP + hh;
+    const hi = floor - hh;
+    if (hi < lo) continue;
+    const near = STICKER_SIDE + hw;
+    const far = 1 - STICKER_SIDE - hw;
+    const sides = left ? [near, far] : [far, near];
+    const home = clamp(1 - corner.bottom - hh, lo, hi);
+    const box = (x: number, y: number): Rect => [x - hw, y - hh, hw * 2, hh * 2];
+    const consider = (x: number, y: number): StickerSpot | null => {
+      const spot = { x, y, height: h, left: x < 0.5 };
+      const cost = boxCost(box(x, y), wall, soft);
+      if (cost === 0) return spot;
+      if (boxCost(box(x, y), wall, []) === 0 && cost < fallback.cost - 1e-9) {
+        fallback.spot = spot;
+        fallback.cost = cost;
+      }
+      return null;
+    };
+    for (const x of sides) {
+      const found = consider(x, home);
+      if (found) return found;
+    }
+    for (const x of sides) {
+      const spot = placeFree([x, home], hw, hh, wall, soft, [x, x], [lo, hi]);
+      const found = consider(spot.x, spot.y);
+      if (found) return found;
+    }
+    const any = placeFree([sides[0], home], hw, hh, wall, soft, [near, far], [lo, hi]);
+    const found = consider(any.x, any.y);
+    if (found) return found;
+  }
+  return fallback.spot;
+};
+
+// --- meme em corte ---------------------------------------------------------------------------------------------------
+//
+// O meme viral entra como um corte rápido: em ~150 ms a cena por trás escurece (~60% do brilho), desfoca de leve e
+// aproxima 3%, e o meme entra no meio crescendo de 0,85 a 1 (com um pulinho de no máximo ~2%); segura ~1 s
+// aproximando devagar (1 → 1,02) e sai em ~130 ms encolhendo um pouco e sumindo, e a cena volta. A legenda e a faixa do
+// topo ficam por cima, legíveis: o meme nunca as cobre (`cutSpot`).
+
+/** Meme em corte (`params.variant` ou `params.display` "cut"). */
+export const isCutMeme = (fx: TimelineFx) =>
+  fx.type === 'meme' && (pStr(fx.params, 'variant') === 'cut' || pStr(fx.params, 'display') === 'cut');
+
+/** Entrada e saída do corte (s). */
+export const CUT_IN_S = 0.15;
+export const CUT_OUT_S = 0.13;
+/** Quanto a cena perde de brilho (0,4: fica com 60%), o desfoque (fração da largura: 8 px a 1080) e a aproximação. */
+export const CUT_DIM = 0.4;
+export const CUT_BLUR = 8 / 1080;
+export const CUT_SCENE_ZOOM = 0.03;
+/** Escala de entrada do meme e a aproximação lenta enquanto ele segura. */
+export const CUT_FROM = 0.85;
+export const CUT_PUSH = 0.02;
+/** Largura do meme (fração da largura da tela) e teto da altura (fração da altura), no vertical e no deitado. */
+export const CUT_WIDTH = { portrait: 0.76, landscape: 0.5 } as const;
+export const CUT_MAX_H = { portrait: 0.45, landscape: 0.72 } as const;
+/** Tamanhos que o meme tenta quando não cabe inteiro entre a faixa do topo e a legenda. */
+export const CUT_SCALES = [1, 0.9, 0.8, 0.7, 0.6] as const;
+/** Quanto o meme pode sair do meio (fração da largura) para desviar de um selo de lado. */
+const CUT_SHIFT = 0.12;
+
+const cutFrames = (s: number, fps: number) => Math.max(2, Math.round(s * fps));
+
+/** Saída com mola curta: chega a 1 passando um pouco (o pulinho do meme, ~10% do caminho). */
+const easeOutBack = (t: number) => {
+  const c1 = 1.70158;
+  const u = clamp01(t) - 1;
+  return 1 + (c1 + 1) * u * u * u + c1 * u * u;
+};
+
+/**
+ * Quanto do corte vale no quadro `f` do meme (0 na entrada, `len` quadros): sobe em `CUT_IN_S` (curva rápida),
+ * segura em 1 e desce em `CUT_OUT_S` no fim; no último quadro já é 0. Fora do meme, 0.
+ */
+export const cutEnvelope = (f: number, len: number, fps: number) => {
+  if (f < 0 || f >= len) return 0;
+  const inF = cutFrames(CUT_IN_S, fps);
+  const outF = Math.min(cutFrames(CUT_OUT_S, fps), Math.max(1, len - inF));
+  const up = EASE.outCubic(clamp01((f + 0.5) / inF));
+  const down = 1 - clamp01((f - (len - outF) + 1) / outF);
+  return Math.min(up, down);
+};
+
+/** O foco do corte na cena (0 a 1) num quadro: o maior entre os memes em corte que estão na tela. */
+export const cutFocusAt = (frame: number, fxs: TimelineFx[] | undefined, ctx: FxContext) => {
+  let k = 0;
+  for (const fx of fxs ?? []) {
+    if (!isCutMeme(fx)) continue;
+    const span = fxSpan(fx, ctx);
+    k = Math.max(k, cutEnvelope(frame - span.from, span.to - span.from, ctx.fps));
+  }
+  return k;
+};
+
+/**
+ * Escala e opacidade do meme em corte no quadro `f` (de `len`): entra de `CUT_FROM` a 1 com o pulinho (`calm`: sem
+ * pulinho), aproxima `CUT_PUSH` enquanto segura e sai encolhendo 8% e sumindo.
+ */
+export const cutMotion = (f: number, len: number, fps: number, calm = false) => {
+  const inF = cutFrames(CUT_IN_S, fps);
+  const outF = Math.min(cutFrames(CUT_OUT_S, fps), Math.max(1, len - inF));
+  const u = clamp01((f + 0.5) / inF);
+  const grow = CUT_FROM + (1 - CUT_FROM) * (calm ? EASE.outCubic(u) : easeOutBack(u));
+  const push = 1 + CUT_PUSH * clamp01((f + 1 - inF) / Math.max(1, len - inF - outF));
+  const out = clamp01((f - (len - outF) + 1) / outF);
+  return { scale: grow * push * (1 - 0.08 * out), opacity: EASE.outCubic(u) * (1 - out) };
+};
+
+/** Lugar do meme em corte: centro e tamanho (fração da tela). */
+export type CutSpot = { x: number; y: number; w: number; h: number };
+
+/**
+ * Onde o meme em corte entra: no meio da tela (até `CUT_SHIFT` para o lado, para desviar de um selo), do tamanho de
+ * `CUT_WIDTH` (com teto de altura `CUT_MAX_H`), sem cobrir a legenda (`caption`) nem o texto que a tela desenha por
+ * cima (`hard`: faixa do topo, carimbo, contador, avatar, fonte); sem lugar, menor (`CUT_SCALES`); sem lugar nem assim,
+ * só a legenda e as faixas largas (a do topo, o painel da notícia) contam; por fim, só a legenda (a cena já escureceu
+ * para ele: o meme entra). Nada nem assim (legenda na tela toda): null. `aspect`: largura/altura da imagem; `screen`:
+ * largura/altura da tela.
+ */
+export const cutSpot = (portrait: boolean, caption: Band | null, aspect: number, screen: number, hard: Rect[]): CutSpot | null => {
+  const ratio = clamp(aspect, 0.2, 5);
+  let w = portrait ? CUT_WIDTH.portrait : CUT_WIDTH.landscape;
+  let h = (w * screen) / ratio;
+  const maxH = portrait ? CUT_MAX_H.portrait : CUT_MAX_H.landscape;
+  if (h > maxH) {
+    h = maxH;
+    w = (h * ratio) / screen;
+  }
+  const floor = portrait ? STICKER_PORTRAIT_FLOOR : 1 - STAMP_SAFE;
+  const band: Rect[] = caption ? [[0, caption[0], 1, Math.max(0, caption[1] - caption[0])]] : [];
+  const wide = hard.filter((r) => r[2] >= 0.4);
+  for (const obstacles of [[...band, ...hard], [...band, ...wide], band]) {
+    for (const s of CUT_SCALES) {
+      const hw = (w * s) / 2;
+      const hh = (h * s) / 2;
+      const lo = STAMP_SAFE + hh;
+      const hi = floor - hh;
+      const xl = Math.max(0.5 - CUT_SHIFT, STICKER_SIDE + hw);
+      const xh = Math.min(0.5 + CUT_SHIFT, 1 - STICKER_SIDE - hw);
+      if (hi < lo || xh < xl - 1e-9) continue;
+      const spot = placeFree([clamp(0.5, xl, xh), clamp(portrait ? 0.4 : 0.45, lo, hi)], hw, hh, obstacles, [], [xl, Math.max(xl, xh)], [lo, hi]);
+      if (spot.cost === 0) return { x: spot.x, y: spot.y, w: w * s, h: h * s };
+    }
+  }
+  return null;
+};
+
 /**
  * Fileiras de itens que quebram como o `flex-wrap` centrado (palavras do texto cinético, do título): `widths` em px,
  * `gap` entre itens da mesma fileira. Devolve a largura de cada fileira e o índice do 1º item dela. Item mais largo que
@@ -1168,11 +1358,20 @@ const WHIP_BLUR = 0.05;
 
 const isCut = (frame: number, ctx: FxContext) => frame >= ctx.frames || ctx.cuts.includes(frame);
 
-/** Escala do punch (1 = sem punch) num quadro: sobe em 3 quadros, segura e solta no próximo corte (seco) ou em 4. */
+/**
+ * Escala do punch (1 = sem punch) num quadro: sobe em 3 quadros, segura e solta no próximo corte (seco) ou em 4.
+ * Com `ease: 'slow'` (estilo calmo, a trava do plano parado no `edit_plan`): aproximação lenta que sobe pelo trecho
+ * inteiro (curva seno) e segura até o corte; nunca solta no meio do plano (soltar seria um zoom de volta).
+ */
 export const punchScale = (fx: TimelineFx, frame: number, ctx: FxContext) => {
   const span = fxSpan(fx, ctx);
   if (frame < span.from) return 1;
   const peak = clamp(pNum(fx.params, 'scale', isFreezeZoomMeme(fx) ? 1.25 : 1.2), 1, 2);
+  if (pStr(fx.params, 'ease') === 'slow') {
+    if (frame >= nextCut(span.from, ctx.cuts, ctx.frames)) return 1;
+    const u = clamp01((frame - span.from + 1) / Math.max(1, span.to - span.from));
+    return 1 + (peak - 1) * (0.5 - 0.5 * Math.cos(Math.PI * u));
+  }
   let k: number;
   if (frame < span.to) k = EASE.outCubic((frame - span.from + 1) / PUNCH_RISE);
   else if (isCut(span.to, ctx)) return 1;
@@ -1279,6 +1478,15 @@ export const cameraAt = (frame: number, fxs: TimelineFx[] | undefined, ctx: Came
     const oy = clamp01(pNum(fx.params, 'y', 0.5));
     x = ox * (1 - s) + s * x;
     y = oy * (1 - s) + s * y;
+    scale *= s;
+  }
+  // Meme em corte: a cena aproxima de leve (até `CUT_SCENE_ZOOM`) em volta do centro, junto com o escurecimento e o
+  // desfoque que o CameraRig põe por cima.
+  const focus = cutFocusAt(frame, list, ctx);
+  if (focus > 0) {
+    const s = 1 + CUT_SCENE_ZOOM * focus;
+    x = 0.5 * (1 - s) + s * x;
+    y = 0.5 * (1 - s) + s * y;
     scale *= s;
   }
   scale = Math.min(scale, 4);

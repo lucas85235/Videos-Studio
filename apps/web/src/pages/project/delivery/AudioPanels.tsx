@@ -408,9 +408,15 @@ export const MusicPanel: React.FC<{
   if (cue && !cue.enabled) playing = "Sem música neste projeto";
   else if (source === "none" && !used) playing = "O estilo não usa música";
   else if (detail.outputs.preview && !used) playing = "Sem música nesta prévia";
-  else if (used?.source === "library")
-    playing = `${nameOf(used.track)}${used.mood ? ` · ${label(MOOD_LABELS, used.mood)}` : ""}`;
-  else if (used)
+  else if (used?.source === "library") {
+    // música livre (CC0/CC BY) que o app baixou: o crédito vai na descrição
+    const credit = used.credits?.find((c) => c.track === used.track);
+    const free = tracks.find((t) => t.path === used.track)?.origin === "free";
+    const tag = free ? `música livre${credit?.license ? `, ${credit.license}` : ""}` : (credit?.license ?? "");
+    playing = `${nameOf(used.track)}${tag ? ` (${tag})` : ""}${
+      used.mood ? ` · ${label(MOOD_LABELS, used.mood)}` : ""
+    }`;
+  } else if (used)
     playing = `Música gerada pelo app${used.mood ? ` · ${label(MOOD_LABELS, used.mood)}` : ""}`;
   // Várias faixas (ADR 0003): "2 faixas, trocando ao longo do vídeo".
   const beds = (used as { beds?: MusicBed[] } | null | undefined)?.beds ?? [];
@@ -491,14 +497,15 @@ export const MusicPanel: React.FC<{
       ) : null}
       {source === "procedural" && tracks.length ? (
         <p className="text-[13px] text-subtle">
-          Para usar a biblioteca por padrão, mude a fonte da música no{" "}
+          Na trilha automática do{" "}
           <Link
             to={`/estilos/${doc.style_id}`}
             className="text-fg underline underline-offset-2 hover:text-accent"
           >
             estilo
           </Link>
-          .
+          , a faixa do clima na biblioteca toca sozinha (as suas antes das
+          músicas livres); sem faixa do clima, o app gera a trilha.
         </p>
       ) : null}
       <MusicTracks detail={detail} busy={busy} />

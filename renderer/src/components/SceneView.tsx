@@ -298,18 +298,22 @@ export const SceneView: React.FC<Props> = ({ scene, style, assetBaseUrl, staticB
   const frame = useCurrentFrame();
   // Fundo de cartão preto ou liso demais (`bg_luma`, `bg_detail`): o fundo do estilo no lugar da imagem (nunca preto
   // liso nem mancha cinza atrás do texto).
-  const url = cardBackdropOff(scene.bg_luma, scene.bg_detail) ? null : assetUrl(scene.src, assetBaseUrl);
-  const layers = (scene.parallax?.layers ?? []).map((rel) => assetUrl(rel, assetBaseUrl)).filter((u): u is string => Boolean(u));
+  // Vídeo de fundo (gameplay, clipe próprio: `scene.bg`): toma o lugar da imagem, do clipe e do fundo liso da cena; o
+  // texto, o cartão e a legenda vêm por cima, como sempre.
+  const bg = scene.bg;
+  const bgUrl = bg ? assetUrl(bg.video, assetBaseUrl) : null;
+  const url = bgUrl || cardBackdropOff(scene.bg_luma, scene.bg_detail) ? null : assetUrl(scene.src, assetBaseUrl);
+  const layers = bgUrl ? [] : (scene.parallax?.layers ?? []).map((rel) => assetUrl(rel, assetBaseUrl)).filter((u): u is string => Boolean(u));
   // Vídeo IA só na cena-chave (kind video) com clipe pronto; sem ele, a imagem com câmera, como as outras. Clipe REAL
   // da cena (timeline com `prov` de nível real): o build manda o proxy já cortado na entrada em `scene.video` (com
   // `video_seconds`) e ele toca em qualquer tipo, também no plano `self` do ShotStack. Os subplanos de clipe chegam
   // em `shots` com `clipIn` e `seconds`.
   const realClip = scene.prov !== undefined && scene.prov !== 'ai';
-  const clipUrl = scene.kind === 'video' || realClip ? assetUrl(scene.video, assetBaseUrl) : null;
+  const clipUrl = !bgUrl && (scene.kind === 'video' || realClip) ? assetUrl(scene.video, assetBaseUrl) : null;
   const cards = style.textCards;
   // Transição de entrada (desfoque, flash, fade) curta: a do estilo, até ENTRY_MAX_S.
   const entry = entryFrames(style.transitionFrames, fps);
-  const kind = effectiveKind(scene, Boolean(url));
+  const kind = effectiveKind(scene, Boolean(url || bgUrl));
   const Card = CARD_VIEWS[kind];
   const headline = scene.card?.headline?.trim();
   const headFrom = Math.max(0, Math.round(scene.card?.headline_from ?? 0));
@@ -360,7 +364,7 @@ export const SceneView: React.FC<Props> = ({ scene, style, assetBaseUrl, staticB
   const reveal = inPanel && typeof scene.reveal === 'number' ? scene.reveal : undefined;
   const spokenAtCut = reveal !== undefined && reveal <= Math.round(fps * 0.3);
   const revealFrom = reveal !== undefined && !spokenAtCut ? Math.max(0, reveal - REVEAL_LEAD) : 0;
-  const bare = revealFrom > 0 && bareBackdrop(url, clipUrl, scene);
+  const bare = revealFrom > 0 && !bgUrl && bareBackdrop(url, clipUrl, scene);
   const cardFrom = bare ? 0 : revealFrom;
   const avatarRect = scene.presenter ? presenterRect(scene.presenter, width, height, band.top) : null;
   // A frase do cartão tipográfico que repete a fala ("O cookie é o pior" sobre "o cookie é o pior") dispensa a
@@ -390,11 +394,12 @@ export const SceneView: React.FC<Props> = ({ scene, style, assetBaseUrl, staticB
   // Edição (ADR 0004): planos, câmera por eventos, tempo do fundo e eventos de tela. Cena sem `shots` nem `fx`
   // desenha a mesma árvore de antes (cada peça devolve o fundo como está).
   const fx = scene.fx;
-  const rawSlots = shotSlots(scene.shots, scene.durationInFrames);
+  // Com o vídeo de fundo, os subplanos (outras imagens da batida) e as marcas presas à imagem não entram.
+  const rawSlots = shotSlots(bgUrl ? undefined : scene.shots, scene.durationInFrames);
   const cuts = cutsOf(rawSlots);
   // A camada presa à imagem recebe o quadro REAL da cena (o `frame` daqui, de fora do TimeWarp) e a caixa da imagem
   // do contêiner dela (converte o `rect` do arquivo para o recorte).
-  const overlayAt = (fx ?? []).some((e) => ANCHORED_FX.has(e.type))
+  const overlayAt = !bgUrl && (fx ?? []).some((e) => ANCHORED_FX.has(e.type))
     ? (box: ImageBox | null) => <FxAnchored fx={fx} frame={frame} frames={scene.durationInFrames} cuts={cuts} seed={scene.seed} box={box} />
     : undefined;
   // Cartão que entra depois do corte: até ele entrar, o fundo fica nítido (a captura da fonte é lida antes de virar
@@ -404,7 +409,7 @@ export const SceneView: React.FC<Props> = ({ scene, style, assetBaseUrl, staticB
   const dim = news ? NEWS_DIM : cardDim(DIM[kind] ?? 0, scene.bg_luma) * backdrop;
   // Cartão sobre imagem com letras (manchete da captura, slate, logo): desfoque forte e escurecimento mínimo, para as
   // letras de trás não se lerem junto com as do cartão ("Arquivo pesado" sobre o texto do slate da ESRB).
-  const textBehind = (DIM[kind] ?? 0) > 0 && imageHasText(scene, rawSlots);
+  const textBehind = !bgUrl && (DIM[kind] ?? 0) > 0 && imageHasText(scene, rawSlots);
   const blur = news ? NEWS_BLUR : Math.max(BLUR[kind] ?? 0, textBehind ? CARD_TEXT_BLUR : 0) * backdrop;
   const cardDimmed = textBehind && !news ? Math.max(dim, cardDim(CARD_TEXT_DIM, scene.bg_luma) * backdrop) : dim;
   const image = (sub: TimelineScene, imageUrl: string | null, overlay?: React.ReactNode, easing?: ShotEasing) => (
@@ -434,7 +439,9 @@ export const SceneView: React.FC<Props> = ({ scene, style, assetBaseUrl, staticB
     );
   // Fundo que não é a imagem com câmera (documento, vídeo, lousa/colagem/tela), ou null quando é.
   const otherBackground = (overlay?: React.ReactNode): React.ReactNode =>
-    kind === 'document' ? (
+    bg && bgUrl ? (
+      <ClipLayer scene={scene} effects={style.effects} url={bgUrl} clipIn={bg.clipIn} seconds={bg.seconds} hold dim={bg.dim ?? 0} overlay={overlay} />
+    ) : kind === 'document' ? (
       withOverlay(<DocumentCard url={url} scene={scene} style={cards} filter={imageFilter(style.effects, scene.look)} />, overlay)
     ) : clipUrl ? (
       <ClipLayer scene={scene} effects={style.effects} url={clipUrl} overlay={overlay} />
@@ -610,7 +617,11 @@ export const SceneView: React.FC<Props> = ({ scene, style, assetBaseUrl, staticB
     // O texto que pula desvia de tudo isso (e da manchete da imagem); sem lugar, ele não entra.
     const popAvoid: Rect[] = [...screenText.filter((r) => r !== captionRect), ...Object.values(counterAt), ...imageKeep];
     if (stampBox) popAvoid.push(stampBox);
-    return { imageText, imageKeep, captionRect, headX, headY, headRect, counterAt, stampSpot, stampScale, popAvoid };
+    // O meme em corte desvia só do texto que a TELA desenha por cima (faixa, carimbo, contador, avatar, fonte): a
+    // imagem por trás fica escura e desfocada enquanto ele está na tela, então as letras dela não contam.
+    const cutAvoid: Rect[] = [...screenText.filter((r) => r !== captionRect), ...Object.values(counterAt)];
+    if (stampBox) cutAvoid.push(stampBox);
+    return { imageText, imageKeep, captionRect, headX, headY, headRect, counterAt, stampSpot, stampScale, popAvoid, cutAvoid };
   };
   // Plano aproximado que levaria letras da imagem para baixo da faixa do topo ou do contador (parados na cena
   // inteira): a janela anda (ou aproxima menos) até deixá-los livres, sem tirar a manchete guardada do quadro (QA:
@@ -645,7 +656,7 @@ export const SceneView: React.FC<Props> = ({ scene, style, assetBaseUrl, staticB
   const slots = plan.slots;
   const { camFx, camKeepAt } = cameraOf(slots);
   const camKeep = () => camKeepAt(frame);
-  const { imageText, imageKeep, headX, headY, counterAt, stampSpot, stampScale, popAvoid } = plan.placed;
+  const { imageText, imageKeep, headX, headY, counterAt, stampSpot, stampScale, popAvoid, cutAvoid } = plan.placed;
   // A legenda deixa livre a faixa do avatar enquanto ele está na tela (a ponta dela encostava no recorte).
   const captionReserve: CaptionReserve | undefined =
     avatarRect && scene.presenter
@@ -661,7 +672,7 @@ export const SceneView: React.FC<Props> = ({ scene, style, assetBaseUrl, staticB
   // (`captions.background`) já tem a dele. O cartão que entra depois do corte deixa o fundo nítido até chegar: a tarja
   // fica até lá e some junto com o escurecimento (`backdrop`), sem pular de um quadro para o outro.
   const scrimOpacity = news ? 0 : (DIM[kind] ?? 0) === 0 ? 1 : 1 - backdrop;
-  const scrim = captionsShown && !style.captions.background && scrimOpacity > 0 && Boolean(url || clipUrl);
+  const scrim = captionsShown && !style.captions.background && scrimOpacity > 0 && Boolean(url || clipUrl || bgUrl);
   // Legenda sobre letras da imagem (logo, corpo de matéria): a tarja escurece mais, as letras de trás somem.
   const scrimAlpha = bandOverlap(captionMid - captionHalf, captionMid + captionHalf, [...imageText, ...imageKeep]) > 0.002 ? SCRIM_ALPHA_TEXT : undefined;
 
@@ -703,6 +714,7 @@ export const SceneView: React.FC<Props> = ({ scene, style, assetBaseUrl, staticB
         lang={lang}
         imageText={imageText}
         screenText={popAvoid}
+        cutAvoid={cutAvoid}
         counterAt={counterAt}
       />
       {card && cardFrom > 0 ? (

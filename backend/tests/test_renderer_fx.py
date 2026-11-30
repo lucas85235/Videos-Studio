@@ -124,8 +124,23 @@ def test_scene_clip_plays_the_ai_video_and_the_real_clip() -> None:
     manda na cena e não em `shots`): os dois tocam, também no plano `self`."""
     src = _read(COMP / "SceneView.tsx")
     assert "const realClip = scene.prov !== undefined && scene.prov !== 'ai';" in src
-    assert "const clipUrl = scene.kind === 'video' || realClip ? assetUrl(scene.video, assetBaseUrl) : null;" in src
+    assert "const clipUrl = !bgUrl && (scene.kind === 'video' || realClip) ? assetUrl(scene.video, assetBaseUrl) : null;" in src
     assert "selfBackground={otherBackground()}" in src
+
+
+def test_background_video_takes_the_place_of_the_scene_visual() -> None:
+    """Vídeo de fundo (`scene.bg`, gameplay): toca no lugar da imagem, do clipe e dos subplanos, mudo e escurecido,
+    do ponto em que o vídeo estava quando a cena começou; a legenda ganha a tarja sobre ele."""
+    src = _read(COMP / "SceneView.tsx")
+    assert "const bgUrl = bg ? assetUrl(bg.video, assetBaseUrl) : null;" in src
+    assert "const url = bgUrl || cardBackdropOff(scene.bg_luma, scene.bg_detail) ? null" in src
+    assert "shotSlots(bgUrl ? undefined : scene.shots, scene.durationInFrames)" in src
+    assert ("<ClipLayer scene={scene} effects={style.effects} url={bgUrl} clipIn={bg.clipIn} seconds={bg.seconds} "
+            "hold dim={bg.dim ?? 0} overlay={overlay} />") in src
+    types = _read(COMP.parent / "types.ts")
+    assert "bg?: TimelineBackground;" in types and "export type TimelineBackground = {" in types
+    clip = _read(COMP / "ClipLayer.tsx")
+    assert "export const FREEZE_PUSH = 1.08;" in clip and "transform: `scale(${push})`" in clip
 
 
 def test_self_shots_and_anchored_overlay_use_the_right_clock() -> None:
@@ -224,6 +239,10 @@ out.punchFar = [37, 38, 39, 41, 42].map((f) => m.punchScale(punch, f, far));
 out.spanPunchZero = m.fxSpan({ ...punch, dur: 0 }, far);
 out.spanPunchFar = m.fxSpan(punch, far);
 out.camPunch = m.cameraAt(23, [punch], ctx);
+// Aproximação lenta do estilo calmo (`ease: 'slow'`): o corte em 60 cai dentro do HOLD_TO_CUT_S, o trecho vai até ele.
+const slow = { type: 'punch', from: 20, dur: 60, params: { scale: 1.06, ease: 'slow' } };
+out.slowPunch = [19, 20, 35, 50, 59, 60].map((f) => m.punchScale(slow, f, ctx));
+out.slowPunchHold = [79, 80, 120, 149, 150].map((f) => m.punchScale(slow, f, far));
 out.camNone = m.cameraAt(23, [], ctx);
 out.camAudio = m.cameraAt(23, [{ type: 'sfx', from: 20, dur: 15, params: {} }], ctx);
 const zr = (rect, f) => m.cameraAt(f, [{ type: 'zoom_rect', from: 10, dur: 45, params: { rect } }], ctx);
@@ -486,6 +505,18 @@ def test_punch_rises_in_three_frames_holds_and_releases_at_cut(fx_math: dict) ->
     assert f2 == pytest.approx(1.2) and f3 == pytest.approx(1.2)
     assert mid == pytest.approx(1.2) and held == pytest.approx(1.2)  # passou do `dur` e continua segurando
     assert at_cut == 1  # solta seco no corte
+
+
+def test_slow_punch_of_calm_style_glides_and_holds_to_the_cut(fx_math: dict) -> None:
+    """Estilo calmo (`ease: slow`): sobe devagar pelo trecho inteiro, sem o salto de 3 quadros no gatilho, e segura
+    até o corte (soltar no meio do plano seria um zoom de volta)."""
+    before, first, early, late, peak, at_cut = fx_math["slowPunch"]
+    assert before == 1 and at_cut == 1
+    assert first - 1 < 0.002  # nada de salto no gatilho
+    assert first < early < late < peak
+    assert peak == pytest.approx(1.06)
+    *held, cut = fx_math["slowPunchHold"]  # trecho [20, 80) com o corte longe (150): segura no pico até ele
+    assert all(v == pytest.approx(1.06) for v in held) and cut == 1
 
 
 def test_punch_releases_after_dur_when_the_cut_is_far(fx_math: dict) -> None:
@@ -1035,7 +1066,8 @@ def test_sceneview_places_stamp_scrim_and_transition_under_captions() -> None:
     assert "textCardRects(kind, scene, cards, style.captions.uppercase, width, height)" in src
     assert "headlineRect(headline, cards, lang, width, height)" in src
     assert "placeStamp(stampPreferred(scene.card?.stamp_at, stampLowY, stampSideY)" in src
-    assert "const scrim = captionsShown && !style.captions.background && scrimOpacity > 0 && Boolean(url || clipUrl);" in src
+    assert ("const scrim = captionsShown && !style.captions.background && scrimOpacity > 0 && "
+            "Boolean(url || clipUrl || bgUrl);") in src
     # Cartão de dado que entra depois do corte: o fundo fica nítido até ele (BACKDROP_RAMP_S) e a tarja da legenda
     # acompanha, sumindo junto com o escurecimento em vez de sair de uma vez no quadro em que o cartão chega.
     assert "const scrimOpacity = news ? 0 : (DIM[kind] ?? 0) === 0 ? 1 : 1 - backdrop;" in src

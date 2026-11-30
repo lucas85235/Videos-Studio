@@ -109,6 +109,9 @@ export const MUSIC_DISTANCE: [number, number] = [14, 19];
 export const audioApi = {
   curation: () => api.get<MusicCurationMap>('/api/library/music/curation'),
   curate: (tracks: string[] = [], force = false) => api.post<Job>('/api/library/music/curate', { tracks, force }),
+  /** Baixa músicas livres (CC0 e CC BY) do Openverse para `_livre/<clima>/` (vazio = os climas dos estilos). */
+  searchFreeMusic: (moods: string[] = [], perMood = 4) =>
+    api.post<Job>('/api/library/music/search', { moods, per_mood: perMood }),
   /** Espectrograma PNG da faixa (imagem, não JSON): use como `src`. */
   spectroUrl: (track: string, dur = 100) => `/api/library/music/spectro?track=${encodeURIComponent(track)}&dur=${dur}`,
   sfxGuard: () => api.get<SfxGuard>('/api/sfx/guard'),
@@ -171,8 +174,13 @@ export type MemeItem = {
   url: string;
   media: 'png' | 'webm';
   tags: string[];
-  license: 'own' | 'cc0' | 'cc_by' | 'fair_comment';
+  /** `pexels`: figurinha de banco do pacote de gatos (sem crédito obrigatório), fora do automático. */
+  license: 'own' | 'cc0' | 'pexels' | 'cc_by' | 'fair_comment';
   license_label: string;
+  /** O PNG já tem a cara de figurinha (contorno e sombra; etiqueta `figurinha`). */
+  sticker?: boolean;
+  /** Meme viral de terceiros (`fair_comment` + etiqueta `viral`): só no automático dos estilos com `meme_viral`. */
+  viral?: boolean;
   risk: 'low' | 'medium' | 'high';
   max_ms: number;
   sfx_id: string | null;

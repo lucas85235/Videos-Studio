@@ -10,6 +10,8 @@ import {
   anchoredAt,
   type Band,
   cornerStickerBox,
+  cutMotion,
+  cutSpot,
   EASE,
   type FxContext,
   type FxParams,
@@ -22,6 +24,7 @@ import {
   pStr,
   type Rect,
   SCREEN_FX,
+  stickerSpot,
   textPopFits,
   textPopRect,
   textPopY,
@@ -32,10 +35,16 @@ import {
 // (`edit_plan.py`) e com o `timeline-fx` (`edit_resolve.resolve_fx`):
 //
 //   text_pop   text (1 a 3 palavras; vazio: a palavra dita no gatilho), color, emoji, y (0..1), scale, font
-//   meme       src (png com alfa) | video (webm com alfa) | emoji, variant full|corner|freeze_zoom, side, outline.
+//   meme       src (png com alfa) | video (webm com alfa) | emoji, variant full|corner|freeze_zoom|cut, side, outline,
+//              baked (bool: a figurinha já traz contorno e sombra no PNG, sem filtro por cima), calm (bool: entra sem
+//              pulo, no estilo calmo), aspect (largura/altura da imagem; padrão 1), box (bool, no `cut`: foto
+//              retangular com cantos arredondados e sombra). `cut` ("meme em corte", também `display: "cut"`): o meme
+//              entra no meio, segura ~1 s e some, com a cena por trás escurecida e desfocada (CameraRig).
 //              O planejador grava `lib_id` (id da `meme_library`) e `tag`: quem traduz `lib_id` em `src`/`video`
 //              (caminho relativo ao assetBaseUrl, `library/memes/<arquivo>`) é o timeline-fx. Meme sem mídia
-//              desenhável não some calado: avisa no console (a conferência lê o log do render).
+//              desenhável não some calado: avisa no console (a conferência lê o log do render). O de canto (a
+//              figurinha de reação) pula para um lugar livre: nunca sobre a legenda, a faixa do topo, o avatar nem
+//              outro texto da tela (`stickerSpot`); sem lugar livre, não entra.
 //   flash      color, amount (opacidade inicial, 0..1)
 //   freeze     flash (bool: clarão de 3 quadros na entrada). O congelamento em si é o TimeWarp do fundo.
 //   counter    text ("3/10") | n e total, side left|right
@@ -85,6 +94,9 @@ type ScreenProps = {
   /** Texto que a tela já desenha (faixa do topo, carimbo, contador, fonte, avatar) e a manchete da imagem: o texto
    * que pula nunca o cobre ("19" atrás da faixa "SAIU 19/11"); sem lugar, ele não entra. */
   screenText?: Rect[];
+  /** Só o texto que a tela desenha por cima (sem as letras da imagem, que o meme em corte escurece e desfoca): o
+   * meme em corte desvia dele. Ausente: `screenText`. */
+  cutAvoid?: Rect[];
   /** Caixa (fração) de cada contador já posto pela cena (`placeCorner`), pelo índice do evento em `fx`. */
   counterAt?: Record<number, Rect>;
 };
@@ -103,6 +115,7 @@ export const FxLayer: React.FC<ScreenProps> = ({
   lang,
   imageText = [],
   screenText = [],
+  cutAvoid,
   counterAt = {},
 }) => {
   const { fps } = useVideoConfig();
@@ -144,6 +157,9 @@ export const FxLayer: React.FC<ScreenProps> = ({
                 seed={`${scene.seed}-${span.from}`}
                 caption={captionBand}
                 where={`${scene.id}@${span.from}`}
+                avoid={screenText}
+                soft={imageText}
+                cutAvoid={cutAvoid ?? screenText}
               />
             );
             break;
@@ -280,7 +296,14 @@ const Meme: React.FC<{
   caption: Band | null;
   /** Cena e quadro do evento, para o aviso de meme sem mídia. */
   where: string;
-}> = ({ params, len, assetBaseUrl, seed, caption, where }) => {
+  /** Texto que a tela já desenha (faixa do topo, avatar, carimbo, contador, fonte, notícia) e a manchete da imagem:
+   * o adesivo de canto nunca o cobre. */
+  avoid?: Rect[];
+  /** Letras da própria imagem: o adesivo desvia delas quando há lugar. */
+  soft?: Rect[];
+  /** O texto que a tela desenha por cima, sem as letras da imagem: o meme em corte desvia só dele. */
+  cutAvoid?: Rect[];
+}> = ({ params, len, assetBaseUrl, seed, caption, where, avoid = [], soft = [], cutAvoid = avoid }) => {
   const f = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
   // Arquivo que sumiu (meme apagado da biblioteca, pose refeita): some o meme, não o render inteiro (o Remotion
@@ -324,32 +347,89 @@ const Meme: React.FC<{
       </AbsoluteFill>
     );
   }
-  const pop = spring({ frame: f, fps, config: { damping: 11, stiffness: 190, mass: 0.6 } });
+  if (variant === 'cut' || pStr(params, 'display') === 'cut') {
+    // Meme em corte: entra no meio, segura e some; o escurecimento, o desfoque e a aproximação da cena por trás são
+    // do CameraRig (`cutFocusAt`). Foto retangular (`box`): cantos arredondados e sombra; figurinha: sem caixa.
+    const aspect = Math.max(0.2, Math.min(5, pNum(params, 'aspect', 1)));
+    const spot = cutSpot(height > width, caption, aspect, width / height, cutAvoid);
+    if (!spot) return null;
+    const { scale: s, opacity } = cutMotion(f, len, fps, pBool(params, 'calm', false));
+    const w = spot.w * width;
+    const h = spot.h * height;
+    const box = pBool(params, 'box', false);
+    const fill = { width: '100%', height: '100%', display: 'block', objectFit: box ? 'cover' : 'contain' } as const;
+    return (
+      <div
+        style={{
+          position: 'absolute',
+          left: spot.x * width - w / 2,
+          top: spot.y * height - h / 2,
+          width: w,
+          height: h,
+          transform: `scale(${s})`,
+          opacity,
+          borderRadius: box ? w * 0.03 : undefined,
+          overflow: box ? 'hidden' : undefined,
+          boxShadow: box ? `0 ${Math.round(14 * scale)}px ${Math.round(42 * scale)}px rgba(0,0,0,0.5)` : undefined,
+          filter: box ? undefined : `drop-shadow(0 ${Math.round(10 * scale)}px ${Math.round(22 * scale)}px rgba(0,0,0,0.4))`,
+        }}
+      >
+        {video ? (
+          <OffthreadVideo src={video} muted transparent onError={() => setBroken(true)} style={fill} />
+        ) : src ? (
+          <Img src={src} maxRetries={1} onError={() => setBroken(true)} style={fill} />
+        ) : (
+          <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center' }}>
+            <span style={{ fontFamily: EMOJI_STACK, fontSize: h * 0.8, lineHeight: 1 }}>{emoji}</span>
+          </AbsoluteFill>
+        )}
+      </div>
+    );
+  }
+  // Estilo calmo (`calm`): entra crescendo de leve e aparecendo, sem passar do tamanho nem balançar. Senão o pulo da
+  // figurinha: mola frouxa (passa de 1 e volta), inclinação que assenta e um balanço leve enquanto fica na tela.
+  const calm = pBool(params, 'calm', false);
+  const pop = spring({ frame: f, fps, config: calm ? { damping: 200, stiffness: 90, mass: 0.9 } : { damping: 9, stiffness: 210, mass: 0.6 } });
+  const settled = Math.min(1, pop);
+  const fadeIn = calm ? Math.min(1, (f + 1) / Math.max(1, Math.round(fps * 0.25))) : 1;
+  // Figurinha do pacote (`baked`): contorno e sombra já vêm no PNG; filtro por cima faria contorno duplo.
   const outline = pNum(params, 'outline', 6);
-  const filter = stickerFilter(outline, scale);
-  const s = interpolate(pop, [0, 1], [0.2, 1]) * (1 - 0.4 * out);
+  const filter = pBool(params, 'baked', false) ? undefined : stickerFilter(outline, scale);
+  const s = interpolate(pop, [0, 1], [calm ? 0.88 : 0.15, 1]) * (1 - 0.4 * out);
   if (variant === 'freeze_zoom') {
     // O fundo congela e dá zoom (TimeWarp + CameraRig); a reação entra no meio, como adesivo.
     return (
-      <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', opacity: 1 - out }}>
+      <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', opacity: fadeIn * (1 - out) }}>
         <div style={{ transform: `scale(${s}) rotate(${(hash01(seed) - 0.5) * 8}deg)` }}>{media(height * 0.5, filter)}</div>
       </AbsoluteFill>
     );
   }
-  // Canto: adesivo embaixo, do lado pedido, inclinado para o centro; acima (ou abaixo) da legenda, nunca em cima dela.
-  const left = pStr(params, 'side', 'right') === 'left';
-  const place = cornerStickerBox(height > width, caption);
-  const h = height * place.height;
-  const tilt = (left ? 1 : -1) * (4 + 4 * hash01(seed));
+  // Canto: o adesivo no canto de sempre (embaixo, do lado pedido, acima ou abaixo da legenda); com texto da tela no
+  // caminho (faixa do topo, avatar, carimbo), o lugar livre mais perto, ou menor; sem lugar livre, não entra.
+  const portrait = height > width;
+  const aspect = Math.max(0.2, Math.min(5, pNum(params, 'aspect', 1)));
+  const corner = cornerStickerBox(height > width, caption);
+  const spot = stickerSpot(corner, portrait, caption, (aspect * height) / width, avoid, soft, pStr(params, 'side', 'right') === 'left');
+  if (!spot) return null;
+  const h = height * spot.height;
+  const w = h * aspect;
+  // inclinado para o meio da tela, como figurinha colada
+  const tilt = (spot.left ? 1 : -1) * (calm ? 2 + 2 * hash01(seed) : 4 + 4 * hash01(seed));
+  const sway = calm ? 0 : Math.sin((f / fps) * Math.PI * 1.25) * 1.3 * settled;
   return (
     <div
       style={{
         position: 'absolute',
-        [left ? 'left' : 'right']: width * 0.04,
-        bottom: height * place.bottom,
-        transform: `scale(${s}) rotate(${tilt * (2 - Math.min(1, pop))}deg)`,
-        transformOrigin: left ? '0% 100%' : '100% 100%',
-        opacity: 1 - out,
+        left: spot.x * width - w / 2,
+        top: spot.y * height - h / 2,
+        width: w,
+        height: h,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        transform: `scale(${s}) rotate(${tilt * (calm ? 1 : 2 - settled) + sway}deg)`,
+        transformOrigin: '50% 85%',
+        opacity: fadeIn * (1 - out),
       }}
     >
       {media(h, filter)}

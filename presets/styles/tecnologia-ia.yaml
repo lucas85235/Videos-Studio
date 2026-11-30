@@ -42,8 +42,9 @@ art:
   image_chain: [codex_cli, antigravity_cli]
 
 edit:
-  # Gramática de edição (ADR 0004): Tecnologia: texto na tela e humor leve.
-  grammar: { text_pop_per_min: 3.0, humor: light }
+  # Gramática de edição (ADR 0004): Tecnologia: texto na tela e humor leve. Cota de meme 1,2/min (o assunto é alerta:
+  # um pouco menos que o de curiosidades) para as reações com meme viral, quando o estilo liga `meme_viral`.
+  grammar: { text_pop_per_min: 3.0, meme_per_min: 1.2, humor: light, meme_viral: true }
   shot_seconds: { min: 1.8, max: 3.0 }
   camera: { ken_burns_in: 3, punch_zoom: 2, pan_left: 1, pan_right: 1, drift: 1 }
   transitions: { cut: 6, zoom_blur: 2, glitch: 1, flash: 1 }

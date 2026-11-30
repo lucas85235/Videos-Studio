@@ -31,8 +31,9 @@ Passos:
    punch seco é o corte para um enquadramento mais fechado e parado (sem curva: plano parado não tem movimento).
 6. **Eventos** com cota por minuto (janela própria no gancho), escalada por `intensity` (0→0,5×, 1→0,75×, 2→1×,
    3→1,4×): primeiro os estruturais (revelação, piada, contador da lista, marca-texto da captura, plano parado demais),
-   depois o guloso por pontuação (ênfase > número > início de capítulo > piada > maior lacuna) com 1,2 s entre eventos
-   do mesmo tipo.
+   depois as figurinhas de reação (a cota de meme que as piadas deixaram, nas batidas com emoção na fala ou no papel:
+   `core.editing.reactions`), depois o guloso por pontuação (ênfase > número > início de capítulo > piada > maior
+   lacuna) com 1,2 s entre eventos do mesmo tipo.
 
 Convenção de `FxEvent.params` (o que o planejador escreve, lido por `timeline-fx` e pelo renderer):
 - `punch`: `scale`; `shake`: `strength` e `amount` (o mesmo valor: o renderer lê `strength`, `amount` é o nome
@@ -42,7 +43,10 @@ Convenção de `FxEvent.params` (o que o planejador escreve, lido por `timeline-
   e que passam pela trava tonal; nada cômico em cena séria); `purpose` (cut, punch, text_pop, reveal, gag, accent) só
   informativo;
 - `meme`: `src` (PNG) ou `video` (WebM), caminho relativo à pasta de dados como os demais assets da timeline, mais
-  `lib_id` (memória do canal), `tag` e `variant` ("corner");
+  `lib_id` (memória do canal), `tag` (a etiqueta que achou o meme: a emoção), `variant` ("corner" na figurinha;
+  "cut" no meme viral em corte, `grammar.meme_display`), `aspect` (largura/altura da imagem), `side` (o canto
+  preferido), `baked` (a figurinha já tem contorno e sombra no PNG), `box` (no corte, a foto retangular ganha cantos
+  arredondados e sombra) e `calm` (entrada sem pulo, no estilo calmo: `intensity` até 1);
 - `highlight` e `zoom_rect`: `rect` ([x, y, w, h] de 0 a 1);
 - `music_drop`: nada; `dur_ms` de 300 a 600. **O gatilho é o FIM da queda**: o `at` é a palavra da revelação (a do
   punch), a trilha some `dur_ms` antes dela e volta nela (contrato do `edit_resolve.resolve_fx`). Entra só com o punch
@@ -61,6 +65,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from studio.core import verdict
+from studio.core.editing import reactions
+from studio.core.editing.serious import serious_term
 from studio.core.hashing import seed_from
 from studio.core.numbers import merge_number_words, notable_number_runs
 from studio.core.project.document import (
@@ -68,6 +74,7 @@ from studio.core.project.document import (
     PRESENTER_AT_RE,
     BeatMark,
     FxEvent,
+    GagHint,
     MediaRef,
     ProjectDoc,
     Scene,
@@ -101,6 +108,23 @@ TAIL_S = 0.5
 SPACING_S = 1.2
 """Espaçamento mínimo entre eventos do mesmo tipo."""
 MEME_GAP_S = {"long": 20.0, "short": 8.0}
+REACTION_MIN_S = 0.9
+"""A figurinha de reação entra a pelo menos 0,9 s do fim da batida (o fim da cena a cortaria antes de ser lida)."""
+REACTION_LEAD_S = 0.8
+"""Pista no fim da batida: a figurinha pode entrar até 0,8 s antes da palavra da pista (na mesma frase)."""
+MEME_POP_GAP_S = 1.5
+"""O texto que pula e a figurinha não dividem a tela: um a pelo menos 1,5 s do outro."""
+CUT_GAP_S = {"long": 45.0, "short": 15.0}
+"""Meme em corte (o meme viral que toma o meio da tela): no Short, a 15 s um do outro; no longo, no máximo um a cada
+45 s."""
+CUT_MAX_SHORT = 2
+"""Memes em corte por Short (um a dois: mais que isso vira vídeo de meme)."""
+CUT_MIN_S = 1.2
+"""O meme em corte entra a pelo menos 1,2 s do fim da batida (entra, segura e sai dentro da cena)."""
+CUT_HOOK_S = 3.0
+"""Nada de meme em corte nos primeiros 3 s (o gancho é do assunto)."""
+CUT_SFX = "swish"
+"""Som do meme em corte: a passagem curta e discreta (o meme não traz áudio)."""
 MUSIC_DROP_GAP_S = 40.0
 """Distância mínima entre quedas da trilha na intensidade padrão (dividida pela escala: 3 → ~29 s, 1 → ~53 s)."""
 MUSIC_DROP_MS = (300, 600)
@@ -134,6 +158,10 @@ CLOSING_STILL_S = 5.0
 achou ~9 s no mesmo plano congelado)."""
 CARD_STILL_S = 5.0
 """Teto de cartão (título, texto, dado) parado sem evento: o punch no meio quebra o que passa disso."""
+SLOW_PUSH_SCALE = 1.06
+"""Estilo calmo (`intensity` até 1): o plano parado longo quebra com esta aproximação lenta, não com o punch seco."""
+SLOW_PUSH_MIN_S = 1.5
+"""A aproximação lenta nunca é mais curta que isto (curta demais vira o punch de novo)."""
 POP_MS = 900
 """Quanto o texto que pula fica na tela (no máximo: sai antes quando a fala muda de parte da frase, `_pop_ms`)."""
 POP_MIN_MS = 450
@@ -356,11 +384,11 @@ class _Budget:
         self.window = min(total_s, hook.window_s if hook is not None else 5.0)
         body_min = max(0.0, total_s - self.window) / 60.0
         hook_min = self.window / 60.0
+        # Sem humor, a cota de meme só existe quando o estilo a escreve (o padrão é 0) e é só das figurinhas de reação
+        # sóbrias (`_reactions`): piada do roteiro não entra nesse estilo (`_structural`).
         rates = {"punch": grammar.punch_per_min, "shake": grammar.shake_per_min, "text_pop": grammar.text_pop_per_min,
                  "sfx": grammar.sfx_per_min, "meme": grammar.meme_per_min, "annot": grammar.annot_per_min,
                  "switch": grammar.switch_per_min}
-        if grammar.humor == "none":
-            rates["meme"] = 0.0
         hook_rates = dict(rates)
         for name in ("punch", "text_pop", "sfx"):
             override = getattr(hook, f"{name}_per_min") if hook is not None else None
@@ -559,15 +587,21 @@ def _sfx_module() -> Any | None:
     return sfx_library
 
 
-def _pick_meme(tag: str, seed: int, exclude: set[str], presenter: Any | None = None) -> Any | None:
-    """Meme da biblioteca do usuário (ou pose do avatar, `presenter`) com a etiqueta (`meme_library.pick`)."""
+def _pick_meme(tag: str, seed: int, exclude: set[str], presenter: Any | None = None, viral: bool = False,
+               tags: list[str] | tuple[str, ...] = ()) -> Any | None:
+    """Meme da biblioteca do usuário (ou pose do avatar, `presenter`) com a etiqueta (`meme_library.pick`); com
+    `viral` (o estilo ligou os memes virais), também o meme viral de terceiros; com `tags` (`grammar.meme_tags`), só
+    o meme que tem uma delas."""
     lib = _meme_module()
     pick = getattr(lib, "pick", None) if lib is not None else None
     if pick is None:
         return None
     try:
         try:
-            return pick(tag, seed, exclude, presenter=presenter)
+            extra: dict[str, Any] = {"viral": True} if viral else {}
+            if tags:
+                extra["tags"] = tuple(tags)
+            return pick(tag, seed, exclude, presenter=presenter, **extra)
         except TypeError:  # biblioteca sem as poses do avatar
             return pick(tag, seed, exclude)
     except Exception as exc:  # noqa: BLE001 - biblioteca com problema: sai o "meme sem meme"
@@ -598,6 +632,49 @@ def _meme_params(item: Any) -> dict[str, Any] | None:
     media = str(getattr(item, "media", "") or "")
     is_video = media == "webm" or path.lower().endswith((".webm", ".mp4", ".mov"))
     return {"video": path} if is_video else {"src": path}
+
+
+def _is_sticker(item: Any) -> bool:
+    """O meme já tem a cara de figurinha no arquivo (contorno e sombra): `MemeItem.sticker` ou a etiqueta."""
+    sticker = getattr(item, "sticker", None)
+    if isinstance(sticker, bool):
+        return sticker
+    return reactions.STICKER_TAG in (getattr(item, "tags", None) or [])
+
+
+def _is_viral(item: Any) -> bool:
+    """Meme viral de terceiros (`MemeItem.viral`: `fair_comment` com a etiqueta `viral`)."""
+    viral = getattr(item, "viral", None)
+    if isinstance(viral, bool):
+        return viral
+    return str(getattr(item, "license", "") or "") == "fair_comment" and "viral" in (getattr(item, "tags", None) or [])
+
+
+def _meme_shape(item: Any) -> tuple[float, bool] | None:
+    """(largura/altura, se tem transparência) da imagem do meme: o renderer reserva o lugar com a proporção, e a
+    imagem sem transparência (foto retangular) ganha cantos arredondados e sombra no corte. None: vídeo, item sem
+    arquivo ou arquivo ilegível (o renderer conta como quadrado e sem caixa)."""
+    path_of = getattr(item, "path", None)
+    if str(getattr(item, "media", "") or "") == "webm" or not callable(path_of):
+        return None
+    try:
+        from PIL import Image
+
+        with Image.open(path_of()) as im:
+            w, h = im.size
+            if "A" in im.getbands():
+                transparent = im.getchannel("A").getextrema()[0] < 250
+            else:
+                transparent = "transparency" in im.info
+    except Exception:  # noqa: BLE001 - arquivo que sumiu ou não abre: o edit_resolve tira o meme do vídeo
+        return None
+    return (round(w / h, 3), transparent) if w > 0 and h > 0 else None
+
+
+def _meme_aspect(item: Any) -> float | None:
+    """Largura/altura da imagem do meme (`_meme_shape`)."""
+    shape = _meme_shape(item)
+    return shape[0] if shape is not None else None
 
 
 def _sfx_comic(item: Any) -> bool:
@@ -661,6 +738,9 @@ class _Planner:
         self.short = style.format.type == "short"
         self.events: list[_Event] = []
         self.used_lib: set[str] = set()
+        self.meme_beats: set[int] = set()
+        """Batidas (`_Beat.pos`) que já têm meme: o meme em corte nunca vem em duas seguidas."""
+        self.cuts_placed = 0
         self.reframes: Counter[str] = Counter()
         self.pool_uses: Counter[str] = Counter()
         self.cue_uses: Counter[str] = Counter()
@@ -885,6 +965,7 @@ class _Planner:
                 (beat.dur if beat.prov == "official" else 0.0)
         self._camera_shares()
         self._structural()
+        self._reactions()
         self._max_still()
         self._fill("punch")
         self._fill("text_pop")
@@ -1375,6 +1456,10 @@ class _Planner:
             return False  # "golpe" gigante sobre a foto do console ou o trailer: acusaria o que está na tela
         if fx_type == "text_pop" and not self._pop_fits_material(beat, word):
             return False
+        if fx_type in ("text_pop", "meme"):
+            other = "meme" if fx_type == "text_pop" else "text_pop"
+            if any(e.type == other and abs(e.t - word.start) < MEME_POP_GAP_S for e in self.events):
+                return False  # o texto que pula e a figurinha não dividem a tela (os dois disputam o lugar livre)
         group = {fx_type} if fx_type not in ANNOT_TYPES else set(ANNOT_TYPES)
         return all(abs(e.t - word.start) >= spacing for e in self.events if e.type in group)
 
@@ -1440,7 +1525,7 @@ class _Planner:
 
     def _structural(self) -> None:
         counters = self._list_counters() if self.g.intensity > 0 else {}
-        meme_gap = MEME_GAP_S["short" if self.short else "long"]
+        meme_gap = self._meme_gap()
         for beat in self.beats:
             if not beat.editable:
                 continue
@@ -1535,19 +1620,17 @@ class _Planner:
         rng = self._rng(beat, "gag")
         seed = seed_from(self.doc.seed, beat.scene.id, "edit", "meme")
         tag = gag.tag or gag.payoff
-        item = None
         if gag.payoff == "meme" or gag.tag:
-            item = _pick_meme(tag, seed, self.recent | self.used_lib, self._presenter())
-        media = _meme_params(item) if item is not None else None
-        if item is not None and media is not None:
-            lib_id = str(getattr(item, "id", "") or "")
-            max_ms = getattr(item, "max_ms", None) or 900
-            self._add(beat, word, "meme", dur_ms=int(min(1500, max(400, max_ms))),
-                      params={**media, "lib_id": lib_id, "tag": gag.tag, "variant": "corner"})
-            self.used_lib.add(lib_id)
-            sfx_id = getattr(item, "sfx_id", None)
-            self._sfx(beat, word, "gag", rng, lib_id=str(sfx_id) if sfx_id else None)
-            return
+            for key in self._gag_tags(beat, gag):
+                item = _pick_meme(key, seed, self.recent | self.used_lib, self._presenter(), self.g.meme_viral,
+                                  self.g.meme_tags)
+                media = _meme_params(item) if item is not None else None
+                if item is None or media is None:
+                    continue
+                if self._display(item) == "cut" and not self._cut_ok(beat, word):
+                    continue  # o meme em corte não cabe nesta batida (cartão, captura, gancho): o template paga
+                self._put_meme(beat, word, item, media, key, rng)
+                return
         # "meme sem meme": o template da biblioteca para a etiqueta, quando ela existe
         if gag.payoff == "meme":
             events = _meme_template(tag, seed, word.at, _short_text(gag.line))
@@ -1563,6 +1646,189 @@ class _Planner:
         if payoff in ("freeze", "text") and (gag.line or payoff == "text"):
             self._try("text_pop", beat, word, params={"text": _short_text(gag.line) or _at_text(word.text)})
         self._sfx(beat, word, "gag" if payoff != "text" else "text_pop", rng)
+
+    def _gag_tags(self, beat: _Beat, gag: GagHint) -> list[str]:
+        """As etiquetas que a piada pede à biblioteca, na ordem: a escrita na marca; com `payoff="meme"`, também a
+        emoção da frase da piada e a da fala da batida (`reactions.find_cue`), o "meme" genérico do usuário e as
+        reações genéricas do pacote de figurinhas."""
+        tags = [gag.tag] if gag.tag else []
+        if gag.payoff == "meme":
+            allowed = tuple(self.g.meme_emotions) or reactions.palette(self.g.humor)
+            for words in (gag.line.split(), [w.text for w in beat.words]):
+                cue = reactions.find_cue(words, allowed)
+                if cue is not None:
+                    tags.append(cue.reaction)
+            tags += [gag.payoff, reactions.GENERIC_TAG]
+        return list(dict.fromkeys(t for t in tags if t))
+
+    def _put_meme(self, beat: _Beat, word: _W, item: Any, media: dict[str, Any], tag: str,
+                  rng: random.Random) -> None:
+        """O meme no gatilho, com o som dele. Em corte (`variant: "cut"`, o meme viral): no meio da tela, com caixa
+        de cantos arredondados quando é foto retangular (`box`), e o som discreto da passagem (`CUT_SFX`). No canto
+        (a figurinha): o lado sorteado, sem contorno por cima quando o PNG já tem a cara de figurinha (`baked`), e o
+        `sfx_id` do item (tipo procedural, como o "pop", ou som da biblioteca) ou o cômico da piada. Estilo calmo
+        (`intensity` até 1): entra sem pulo (`calm`)."""
+        lib_id = str(getattr(item, "id", "") or "")
+        max_ms = getattr(item, "max_ms", None) or 900
+        display = self._display(item)
+        shape = _meme_shape(item)
+        params: dict[str, Any] = {**media, "lib_id": lib_id, "tag": tag}
+        if shape is not None:
+            params["aspect"] = shape[0]
+        if display == "cut":
+            params["variant"] = "cut"
+            if shape is not None and not shape[1]:
+                params["box"] = True
+            dur_ms = int(min(1500, max(1100, max_ms)))
+        else:
+            side = "left" if self._rng(beat, "meme-side", word.index).random() < 0.5 else "right"
+            params.update(variant="corner", side=side)
+            if _is_sticker(item):
+                params["baked"] = True
+            dur_ms = int(min(1500, max(400, max_ms)))
+        if self.g.intensity <= 1:
+            params["calm"] = True
+        self._add(beat, word, "meme", dur_ms=dur_ms, params=params)
+        self.used_lib.add(lib_id)
+        self.meme_beats.add(beat.pos)
+        if display == "cut":
+            self.cuts_placed += 1
+        sfx_id = str(getattr(item, "sfx_id", None) or "")
+        if display == "cut" and not sfx_id:
+            self._sfx(beat, word, "gag", rng, kind=CUT_SFX)
+        elif sfx_id in PROCEDURAL_SFX:
+            self._sfx(beat, word, "gag", rng, kind=sfx_id)
+        else:
+            self._sfx(beat, word, "gag", rng, lib_id=sfx_id or None)
+
+    def _display(self, item: Any) -> str:
+        """Como o meme aparece: o `meme_display` do estilo ou, em "auto", o viral em corte e o resto no canto."""
+        if self.g.meme_display in ("cut", "corner"):
+            return self.g.meme_display
+        return "cut" if _is_viral(item) else "corner"
+
+    def _cut_style(self) -> bool:
+        """O estilo põe meme em corte: `meme_display="cut"`, ou "auto" com os memes virais ligados."""
+        return self.g.meme_display == "cut" or (self.g.meme_display == "auto" and self.g.meme_viral)
+
+    def _meme_gap(self) -> float:
+        """Distância mínima entre memes: a do corte (`CUT_GAP_S`) no estilo de corte, a da figurinha no resto."""
+        return (CUT_GAP_S if self._cut_style() else MEME_GAP_S)["short" if self.short else "long"]
+
+    def _cut_ok(self, beat: _Beat, word: _W) -> bool:
+        """O meme em corte cabe aqui: fora do gancho (`CUT_HOOK_S`), de cartão, captura e texto na tela, da chamada
+        final e da última batida; com `CUT_MIN_S` de batida pela frente; nunca em duas batidas seguidas e no máximo
+        `CUT_MAX_SHORT` no Short."""
+        if beat.card or beat.page or beat.scene.overlay_text.get(self.doc.primary_language):
+            return False
+        if beat.mark.role in ("hook", "cta") or beat is self.beats[-1] or word.start < CUT_HOOK_S:
+            return False
+        if word.start > min(beat.end - CUT_MIN_S, self.total - TAIL_S):
+            return False
+        if {beat.pos - 1, beat.pos + 1} & self.meme_beats:
+            return False
+        return not (self.short and self.cuts_placed >= CUT_MAX_SHORT)
+
+    def _allowed_reactions(self) -> tuple[str, ...]:
+        """As emoções das reações que o estilo aceita: as de `meme_emotions` quando o estilo escreve; senão, com
+        `humor="meme"` todas; sem humor (e com a cota de meme escrita) só as sóbrias (`reactions.SOBER`; no estilo
+        calmo, só pensando); com `light`, todas quando os memes virais estão ligados e nenhuma sem eles (só as piadas
+        do roteiro)."""
+        if self.g.meme_emotions:
+            return tuple(self.g.meme_emotions)
+        if self.g.humor == "light":
+            return reactions.REACTION_IDS if self.g.meme_viral else ()
+        return reactions.palette(self.g.humor, self.g.intensity)
+
+    def _reaction_limit(self, beat: _Beat, min_s: float = REACTION_MIN_S) -> float:
+        """O último instante em que o meme pode entrar na batida (ele fica `min_s` na tela)."""
+        return min(beat.latest_start(), beat.end - min_s, self.total - TAIL_S)
+
+    def _reaction_word(self, beat: _Beat, index: int) -> _W | None:
+        """A palavra em que a figurinha entra: a da pista ou, quando ela cai tarde demais na batida para a figurinha
+        ficar `REACTION_MIN_S` na tela, a mais perto antes dela (até `REACTION_LEAD_S`). None: não cabe."""
+        limit = self._reaction_limit(beat)
+        cue = beat.words[index]
+        for word in reversed(beat.words[: index + 1]):
+            if word.start <= limit:
+                return word if cue.start - word.start <= REACTION_LEAD_S else None
+        return None
+
+    def _late_word(self, beat: _Beat, after: _W | None = None, min_s: float = REACTION_MIN_S) -> _W | None:
+        """A palavra da reação depois da frase: a última em que o meme ainda cabe (`min_s` na tela), a partir da
+        palavra da pista (`after`) ou, sem ela, depois da ênfase (a reação vem quando a frase assenta, não junto do
+        punch da revelação). None: não cabe."""
+        limit = self._reaction_limit(beat, min_s)
+        fits = [w for w in beat.words if w.start <= limit and not w.in_number]
+        if not fits:
+            return None
+        if after is not None:
+            later = [w for w in fits if w.start >= after.start]
+        else:
+            emph = next((w.start for w in beat.words if w.emph or w.number), None)
+            later = [w for w in fits if emph is None or w.start > emph]
+        return (later or fits)[-1]
+
+    def _reactions(self) -> None:
+        """Figurinhas de reação (o gato surpreso, desconfiado, com medo...): a cota de meme que as piadas do roteiro
+        deixaram vai para as batidas com emoção na fala (`reactions.find_cue`: palavra da emoção vale mais que "?" ou
+        "!") ou, sem pista, no papel da batida (`reactions.role_reaction`: revelação pede surpreso, tensão pede
+        desconfiado; a figurinha entra no fim da frase, depois da ênfase); revelação, tensão e piada ganham um
+        pouco. A mais forte primeiro, com `MEME_GAP_S` entre memes. Nunca
+        em batida séria (marca ou termo sério na fala), cartão, gancho, chamada final, a última batida, batida com
+        piada marcada (já paga em `_gag`) nem com o avatar na tela (ele já reage). A emoção sem figurinha livre
+        (todas usadas no vídeo ou nos últimos do canal) não entra.
+
+        No estilo de meme em corte (o viral), a reação entra no fim da frase (depois da palavra da pista), fica fora
+        de captura e de texto na tela e segue `_cut_ok` (gancho, seguidas, 1 a 2 por Short, `CUT_GAP_S`)."""
+        allowed = self._allowed_reactions()
+        if not allowed or self.budget.total("meme") <= 0 or not self.beats:
+            return
+        cut = self._cut_style()
+        meme_gap = self._meme_gap()
+        min_s = CUT_MIN_S if cut else REACTION_MIN_S
+        last = self.beats[-1]
+        lang = self.doc.primary_language
+        cands: list[tuple[float, _Beat, _W, str]] = []
+        for beat in self.beats:
+            if not beat.editable or beat.card or beat.mark.serious or beat.scene.presenter is not None:
+                continue
+            if beat.mark.role in ("hook", "cta") or beat.mark.gag is not None or beat is last:
+                continue
+            if cut and (beat.page or beat.scene.overlay_text.get(lang)):
+                continue
+            texts = [w.text for w in beat.words]
+            if serious_term(" ".join(texts)):
+                continue
+            cue = reactions.find_cue(texts, allowed)
+            if cue is not None:
+                emotion, strength = cue.reaction, cue.strength
+                word = (self._late_word(beat, beat.words[cue.index], min_s) if cut
+                        else self._reaction_word(beat, cue.index))
+            else:
+                emotion, strength = reactions.role_reaction(beat.mark.role, allowed), reactions.ROLE_CUE
+                word = self._late_word(beat, min_s=min_s) if emotion is not None else None
+            if emotion is None or word is None:
+                continue
+            bonus = 0.5 if beat.mark.role in ("reveal", "tension", "joke", "aside") else 0.0
+            cands.append((strength + bonus + 0.1 * beat.mark.energy, beat, word, emotion))
+        for _score, beat, word, emotion in sorted(cands, key=lambda c: (-c[0], c[2].start)):
+            if self.budget.total("meme") <= 0:
+                break
+            if not self.budget.has("meme", word.start) or not self._free(beat, word, "meme"):
+                continue
+            if any(e.type in ("meme", "freeze") and abs(e.t - word.start) < meme_gap for e in self.events):
+                continue
+            seed = seed_from(self.doc.seed, beat.scene.id, "edit", "reaction")
+            item = _pick_meme(emotion, seed, self.recent | self.used_lib, self._presenter(), self.g.meme_viral,
+                              self.g.meme_tags)
+            media = _meme_params(item) if item is not None else None
+            if item is None or media is None:
+                continue
+            if (self._display(item) == "cut" or cut) and not self._cut_ok(beat, word):
+                continue
+            self.budget.take("meme", word.start)
+            self._put_meme(beat, word, item, media, emotion, self._rng(beat, "reaction"))
 
     def _apply_template(self, beat: _Beat, word: _W, events: list[FxEvent], rng: random.Random) -> None:
         """Os eventos do template no gatilho da piada, com as cotas e travas de sempre (o freeze já pagou a do meme)."""
@@ -1726,7 +1992,16 @@ class _Planner:
                         if not self._free(beat, word, "punch"):
                             continue
                         self.budget.take("punch", word.start)  # sem cota entra igual: é trava
-                        self._add(beat, word, "punch", params={"scale": round(self.g.punch_scale.min, 3)})
+                        if self.g.intensity <= 1:
+                            # Estilo calmo (QA de 26/11 no Epicteto: "cortes e zoom meio estranhos e abruptos"): o
+                            # punch seco (sobe em 3 quadros, segura 0,6 s e solta) era um soco no meio do cartão.
+                            # Aqui o plano parado quebra com uma aproximação lenta até o próximo alvo (ou o fim do
+                            # trecho), que o renderer não solta no meio do plano (`ease: slow`).
+                            end = a + (b - a) * (k + 1) / pieces
+                            self._add(beat, word, "punch", params={"scale": SLOW_PUSH_SCALE, "ease": "slow"},
+                                      dur_ms=int(round(max(SLOW_PUSH_MIN_S, end - word.start) * 1000)))
+                        else:
+                            self._add(beat, word, "punch", params={"scale": round(self.g.punch_scale.min, 3)})
 
     def _candidates(self, fx_type: str) -> list[tuple[_Beat, _W, float]]:
         out: list[tuple[_Beat, _W, float]] = []

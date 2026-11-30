@@ -29,6 +29,12 @@ export const GRADES: Record<string, Grade> = {
     filter: (a) => `saturate(${1 - 0.25 * a}) contrast(${1 - 0.08 * a}) brightness(${1 + 0.04 * a})`,
     tint: { color: (a) => `rgba(170, 70, 170, ${0.16 * a})`, blend: 'screen' },
   },
+  // VHS escuro: o desbotado da fita, mas com a luz baixa e mais contraste (QA de 26/11: "poderia ficar um pouquinho
+  // mais sombrio"; o 'vhs-faded' clareia e lava a imagem).
+  'vhs-dark': {
+    filter: (a) => `saturate(${1 - 0.3 * a}) contrast(${1 + 0.12 * a}) brightness(${1 - 0.16 * a})`,
+    tint: { color: (a) => `rgba(110, 50, 120, ${0.14 * a})`, blend: 'screen' },
+  },
   'blood-red': {
     filter: (a) => `contrast(${1 + 0.2 * a}) saturate(${1 - 0.1 * a})`,
     tint: { color: (a) => `rgba(150, 0, 0, ${0.36 * a})`, blend: 'multiply' },

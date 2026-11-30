@@ -444,10 +444,16 @@ const MemeBox: React.FC = () => {
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="font-mono text-[13px] text-fg">{m.id}</span>
-                  <Badge tone={m.auto ? 'good' : 'warn'}>{m.auto ? 'automático' : 'só escolhido'}</Badge>
+                  {m.viral ? (
+                    <Badge tone="warn" icon={TriangleAlert} title="Entra no automático só dos estilos que ligam os memes virais">
+                      meme viral
+                    </Badge>
+                  ) : (
+                    <Badge tone={m.auto ? 'good' : 'warn'}>{m.auto ? 'automático' : 'só escolhido'}</Badge>
+                  )}
                   <Badge tone={m.risk === 'low' ? 'neutral' : 'warn'}>risco {RISK_LABELS[m.risk]}</Badge>
                 </div>
-                <span className="text-xs text-subtle">{m.license_label}</span>
+                <span className={m.viral ? 'text-xs text-amber-200' : 'text-xs text-subtle'}>{m.license_label}</span>
                 {m.warning ? <span className="text-xs text-amber-200">{m.warning}</span> : null}
               </div>
               <IconButton

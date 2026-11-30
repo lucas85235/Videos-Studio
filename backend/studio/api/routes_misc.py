@@ -487,8 +487,10 @@ def library_music() -> dict[str, Any]:
 
     tracks = music_library.list_tracks()
     counts = {mood: sum(1 for t in tracks if t.mood == mood) for mood in audio.MOODS}
+    # Músicas livres (CC0 e CC BY) que o app baixou em `_livre/<clima>/`: já entram em `counts`.
+    free = {mood: sum(1 for t in tracks if t.mood == mood and t.origin == "free") for mood in audio.MOODS}
     return {"dir": str(music_library.music_root()), "tracks": [t.to_dict() for t in tracks], "counts": counts,
-            "moods": list(audio.MOODS)}
+            "moods": list(audio.MOODS), "free_counts": free, "free_dir": str(music_library.free_root())}
 
 
 @router.post("/library/music/open")

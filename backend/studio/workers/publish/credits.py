@@ -7,6 +7,10 @@ Entra cada mídia que aparece no vídeo, na ordem da primeira aparição e sem r
 - no fim, os memes da biblioteca do usuário que aparecem como evento (`Scene.fx`) com licença que pede crédito
   (`cc_by`: autor e fonte) ou que é de terceiros (`fair_comment`: crédito e aviso de Content ID).
 CC0 e domínio público também entram: a fonte é mostrada assim mesmo. Sem mídia real, nada muda na descrição.
+
+Depois das imagens, num bloco próprio ("Música"), as faixas da trilha que têm dados de licença: as músicas livres
+(CC BY e CC0) que o app baixou e as do usuário com o `.json` ao lado (`music_library.track_credit`). Vêm do
+`music.credits` do último build (o vídeo final; sem ele, a prévia), gravado na hora da mixagem.
 """
 
 from __future__ import annotations
@@ -29,10 +33,15 @@ log = logging.getLogger(__name__)
 MEME_CREDIT_LICENSES = {"cc_by": "CC BY", "fair_comment": "citação/comentário"}
 
 CREDITS_HEADING = {"pt": "Créditos das imagens", "en": "Image credits", "es": "Créditos de las imágenes"}
+MUSIC_HEADING = {"pt": "Música", "en": "Music", "es": "Música"}
 
 
 def heading(lang: str) -> str:
     return CREDITS_HEADING.get(lang.lower()[:2], CREDITS_HEADING["en"])
+
+
+def music_heading(lang: str) -> str:
+    return MUSIC_HEADING.get(lang.lower()[:2], MUSIC_HEADING["en"])
 
 
 def _meme_refs() -> dict[str, MediaRef]:
@@ -127,12 +136,62 @@ def credit_lines(doc: ProjectDoc, lang: str, pool: Pool | None = None) -> list[s
     return [line for line in lines if line]
 
 
-def credits_block(doc: ProjectDoc, lang: str, pool: Pool | None = None) -> str:
-    """"Créditos das imagens:\\n- ...\\n- ..." no idioma, ou "" sem mídia real."""
-    lines = credit_lines(doc, lang, pool)
-    if not lines:
+def music_credits(doc: ProjectDoc) -> list[dict[str, Any]]:
+    """As faixas da trilha com dados de licença, do último build (o vídeo final; sem ele, a prévia). Build de antes
+    do `music.credits`: lê o `.json` das faixas que tocaram. Projeto fora do banco ou sem build: nada."""
+    try:
+        from studio.core.project import service
+
+        settings = service.get_project_row(doc.id)["settings"] or {}
+    except Exception:  # noqa: BLE001 - projeto fora do banco (rascunho, testes): sem créditos de música
+        return []
+    build = settings.get("last_final") or settings.get("last_preview") or {}
+    music = build.get("music") if isinstance(build, dict) else None
+    if not isinstance(music, dict):
+        return []
+    found = music.get("credits")
+    if found is None:
+        try:
+            from studio.media import music_library
+
+            beds = music.get("beds") or []
+            found = music_library.track_credits([b.get("track") for b in beds if isinstance(b, dict)]
+                                                or [music.get("track")])
+        except Exception as exc:  # noqa: BLE001 - biblioteca ilegível: os créditos saem sem a música
+            log.warning("créditos da trilha ilegíveis: %s", exc)
+            return []
+    return [c for c in found if isinstance(c, dict)] if isinstance(found, list) else []
+
+
+def music_credit_line(credit: dict[str, Any]) -> str:
+    """“Título” — autor — licença (link da licença) — página da faixa (vazio sem título nem autor)."""
+    title = _clean(str(credit.get("title") or ""))
+    author = _clean(str(credit.get("author") or ""))
+    if not (title or author):
         return ""
-    return f"{heading(lang)}:\n" + "\n".join(f"- {line}" for line in lines)
+    license_name = _clean(str(credit.get("license") or ""))
+    license_url = str(credit.get("license_url") or "").strip()
+    license_text = f"{license_name} ({license_url})" if license_name and license_url else license_name
+    parts = [f"“{title}”" if title else "", author, license_text, str(credit.get("page_url") or "").strip()]
+    return " — ".join(p for p in parts if p)
+
+
+def music_lines(doc: ProjectDoc) -> list[str]:
+    return list(dict.fromkeys(line for line in map(music_credit_line, music_credits(doc)) if line))
+
+
+def music_block(doc: ProjectDoc, lang: str) -> str:
+    """"Música:\\n- ..." no idioma, ou "" sem faixa com dados de licença."""
+    lines = music_lines(doc)
+    return f"{music_heading(lang)}:\n" + "\n".join(f"- {line}" for line in lines) if lines else ""
+
+
+def credits_block(doc: ProjectDoc, lang: str, pool: Pool | None = None) -> str:
+    """"Créditos das imagens:\\n- ...\\n- ..." no idioma e, com música de licença livre na trilha, "Música:\\n- ..."
+    depois dele (linha em branco entre os dois); "" sem nada a creditar."""
+    lines = credit_lines(doc, lang, pool)
+    images = f"{heading(lang)}:\n" + "\n".join(f"- {line}" for line in lines) if lines else ""
+    return "\n\n".join(block for block in (images, music_block(doc, lang)) if block)
 
 
 def has_editorial(doc: ProjectDoc, pool: Pool | None = None) -> bool:
@@ -145,5 +204,9 @@ def media_credits(doc: ProjectDoc, lang: str) -> dict[str, Any]:
     shown = shown_media(doc)
     lines = [line for line in (credit_line(m, lang, doc.primary_language) for m in shown) if line]
     text = f"{heading(lang)}:\n" + "\n".join(f"- {line}" for line in lines) if lines else ""
+    music = music_lines(doc)
+    if music:
+        block = f"{music_heading(lang)}:\n" + "\n".join(f"- {line}" for line in music)
+        text = f"{text}\n\n{block}" if text else block
     return {"lang": lang, "heading": heading(lang), "lines": lines, "text": text,
-            "editorial": any(m.editorial for m in shown)}
+            "editorial": any(m.editorial for m in shown), "music_heading": music_heading(lang), "music": music}

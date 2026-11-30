@@ -186,6 +186,9 @@ export type MediaCredits = {
   text: string;
   /** Algum material de terceiros com direitos (aviso de Content ID). */
   editorial: boolean;
+  /** Faixas da trilha com licença (já entram em `text`, num bloco "Música" depois das imagens). */
+  music?: string[];
+  music_heading?: string;
 };
 
 /** Linha da comparação, ponto do gráfico ou região do mapa (`region`: código como "BRA" ou "US-TX"). */
@@ -400,6 +403,11 @@ export type Presenter = {
 };
 /** Avatar no projeto: null segue o canal. */
 export type PresenterOverride = { enabled: boolean | null; thumb: boolean | null; video: boolean | null; poses_off: string[] };
+/** Vídeo de fundo (gameplay, clipe próprio) mudo atrás do texto e da narração: `cards` só nas cenas sem imagem (no lugar
+ * do fundo liso), `all` em todas (no lugar das imagens). Cliente e modelos completos em `apiBackground.ts`. */
+export type BackgroundMode = 'off' | 'cards' | 'all';
+/** Vídeo de fundo no projeto: `mode` null segue o canal; `files` vazio usa os do canal; `dim` null, o do canal. */
+export type BackgroundOverride = { mode: BackgroundMode | null; files: string[]; dim: number | null };
 /** Preferências de thumb do canal (style_bible.thumbs). `allow_editorial` null segue o estilo. */
 export type ChannelThumbs = { allow_editorial: boolean | null; ai_official_characters: false };
 
@@ -593,6 +601,8 @@ export type ProjectDoc = {
   package?: PackageDoc;
   /** Avatar neste projeto (servidor antigo: ausente). */
   presenter?: PresenterOverride;
+  /** Vídeo de fundo neste projeto (servidor antigo: ausente). */
+  background?: BackgroundOverride;
 };
 
 export type ProjectRow = {
@@ -664,12 +674,31 @@ export type BuildResult = {
   cost_usd: number;
   preview_only_providers: string[];
   warnings?: string[];
-  music?: { source: string; track: string | null; mood: string | null } | null;
+  music?: { source: string; track: string | null; mood: string | null; credits?: MusicCredit[] } | null;
   artifacts?: string[];
 };
 
-export type LibraryTrack = { path: string; name: string; mood: string; size: number };
-export type LibraryMusic = { dir: string; tracks: LibraryTrack[]; counts: Record<string, number>; moods: string[] };
+/** Crédito de uma faixa da trilha com licença (música livre CC BY/CC0 ou faixa sua com o `.json` ao lado). */
+export type MusicCredit = {
+  track: string;
+  title: string;
+  author: string;
+  license: string;
+  license_url: string;
+  page_url: string;
+  attribution_required: boolean;
+};
+/** `origin`: "user" (faixa sua) ou "free" (música livre que o app baixou em `_livre/<clima>/`). */
+export type LibraryTrack = { path: string; name: string; mood: string; size: number; origin?: 'user' | 'free'; license?: string };
+export type LibraryMusic = {
+  dir: string;
+  tracks: LibraryTrack[];
+  counts: Record<string, number>;
+  moods: string[];
+  /** Quantas das `counts` são músicas livres (CC0 e CC BY) baixadas pelo app. */
+  free_counts?: Record<string, number>;
+  free_dir?: string;
+};
 /** LUTs de cor (.cube): os prontos (gerados no app) e os da biblioteca do usuário (library/luts). */
 export type LutUser = { name: string; bytes: number; title?: string; size?: number; dim?: number; error?: string };
 export type LutListing = { dir: string; builtin: { id: string; label: string }[]; user: LutUser[] };

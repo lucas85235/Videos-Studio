@@ -115,7 +115,9 @@ def _panel_from(scene: dict[str, Any], fps: float) -> int:
     """Quadro em que o painel do cartão de dado entra (`cardFrom` do SceneView). Sem imagem de fundo (sem `src` ou com
     o fundo que sai), no corte."""
     reveal = scene.get("reveal")
-    if not isinstance(reveal, (int, float)) or not scene.get("src") or _backdrop_off(scene):
+    # O vídeo de fundo (`bg`) é fundo como a imagem: o painel entra quando o número é dito.
+    backdrop = bool(scene.get("bg")) or (bool(scene.get("src")) and not _backdrop_off(scene))
+    if not isinstance(reveal, (int, float)) or not backdrop:
         return 0
     if reveal <= round(fps * REVEAL_AT_CUT_S):
         return 0
@@ -140,7 +142,7 @@ def effective_kind(scene: dict[str, Any]) -> str:
         return kind
     if not empty:
         return kind
-    return "image" if scene.get("src") else "text"
+    return "image" if scene.get("src") or scene.get("bg") else "text"
 
 
 def scene_elements(scene: dict[str, Any], fps: float) -> list[dict[str, Any]]:

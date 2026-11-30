@@ -212,14 +212,18 @@ export const MetadataSection: React.FC<Props> = ({
         }),
   });
 
-  // Créditos da mídia real: o envio põe a lista no fim da descrição (só busca quando alguma cena tem mídia real).
-  const hasMedia = doc.scenes.some((s) => Boolean(s.visual.media));
+  // Créditos da mídia real e da música livre (CC BY/CC0) da trilha: o envio põe a lista no fim da descrição (só busca
+  // quando alguma cena tem mídia real ou o último build tocou faixa com crédito).
+  const build = detail.outputs.final ?? detail.outputs.preview;
+  const hasMedia =
+    doc.scenes.some((s) => Boolean(s.visual.media)) || Boolean(build?.music?.credits?.length);
   const credits = useQuery({
     queryKey: [
       "media-credits",
       projectId,
       lang,
       detail.project.current_version,
+      (build?.music?.credits ?? []).map((c) => c.track).join("|"),
     ],
     queryFn: () => mediaCredits(projectId, lang),
     enabled: hasMedia,

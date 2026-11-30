@@ -8,6 +8,7 @@ import {
   CircleX,
   Copy,
   Cpu,
+  Download,
   Eraser,
   FileText,
   Film,
@@ -26,6 +27,7 @@ import {
 import React, { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { api, LANGUAGES, type LibraryMusic, MOOD_LABELS, type Provider } from '../api';
+import { audioApi } from '../apiAudio';
 import { InstagramSection } from '../instagram';
 import { CREDENTIAL_FIELD_LABELS, label, PROVIDER_KIND_LABELS } from '../labels';
 import { useProviders } from '../shell/data';
@@ -51,6 +53,7 @@ import { VoicePicker } from '../voices';
 import { YouTubeQuotaSettings } from '../youtube';
 import { AnchorLink, jumpTo, useCopy } from './ops/common';
 import { ImportCanaisSection } from './ops/ImportCanais';
+import { useJobDone } from './project/proof/useJobDone';
 import { SfxMemeLibrarySection } from './SfxMemeLibrary';
 
 type Status = { data_dir: string; offline: boolean; renderer_version: string; video_encoder: string; nvenc: boolean; providers_available: Record<string, string[]> };
@@ -585,20 +588,48 @@ const VoiceSamplesSection: React.FC = () => {
 const MOOD_FOLDERS = ['animado', 'inspirador', 'lofi', 'corporativo', 'divertido', 'calmo', 'epico', 'pulso', 'misterio', 'tensao', 'terror', 'sombrio'];
 
 const MusicLibrarySection: React.FC = () => {
+  const qc = useQueryClient();
+  const { toast } = useToast();
   const library = useQuery({ queryKey: ['library-music'], queryFn: () => api.get<LibraryMusic>('/api/library/music') });
   const open = useMutation({ mutationFn: () => api.post('/api/library/music/open') });
+  // Músicas livres (CC0 e CC BY) do Openverse para `_livre/<clima>/`: um job, acompanhado pela lista de jobs.
+  const [searchJob, setSearchJob] = useState<string | null>(null);
+  const job = useJobDone(searchJob, (j) => {
+    setSearchJob(null);
+    void qc.invalidateQueries({ queryKey: ['library-music'] });
+    const added = Number(j.result?.added ?? 0);
+    if (j.status === 'done')
+      toast({
+        tone: added ? 'good' : 'info',
+        title: added ? `${added} ${added === 1 ? 'música livre baixada' : 'músicas livres baixadas'}` : 'Nenhuma música nova',
+        description: added ? 'CC0 e CC BY: o crédito das CC BY vai sozinho na descrição do vídeo.' : 'Os climas já tinham músicas livres suficientes.',
+      });
+    else toast({ tone: 'bad', title: 'A busca de músicas livres falhou', description: j.error ?? undefined });
+  });
+  const search = useMutation({ mutationFn: () => audioApi.searchFreeMusic(), onSuccess: (j) => setSearchJob(j.id) });
   const { copied, copy } = useCopy();
   const data = library.data;
+  const freeTotal = Object.values(data?.free_counts ?? {}).reduce((a, b) => a + b, 0);
   return (
     <div id="musicas">
       <Section
         title="Biblioteca de músicas"
         icon={Music}
-        description="Suas próprias faixas para a trilha dos vídeos."
+        description="Suas próprias faixas e as músicas livres que o app baixa para a trilha dos vídeos."
         actions={
           <>
             <Button size="sm" variant="ghost" icon={RotateCw} onClick={() => library.refetch()} busy={library.isFetching}>
               Atualizar
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={Download}
+              onClick={() => search.mutate()}
+              busy={search.isPending || Boolean(searchJob)}
+              title="Busca no Openverse faixas instrumentais CC0 e CC BY para os climas dos seus estilos"
+            >
+              Baixar músicas livres
             </Button>
             <Button size="sm" icon={FolderOpen} onClick={() => open.mutate()} busy={open.isPending}>
               Abrir pasta
@@ -619,10 +650,11 @@ const MusicLibrarySection: React.FC = () => {
             <ul aria-label="Faixas por clima" className="flex flex-wrap gap-1.5">
               {data.moods.map((m) => {
                 const n = data.counts[m] ?? 0;
+                const free = data.free_counts?.[m] ?? 0;
                 return (
                   <li
                     key={m}
-                    title={n ? undefined : 'Sem faixas deste clima'}
+                    title={n ? (free ? `${n - free} suas, ${free} livres (CC0/CC BY)` : undefined) : 'Sem faixas deste clima'}
                     className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs ${
                       n ? 'border-line-strong bg-raised text-fg' : 'border-dashed border-line-strong text-subtle'
                     }`}
@@ -633,8 +665,15 @@ const MusicLibrarySection: React.FC = () => {
                 );
               })}
             </ul>
+            {freeTotal ? (
+              <p className="text-[13px] leading-snug text-muted">
+                {freeTotal} {freeTotal === 1 ? 'música livre baixada' : 'músicas livres baixadas'} pelo app, na subpasta{' '}
+                <code className="font-mono text-fg">_livre</code>.
+              </p>
+            ) : null}
           </>
         ) : null}
+        {job && searchJob ? <p className="text-[13px] text-muted">{job.message || 'Buscando músicas livres…'}</p> : null}
         <ol className="flex list-decimal flex-col gap-1 pl-5 text-[13px] leading-snug text-muted marker:text-subtle">
           <li>Abra a pasta e copie arquivos de áudio (mp3, wav, m4a, ogg ou flac).</li>
           <li>
@@ -647,13 +686,17 @@ const MusicLibrarySection: React.FC = () => {
             ))}
             . O resto conta como neutro.
           </li>
-          <li>No estilo, escolha a trilha “Suas faixas”. A faixa é repetida ou cortada para caber no vídeo, com fade e volume ajustados.</li>
+          <li>
+            Com a trilha “Automática” do estilo, a faixa do clima toca sozinha: as suas antes das livres. Sem faixa do clima, o app baixa músicas livres (com
+            internet) e, sem elas, gera a trilha. A faixa é repetida ou cortada para caber no vídeo, com fade e volume ajustados.
+          </li>
         </ol>
         <p className="text-[13px] leading-snug text-subtle">
-          Fonte grátis: a Biblioteca de áudio do YouTube Studio (filtre por “Atribuição não necessária”). Use só faixas com licença para o seu uso: música de terceiros
-          sem licença gera reivindicação de Content ID.
+          Músicas livres: só instrumentais CC0 e CC BY do Openverse (as duas deixam monetizar sem prender o vídeo a outra licença); o crédito das CC BY entra
+          sozinho na descrição. Fonte grátis para as suas: a Biblioteca de áudio do YouTube Studio (filtre por “Atribuição não necessária”). Use só faixas com
+          licença para o seu uso: música de terceiros sem licença gera reivindicação de Content ID.
         </p>
-        <ErrorBox error={library.error ?? open.error} />
+        <ErrorBox error={library.error ?? open.error ?? search.error} />
       </Section>
     </div>
   );

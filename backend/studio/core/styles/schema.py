@@ -115,6 +115,7 @@ GRADE_PRESETS = (
     "noir",
     "bleach-bypass",
     "vhs-faded",
+    "vhs-dark",
     "blood-red",
     "night-green",
 )
@@ -453,7 +454,9 @@ class EditGrammar(StrictModel):
     meme_per_min: float = Field(default=0.0, ge=0, le=30)
     """Padrão 0 (conservador, como `humor="none"`): o humor entra por preset ou pelo perfil da referência, nunca por
     padrão num vídeo de true crime ou mistério. Com `humor` ligado e sem `meme_per_min` escrito, vale
-    `HUMOR_MEME_PER_MIN` (a cota das piadas do planejador, com ou sem meme)."""
+    `HUMOR_MEME_PER_MIN` (a cota das piadas do planejador, com ou sem meme). Com `humor="none"` e a cota escrita, ela é
+    só das figurinhas de reação sóbrias (`core.editing.reactions.SOBER`: pensando, desconfiado, surpreso, medo; no
+    estilo calmo, `intensity` até 1, só pensando), nunca de piada do roteiro."""
     annot_per_min: float = Field(default=0.5, ge=0, le=30)
     sfx_per_min: float = Field(default=4.0, ge=0, le=120)
     sfx_on_cut_share: float = Field(default=0.3, ge=0, le=1)
@@ -466,8 +469,26 @@ class EditGrammar(StrictModel):
     slow_zoom_share: float = Field(default=0.30, ge=0, le=1)
     static_share_min: float = Field(default=0.25, ge=0, le=1)
     humor: Literal["none", "light", "meme"] = "none"
-    """none: nada cômico (padrão); light: gag sem meme ("meme sem meme"); meme: memes da biblioteca. Batida séria
+    """none: nada cômico (padrão; só as figurinhas sóbrias quando `meme_per_min` é escrito); light: a piada que o
+    roteiro marca (gag), paga com meme da biblioteca quando pedido ou com o "meme sem meme"; meme: as piadas e mais as
+    figurinhas de reação de qualquer emoção nas batidas com emoção clara na fala, até a cota. Batida séria
     (`core.editing.serious.is_serious`) nunca recebe humor, seja qual for o valor."""
+    meme_viral: bool = False
+    """Memes virais de terceiros (licença `fair_comment` e etiqueta `viral` na biblioteca: o gato chorando, o "Huh")
+    entram no automático deste estilo, nas reações e nas piadas que pedem meme. O risco de reivindicação (Content ID)
+    é do usuário: liga por estilo, e o estilo ganha o aviso (`policy_warnings`). Com ele, as reações valem também no
+    humor `light`."""
+    meme_display: Literal["auto", "cut", "corner"] = "auto"
+    """Como o meme do automático aparece: `cut` (corte para o meme: a cena escurece e desfoca de leve, o meme entra no
+    meio, segura ~1 s e some), `corner` (figurinha que pula num canto livre) ou `auto` (o meme viral em corte; a
+    figurinha própria, CC0 ou a pose do avatar no canto)."""
+    meme_emotions: list[str] = []
+    """As emoções das reações deste estilo (ids de `core.editing.reactions`: surpreso, pensando, medo...); vazio: pelo
+    humor (`meme` e `light` todas, `none` as sóbrias). Vale também para a emoção achada na piada."""
+    meme_tags: list[str] = []
+    """Etiquetas que o meme do automático precisa ter neste estilo (basta uma): `bizarro` no terror analógico põe só
+    os memes bizarros em preto e branco (QA de 27/11: "esses memes de gatinho não encaixam" no UVB-76). Vazio: qualquer
+    meme da emoção."""
     caption_emphasis: Literal["none", "color", "pop", "emoji"] = "pop"
     effects_policy: Literal["global", "per_tier"] = "per_tier"
     """per_tier: grão e vinheta só no material de arquivo (a timeline marca `clean` em captura, gráfico e próprio)."""
@@ -481,10 +502,28 @@ class EditGrammar(StrictModel):
     @model_validator(mode="before")
     @classmethod
     def _humor_quota(cls, data: Any) -> Any:
-        """Humor ligado (preset `humor: light`) sem cota escrita: as piadas usam a cota de antes, não o 0 do padrão."""
-        if isinstance(data, dict) and data.get("humor", "none") != "none" and "meme_per_min" not in data:
+        """Humor ligado (preset `humor: light`) ou memes virais ligados sem cota escrita: as piadas e as reações usam
+        a cota de antes, não o 0 do padrão."""
+        if isinstance(data, dict) and "meme_per_min" not in data and (
+                data.get("humor", "none") != "none" or data.get("meme_viral") is True):
             return {**data, "meme_per_min": HUMOR_MEME_PER_MIN}
         return data
+
+    @field_validator("meme_tags")
+    @classmethod
+    def _meme_tags(cls, value: list[str]) -> list[str]:
+        return list(dict.fromkeys(v.strip().lower() for v in value if isinstance(v, str) and v.strip()))
+
+    @field_validator("meme_emotions")
+    @classmethod
+    def _meme_emotions(cls, value: list[str]) -> list[str]:
+        from studio.core.editing.reactions import REACTION_IDS  # import tardio: reactions → document → schema
+
+        clean = list(dict.fromkeys(v.strip().lower() for v in value if isinstance(v, str) and v.strip()))
+        unknown = [v for v in clean if v not in REACTION_IDS]
+        if unknown:
+            raise ValueError(f"emoção de reação desconhecida: {', '.join(unknown)} (use {', '.join(REACTION_IDS)})")
+        return clean
 
     @field_validator("sfx_palette")
     @classmethod
@@ -730,6 +769,9 @@ def policy_warnings(style: StyleSpec) -> list[str]:
         warnings.append("Vídeo IA é pago e deve ficar restrito a poucos planos-chave.")
     if len(style.edit.camera) == 1 and len(style.edit.transitions) == 1:
         warnings.append("Pouca variação de câmera e transições: risco de parecer template repetido.")
+    if style.edit.grammar.meme_viral:
+        warnings.append("Memes virais de terceiros no automático: podem gerar reivindicação (Content ID); uso por sua "
+                        "conta.")
     unsupported = [f for f in style.all_families() if f not in FAMILIES_V1]
     if unsupported:
         names = ", ".join(FAMILY_LABELS[f] for f in unsupported)

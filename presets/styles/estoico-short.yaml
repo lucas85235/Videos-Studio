@@ -40,12 +40,35 @@ art:
   image_chain: [codex_cli, antigravity_cli]
 
 edit:
-  # Gramática de edição (ADR 0004): Contemplativo: zoom lento, pouco punch, sem humor.
-  grammar: { punch_per_min: 1.5, slow_zoom_share: 0.45, humor: none, caption_emphasis: color }
-  shot_seconds: { min: 2.2, max: 3.6 }
-  camera: { ken_burns_in: 3, drift: 2, pan_up: 1, ken_burns_out: 1 }
-  transitions: { cut: 5, fade_black: 2, light_leak: 1 }
-  transition_seconds: 0.45
+  # Gramática de edição (ADR 0004): Contemplativo: planos longos, zoom lento, sem punch nem corte seco dentro da
+  # imagem (QA de 26/11: "os cortes e zoom são meio estranhos e abruptos"): sem micro-cortes nem rajadas, quase sem
+  # punch, transições com fade.
+  grammar:
+    intensity: 1
+    shot_median_s: 4.2
+    shot_cv: 0.3
+    shot_max_s: 8.0
+    micro_per_min: 0
+    burst_prob: 0
+    punch_per_min: 0.3
+    shake_per_min: 0
+    annot_per_min: 0.2
+    text_pop_per_min: 1.0
+    switch_per_min: 1.0
+    max_still_s: 8.0
+    slow_zoom_share: 0.85
+    static_share_min: 0.1
+    humor: none
+    # Calmo de propósito: no máximo 1 meme de reação por Short (pensando ou desconfiado, com `meme_viral`), entrando
+    # sem pulo (intensidade 1); nada de riso nem festa.
+    meme_per_min: 0.3
+    meme_viral: true
+    meme_emotions: [pensando, desconfiado]
+    caption_emphasis: color
+  shot_seconds: { min: 3.0, max: 5.5 }
+  camera: { ken_burns_in: 3, drift: 3, pan_up: 1, ken_burns_out: 1 }
+  transitions: { cut: 3, fade_black: 3, light_leak: 1 }
+  transition_seconds: 0.6
   effects:
     - { type: grade, preset: warm-soft, amount: 0.45 }
     - { type: vignette, amount: 0.35 }
@@ -69,7 +92,7 @@ edit:
     animation: fade_up
   progress_bar: true
   progress_color: "#E8B04A"
-  zoom_strength: 0.1
+  zoom_strength: 0.06
 
 audio:
   music: { source: procedural, mood: epic, volume_db: -20, ducking: true }

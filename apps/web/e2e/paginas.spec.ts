@@ -1,4 +1,12 @@
-import { criarProjetoPelaApi, esperarApiQuieta, expect, test, tituloDaPagina } from './apoio';
+import {
+  criarProjetoComCenaPelaApi,
+  criarProjetoPelaApi,
+  esperarApiQuieta,
+  expect,
+  simularFundoDoProjeto,
+  test,
+  tituloDaPagina,
+} from './apoio';
 
 // Páginas principais: cada uma abre com o título certo, sem erro na tela nem no console.
 const PAGINAS = [
@@ -69,6 +77,79 @@ test('um projeto criado aparece na lista e abre na aba Roteiro', async ({ page }
   await expect(page.getByRole('tab', { name: /Roteiro/ })).toHaveAttribute('aria-selected', 'true');
 });
 
+test('a lista de projetos filtra por canal e formato, ordena e guarda a escolha no endereço', async ({ page }) => {
+  const res = await page.request.post('/api/channels', { data: { name: 'Canal dos filtros e2e', niche: 'curiosidades' } });
+  expect(res.ok(), await res.text()).toBeTruthy();
+  const { id: canal } = (await res.json()) as { id: string };
+  // Criados nesta ordem: o "Zebra" é o atualizado mais recentemente; pelo título, o "Abelha" vem antes.
+  const abelha = await criarProjetoPelaApi(page, 'Abelha longa sem canal', { style_id: 'curiosidades-longo' });
+  const zebra = await criarProjetoPelaApi(page, 'Zebra curta do canal dos filtros', { channel_id: canal, style_id: 'curiosidades-short' });
+
+  const cartao = (id: string) => page.locator(`main a[href="/projetos/${id}"]`);
+  const vemAntes = (primeiro: string, segundo: string) =>
+    expect
+      .poll(async () => {
+        const links = await page.locator('main ul > li > a[href^="/projetos/"]').evaluateAll((els) => els.map((el) => el.getAttribute('href')));
+        const i = links.indexOf(`/projetos/${primeiro}`);
+        const j = links.indexOf(`/projetos/${segundo}`);
+        return i >= 0 && j >= 0 && i < j;
+      })
+      .toBe(true);
+  const seletorCanal = page.getByRole('combobox', { name: 'Canal' });
+  const seletorOrdem = page.getByRole('combobox', { name: 'Ordenar por' });
+  const longos = page.getByRole('group', { name: 'Formato' }).getByRole('button', { name: /^Longos/ });
+  const limpar = page.getByRole('button', { name: 'Limpar filtros' });
+
+  await page.goto('/');
+  await expect(cartao(abelha)).toBeVisible();
+  await expect(cartao(zebra)).toBeVisible();
+  await vemAntes(zebra, abelha);
+  await expect(limpar).toHaveCount(0);
+
+  // Canal: fica só o projeto do canal, e a escolha sobrevive a recarregar a página.
+  await seletorCanal.selectOption(canal);
+  await expect(page).toHaveURL(new RegExp(`[?&]canal=${canal}`));
+  await expect(cartao(zebra)).toBeVisible();
+  await expect(cartao(abelha)).toHaveCount(0);
+  await page.reload();
+  await expect(seletorCanal).toHaveValue(canal);
+  await expect(cartao(zebra)).toBeVisible();
+  await expect(cartao(abelha)).toHaveCount(0);
+
+  await seletorCanal.selectOption({ label: 'Sem canal' });
+  await expect(page).toHaveURL(/[?&]canal=sem-canal/);
+  await expect(cartao(abelha)).toBeVisible();
+  await expect(cartao(zebra)).toHaveCount(0);
+
+  await limpar.click();
+  await expect(page).not.toHaveURL(/canal=/);
+  await expect(seletorCanal).toHaveValue('');
+  await expect(cartao(zebra)).toBeVisible();
+
+  // Formato, pelo estilo do projeto.
+  await longos.click();
+  await expect(longos).toHaveAttribute('aria-pressed', 'true');
+  await expect(page).toHaveURL(/[?&]formato=long/);
+  await expect(cartao(abelha)).toBeVisible();
+  await expect(cartao(zebra)).toHaveCount(0);
+
+  // A ordem não é filtro: "Limpar filtros" tira o formato e mantém o título (A–Z).
+  await seletorOrdem.selectOption({ label: 'Título (A–Z)' });
+  await expect(page).toHaveURL(/[?&]ordem=titulo/);
+  await limpar.click();
+  await expect(page).not.toHaveURL(/formato=/);
+  await expect(seletorOrdem).toHaveValue('titulo');
+  await vemAntes(abelha, zebra);
+
+  // Voltar de um projeto mantém a ordem escolhida.
+  await cartao(zebra).click();
+  await expect(page).toHaveURL(new RegExp(`/projetos/${zebra}`));
+  await page.goBack();
+  await expect(page).toHaveURL(/[?&]ordem=titulo/);
+  await expect(seletorOrdem).toHaveValue('titulo');
+  await vemAntes(abelha, zebra);
+});
+
 test.describe('no celular', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
@@ -81,5 +162,100 @@ test.describe('no celular', () => {
     await gaveta.getByRole('link', { name: 'Estilos', exact: true }).click();
     await expect(gaveta).toBeHidden();
     await expect(tituloDaPagina(page)).toHaveText('Estilos');
+  });
+});
+
+test.describe('vídeo de fundo', () => {
+  test('o painel do projeto segue o canal, troca o modo, escurece e recebe um vídeo', async ({ page }) => {
+    const id = await criarProjetoComCenaPelaApi(page, 'O speedrun que quebrou o jogo');
+    const biblioteca = 'library/background/ch_e2e_fundo';
+    const pedidos = await simularFundoDoProjeto(page, id, {
+      canal: { id: 'ch_e2e_fundo', mode: 'all', files: [`${biblioteca}/corrida.mp4`, `${biblioteca}/fase-2.mp4`], dim: 0.3 },
+    });
+    await page.goto(`/projetos/${id}?aba=cenas`);
+    const painel = page.getByRole('region', { name: 'Vídeo de fundo' });
+    await expect(painel.getByRole('heading', { name: 'Vídeo de fundo' })).toBeVisible();
+    await expect(painel.getByText('Gameplay ou clipe seu tocando mudo atrás do texto e da narração.')).toBeVisible();
+    // Fechado, o painel resume o que vale no vídeo: aqui, o fundo do canal.
+    await expect(painel.getByText('2 vídeos do canal · escurece 30%')).toBeVisible();
+
+    await painel.getByRole('button', { name: 'Configurar' }).click();
+    const modo = painel.getByRole('group', { name: 'Onde o vídeo aparece' });
+    const padrao = modo.getByRole('button', { name: /^Padrão do canal/ });
+    await expect(padrao).toHaveAttribute('aria-pressed', 'true');
+    await expect(padrao).toContainText('canal: no vídeo todo');
+    await expect(painel.getByText('Usando os vídeos do canal: corrida.mp4, fase-2.mp4')).toBeVisible();
+
+    // Trocar o modo grava o fundo do projeto inteiro, sem refazer a prévia.
+    const cartoes = modo.getByRole('button', { name: 'Atrás dos cartões' });
+    await cartoes.click();
+    await expect(cartoes).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(() => pedidos.salvos).toEqual([{ mode: 'cards', files: [], dim: null, busca: '?rebuild=false' }]);
+    await expect(painel.getByText('Só nas cenas sem imagem, no lugar do fundo liso.')).toBeVisible();
+    await expect(painel.getByText('Gere a prévia para ver o fundo.')).toBeVisible();
+
+    // Escurecer grava ao soltar; "usar o do canal" volta ao valor do canal.
+    const escurecer = painel.getByRole('slider', { name: 'Escurecer o vídeo' });
+    await expect(escurecer).toHaveValue('0.3');
+    await escurecer.fill('0.5');
+    await expect.poll(() => pedidos.salvos.at(-1)).toEqual({ mode: 'cards', files: [], dim: 0.5, busca: '?rebuild=false' });
+    await expect(escurecer).toHaveAttribute('aria-valuetext', '50%');
+    await painel.getByRole('button', { name: 'usar o do canal' }).click();
+    await expect.poll(() => pedidos.salvos.length).toBe(3);
+    expect(pedidos.salvos.at(-1)).toEqual({ mode: 'cards', files: [], dim: null, busca: '?rebuild=false' });
+    await expect(escurecer).toHaveValue('0.3');
+
+    // Enviar um vídeo: ele entra na lista do projeto e passa a valer no lugar dos do canal.
+    const escolha = page.waitForEvent('filechooser');
+    await painel.getByRole('button', { name: 'Enviar vídeos' }).click();
+    await (await escolha).setFiles({ name: 'gameplay.mp4', mimeType: 'video/mp4', buffer: Buffer.from('vídeo de teste') });
+    const lista = painel.getByRole('list', { name: 'Vídeos do projeto' });
+    await expect(lista.getByRole('listitem')).toHaveCount(1);
+    await expect(lista.getByRole('listitem').first()).toContainText('gameplay.mp4');
+    expect(pedidos.enviados).toEqual([['gameplay.mp4']]);
+    await expect(painel.getByText(/Usando os vídeos do canal/)).toHaveCount(0);
+    await expect(painel.getByText('1 vídeo · escurece 30%')).toBeVisible();
+  });
+
+  test('sem canal, o painel do projeto não oferece o padrão do canal', async ({ page }) => {
+    const id = await criarProjetoComCenaPelaApi(page, 'A fase secreta que ninguém achou');
+    const pedidos = await simularFundoDoProjeto(page, id);
+    await page.goto(`/projetos/${id}?aba=cenas`);
+    const painel = page.getByRole('region', { name: 'Vídeo de fundo' });
+    await expect(painel.locator('header').getByText('Desligado', { exact: true })).toBeVisible();
+    await painel.getByRole('button', { name: 'Configurar' }).click();
+    const modo = painel.getByRole('group', { name: 'Onde o vídeo aparece' });
+    await expect(modo.getByRole('button')).toHaveText(['Desligado', 'Atrás dos cartões', 'No vídeo todo']);
+    await expect(modo.getByRole('button', { name: 'Desligado', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await modo.getByRole('button', { name: 'No vídeo todo' }).click();
+    await expect.poll(() => pedidos.salvos).toEqual([{ mode: 'all', files: [], dim: null, busca: '?rebuild=false' }]);
+    await expect(painel.getByText('No lugar das imagens; não gera imagens de IA.')).toBeVisible();
+    // Sem vídeo nenhum, o fundo não aparece: o painel avisa.
+    await expect(painel.getByText(/^Sem vídeo: envie/)).toBeVisible();
+  });
+
+  test('o canal guarda o vídeo de fundo de todos os vídeos dele', async ({ page }) => {
+    const nome = 'Canal do gameplay e2e';
+    const res = await page.request.post('/api/channels', { data: { name: nome, niche: 'jogos' } });
+    expect(res.ok(), await res.text()).toBeTruthy();
+    const { id } = (await res.json()) as { id: string };
+    await page.goto('/canais');
+    await page.getByRole('article', { name: nome }).getByRole('button', { name: `Vídeo de fundo do canal ${nome}` }).click();
+    const painel = page.getByRole('dialog', { name: `Vídeo de fundo de “${nome}”` });
+    await expect(painel.getByText('Vale para todos os vídeos do canal (o projeto pode trocar ou desligar).')).toBeVisible();
+    await expect(painel.getByText('Nenhum vídeo na biblioteca do canal.')).toBeVisible();
+    const modo = painel.getByRole('group', { name: 'Onde o vídeo aparece' });
+    await expect(modo.getByRole('button')).toHaveText(['Desligado', 'Atrás dos cartões', 'No vídeo todo']);
+    await expect(modo.getByRole('button', { name: 'Desligado', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    const cartoes = modo.getByRole('button', { name: 'Atrás dos cartões' });
+    await cartoes.click();
+    await expect(cartoes).toHaveAttribute('aria-pressed', 'true');
+    // Gravado de verdade no canal; sem vídeo ainda, o fundo não aparece e o painel avisa.
+    await expect
+      .poll(async () => ((await (await page.request.get(`/api/channels/${id}/background`)).json()) as { background: { mode: string } }).background.mode)
+      .toBe('cards');
+    await expect(painel.getByText(/^Sem vídeo: envie/)).toBeVisible();
+    await painel.getByRole('button', { name: 'Fechar', exact: true }).click();
+    await expect(painel).toBeHidden();
   });
 });

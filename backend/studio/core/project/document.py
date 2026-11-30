@@ -800,6 +800,74 @@ def effective_allow_editorial(style_allow: bool, bible: dict[str, Any] | None) -
     return style_allow if channel is None else channel
 
 
+# --- Vídeo de fundo (style_bible["background"] do canal; ProjectDoc.background) -------------------------------------
+BACKGROUND_KEY = "background"
+"""Chave do vídeo de fundo no `style_bible` do canal (como o avatar, sem migração de banco)."""
+BACKGROUND_FILE_RE = r"^(library/background/[A-Za-z0-9_\-]+|uploads/[A-Za-z0-9_\-]+/background)/[^/\\]+$"
+"""Arquivos do fundo: só os guardados pelo app (a biblioteca do canal ou a pasta do projeto)."""
+BACKGROUND_MAX_FILES = 12
+BackgroundMode = Literal["off", "cards", "all"]
+
+
+def _background_files(value: list[str]) -> list[str]:
+    for path in value:
+        if not re.match(BACKGROUND_FILE_RE, path):
+            raise ValueError(f"arquivo de vídeo de fundo inválido: {path}")
+    return list(dict.fromkeys(value))[:BACKGROUND_MAX_FILES]
+
+
+class BackgroundVideo(BaseModel):
+    """Vídeo de fundo (gameplay, clipes próprios) que toca contínuo e mudo atrás do texto e da narração (QA dos
+    testadores, 26/11: "gameplay de fundo enquanto o texto e a narração aparecem"). `cards`: só nas cenas sem imagem
+    (cartões tipográficos, de dado, título), no lugar do fundo liso do estilo; `all`: em todas as cenas, no lugar das
+    imagens (o formato dos reels de gameplay com texto grande). Com vários arquivos, um segue o outro."""
+
+    mode: BackgroundMode = "off"
+    files: list[str] = []
+    dim: float = Field(default=0.25, ge=0, le=0.8)
+    """Escurecimento do vídeo (0 a 0,8): a legenda e o texto se leem por cima."""
+
+    @field_validator("files")
+    @classmethod
+    def _files(cls, value: list[str]) -> list[str]:
+        return _background_files(value)
+
+    @classmethod
+    def from_bible(cls, bible: dict[str, Any] | None) -> BackgroundVideo:
+        """O vídeo de fundo do canal; ausente ou inválido vira o padrão (desligado)."""
+        raw = (bible or {}).get(BACKGROUND_KEY)
+        if not isinstance(raw, dict):
+            return cls()
+        try:
+            return cls.model_validate(raw)
+        except ValueError:
+            return cls()
+
+
+class BackgroundOverride(BaseModel):
+    """Vídeo de fundo no projeto (`ProjectDoc.background`). `mode` None segue o canal; `files` vazio usa os do canal;
+    `dim` None, o do canal."""
+
+    mode: BackgroundMode | None = None
+    files: list[str] = []
+    dim: float | None = Field(default=None, ge=0, le=0.8)
+
+    @field_validator("files")
+    @classmethod
+    def _files(cls, value: list[str]) -> list[str]:
+        return _background_files(value)
+
+
+def effective_background(override: BackgroundOverride, bible: dict[str, Any] | None) -> BackgroundVideo | None:
+    """O vídeo de fundo que vale no projeto (o do projeto vence o do canal); None desligado ou sem arquivo."""
+    channel = BackgroundVideo.from_bible(bible)
+    mode = override.mode or channel.mode
+    files = override.files or channel.files
+    if mode == "off" or not files:
+        return None
+    return BackgroundVideo(mode=mode, files=files, dim=channel.dim if override.dim is None else override.dim)
+
+
 class ArtDirection(BaseModel):
     """Direção de arte do vídeo, decidida pelo assunto (o estilo é só referência)."""
 
@@ -1053,6 +1121,8 @@ class ProjectDoc(BaseModel):
     """Título e thumb escolhidos antes do roteiro. Vazio: projeto antigo ou sem pacote (nada muda)."""
     presenter: PresenterOverride = PresenterOverride()
     """Avatar neste projeto: padrão do canal, ligado ou desligado."""
+    background: BackgroundOverride = BackgroundOverride()
+    """Vídeo de fundo (gameplay) neste projeto: padrão do canal, desligado, atrás dos cartões ou no vídeo todo."""
 
     @model_validator(mode="after")
     def _check(self) -> ProjectDoc:

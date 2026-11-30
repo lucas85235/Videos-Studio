@@ -49,6 +49,9 @@ FX_NAMES: dict[str, str] = {
 }  # fmt: skip
 # Eventos só de áudio: viram SFX ou queda da trilha, nada para o renderer desenhar.
 AUDIO_ONLY_FX = frozenset({"sfx", "music_drop"})
+# Menor tempo (ms) do corte de meme (`meme` com `variant: "cut"`) na tela: menos que isso não dá para ler o meme. O
+# planejador estima o tempo da fala; com a narração real, a cena pode acabar antes (QA de 27/11: o gato saiu em 0,67 s).
+CUT_MEME_MIN_MS = 1000
 # Eventos que apontam um trecho da imagem (`params.rect`, x/y/w/h de 0 a 1): sem retângulo não têm o que mostrar.
 RECT_FX = frozenset({"highlight", "zoom_rect"})
 SHOT_EASINGS = ("linear", "outCubic", "inOutQuad")
@@ -666,6 +669,14 @@ def resolve_fx(
             warnings.append(_past_end(event.at, f"o efeito \"{name}\""))
             continue
         frm = max(0, frm)
+        if event.type == "meme" and event.params.get("variant") == "cut":
+            # Sem `CUT_MEME_MIN_MS` até o fim da cena, o corte entra mais cedo (na mesma cena, com o som junto); a cena
+            # inteira mais curta que isso não tem onde pôr o meme.
+            need = frames_of(CUT_MEME_MIN_MS, fps)
+            if length < need:
+                warnings.append(f"o meme em \"{event.at}\" ficou de fora: a cena é curta demais para ele ser lido")
+                continue
+            frm = min(frm, length - need)
         at_s = (f0 + frm) / fps
         ms = event.dur_ms if event.dur_ms is not None else FX_DEFAULT_MS.get(event.type, 800)
         if event.type == "music_drop":

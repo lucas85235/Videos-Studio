@@ -188,6 +188,8 @@ def _scene_prov(scene: dict[str, Any], provs: dict[str, str]) -> str:
     timeline mostra. Quando o documento diz IA (a arte de fã ou de IA da web que a timeline gravou pelo nível do
     acervo), vale o documento: a IA na tela não some por causa de um rótulo antigo."""
     sid = str(scene.get("id") or "")
+    if scene.get("bg") and scene.get("kind") not in CARD_KINDS:
+        return "own"  # o vídeo de fundo do usuário (gameplay) no lugar da imagem
     if provs.get(sid) == "ai":
         return "ai"
     if scene.get("prov"):

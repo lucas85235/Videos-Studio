@@ -1,10 +1,22 @@
 import React from 'react';
 import { AbsoluteFill, Freeze, useCurrentFrame, useVideoConfig } from 'remotion';
 import type { TimelineFx } from '../types';
-import { CAMERA_FX, cameraAt, isFreezeZoomMeme, isIdentity, type Rect, remapFrame, timeSegments } from './fx/math';
+import {
+  CAMERA_FX,
+  CUT_BLUR,
+  CUT_DIM,
+  cameraAt,
+  cutFocusAt,
+  isCutMeme,
+  isFreezeZoomMeme,
+  isIdentity,
+  type Rect,
+  remapFrame,
+  timeSegments,
+} from './fx/math';
 
 type RigProps = {
-  /** Eventos da cena (só os de câmera contam: punch, shake, zoom_rect, whip e o meme "congela + zoom"). */
+  /** Eventos da cena (só os de câmera contam: punch, shake, zoom_rect, whip, o meme "congela + zoom" e o meme em corte). */
   fx: TimelineFx[] | undefined;
   /** Duração da cena em quadros. */
   frames: number;
@@ -18,12 +30,15 @@ type RigProps = {
   children: React.ReactNode;
 };
 
-const hasCamera = (fx: TimelineFx[] | undefined) => (fx ?? []).some((e) => CAMERA_FX.has(e.type) || isFreezeZoomMeme(e));
+const hasCamera = (fx: TimelineFx[] | undefined) =>
+  (fx ?? []).some((e) => CAMERA_FX.has(e.type) || isFreezeZoomMeme(e) || isCutMeme(e));
 
 /**
  * Câmera por eventos em volta do FUNDO da cena (imagem, planos, clipe, cartão de fundo): punch na palavra, tremor com
  * decaimento, zoom até um retângulo e whip (desfoque direcional no corte). Não mexe no interior das camadas: o
- * movimento próprio da imagem (Ken Burns, push, pan) continua lá dentro e a câmera soma por fora.
+ * movimento próprio da imagem (Ken Burns, push, pan) continua lá dentro e a câmera soma por fora. No meme em corte, o
+ * fundo também escurece e desfoca de leve (`CUT_DIM`, `CUT_BLUR`) enquanto o meme está na tela; a legenda e a faixa
+ * do topo ficam por cima, nítidas.
  *
  * Sem evento de câmera, devolve o fundo como está (mesma árvore de sempre).
  */
@@ -35,6 +50,10 @@ export const CameraRig: React.FC<RigProps> = ({ fx, frames, cuts, seed, id, keep
   const still = isIdentity(cam);
   const filterId = `whip-${id.replace(/[^A-Za-z0-9_-]/g, '')}`;
   const blur = Math.round(cam.blur * 10) / 10;
+  const focus = cutFocusAt(frame, fx, { fps, frames, cuts });
+  const focusFilter =
+    focus > 1e-3 ? `brightness(${(1 - CUT_DIM * focus).toFixed(3)}) blur(${(CUT_BLUR * width * focus).toFixed(2)}px)` : '';
+  const filter = [blur > 0.05 ? `url(#${filterId})` : '', focusFilter].filter(Boolean).join(' ');
   // A árvore fica a mesma em todos os quadros (só o estilo muda): trocar o invólucro remontaria a imagem.
   return (
     <AbsoluteFill style={{ overflow: 'hidden' }}>
@@ -49,7 +68,7 @@ export const CameraRig: React.FC<RigProps> = ({ fx, frames, cuts, seed, id, keep
         style={{
           transformOrigin: '0 0',
           transform: still ? undefined : `translate(${cam.x * 100}%, ${cam.y * 100}%) scale(${cam.scale})`,
-          filter: blur > 0.05 ? `url(#${filterId})` : undefined,
+          filter: filter || undefined,
         }}
       >
         <AbsoluteFill style={{ transform: Math.abs(cam.rot) > 1e-4 ? `rotate(${cam.rot}deg)` : undefined }}>{children}</AbsoluteFill>

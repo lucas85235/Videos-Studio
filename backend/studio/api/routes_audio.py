@@ -3,6 +3,8 @@
 - `GET /api/library/music/curation`: curadoria de cada faixa da biblioteca (trecho de loop, bpm, banda da voz).
 - `POST /api/library/music/curate`: job `music_curate` (`{tracks?: [...], force?}`; vazio = todas).
 - `GET /api/library/music/spectro?track=&dur=100`: espectrograma PNG da faixa (batida × nota sustentada).
+- `POST /api/library/music/search`: job `music_search` (`{moods?: [...], per_mood?}`; vazio = os climas dos estilos):
+  baixa músicas livres (CC0 e CC BY, do Openverse) para `library/music/_livre/<clima>/`.
 - `GET /api/sfx/guard`: guarda de apito dos efeitos procedurais.
 - `GET /api/projects/{id}/audio-check?lang=`: último relatório; `POST` (`{lang?, source?}`): job `audio_check`.
 """
@@ -34,6 +36,11 @@ class AudioCheckBody(BaseModel):
     source: Literal["preview", "final"] = "preview"
 
 
+class MusicSearchBody(BaseModel):
+    moods: list[str] = Field(default_factory=list, max_length=20)
+    per_mood: int = Field(default=4, ge=1, le=12)
+
+
 @router.get("/library/music/curation")
 def music_curation() -> dict[str, Any]:
     return music_library.curation_map()
@@ -42,6 +49,16 @@ def music_curation() -> dict[str, Any]:
 @router.post("/library/music/curate")
 def music_curate(body: CurateBody) -> dict[str, Any]:
     return get_runner().submit("music_curate", {"tracks": body.tracks, "force": body.force})
+
+
+@router.post("/library/music/search")
+def music_search(body: MusicSearchBody) -> dict[str, Any]:
+    from studio.media import audio
+
+    if get_settings().offline:
+        raise HTTPException(status_code=503, detail="Modo offline: a busca de músicas livres precisa de internet.")
+    moods = list(dict.fromkeys(m if m in audio.MOODS else audio.mood_key(m) for m in body.moods if m.strip()))
+    return get_runner().submit("music_search", {"moods": moods, "per_mood": body.per_mood})
 
 
 @router.get("/library/music/spectro")

@@ -306,6 +306,7 @@ export const GRADE_LABELS: LabelMap = {
   noir: 'Noir (preto e branco)',
   'bleach-bypass': 'Lavada (bleach bypass)',
   'vhs-faded': 'VHS desbotado',
+  'vhs-dark': 'VHS escuro',
   'blood-red': 'Vermelho sangue',
   'night-green': 'Visão noturna',
 };
@@ -429,7 +430,8 @@ export const TEXT_ANIMATION_LABELS: LabelMap = {
 };
 
 export const MUSIC_SOURCE_LABELS: LabelMap = {
-  procedural: 'Gerada pelo app',
+  // a faixa do clima na biblioteca (sua ou livre) e, sem ela, a gerada pelo app (Builder.music)
+  procedural: 'Automática',
   library: 'Suas faixas',
   none: 'Sem música',
 };

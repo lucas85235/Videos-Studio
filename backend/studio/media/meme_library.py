@@ -1,9 +1,14 @@
 """Biblioteca de memes e reações do usuário, com licença declarada (ADR 0004 §3.8 e §4).
 
-Nenhum meme vem embutido no Vulto. Três fontes:
+Nenhum meme vem embutido no Vulto. Quatro fontes:
 
 - **biblioteca do usuário** (`<dados>/library/memes/`, manifesto `manifest.json`): PNG ou WebM com alfa, cada um com
-  `{id, file, tags, license: own|cc0|cc_by|fair_comment, risk, max_ms, sfx_id}`. O upload exige a licença;
+  `{id, file, tags, license: own|cc0|pexels|cc_by|fair_comment, risk, max_ms, sfx_id}`. O upload exige a licença;
+- **memes virais importados** (`media/meme_stickers.py --importar <pasta>`): os famosos de WhatsApp (gato chorando,
+  "Huh", gato julgando), licença `fair_comment` e etiqueta `viral`, uma emoção pelo nome do arquivo; só entram no
+  automático do estilo que liga `grammar.meme_viral` (risco de reivindicação por conta do usuário);
+- **pacote de figurinhas de banco** (`media/meme_stickers.generate_pack`): fotos de gato de licença livre recortadas
+  como figurinha (etiqueta `figurinha`); as do Pexels ficam só para escolha manual;
 - **reações do avatar**: as poses do apresentador do canal viram reações (licença `own`), achadas pela emoção;
 - **"meme sem meme"** (`TEMPLATES`): congela, zoom, vinheta e legenda, só parâmetros (eventos `FxEvent`), sem arquivo.
 
@@ -23,24 +28,33 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, field_validator
 
 from studio.config import get_settings
+from studio.core.editing.reactions import STICKER_TAG
 from studio.core.project.document import FxEvent, Presenter
 from studio.media.sfx_library import slug
 
 MANIFEST = "manifest.json"
-MemeLicense = Literal["own", "cc0", "cc_by", "fair_comment"]
-MEME_LICENSES: tuple[str, ...] = ("own", "cc0", "cc_by", "fair_comment")
+MemeLicense = Literal["own", "cc0", "pexels", "cc_by", "fair_comment"]
+MEME_LICENSES: tuple[str, ...] = ("own", "cc0", "pexels", "cc_by", "fair_comment")
 LICENSE_LABELS = {
     "own": "próprio",
     "cc0": "CC0 (domínio público)",
+    "pexels": "Pexels (uso livre, sem crédito; fora do automático: só por escolha num evento)",
     "cc_by": "CC BY (crédito obrigatório)",
     "fair_comment": "citação/comentário (uso por conta e risco: pode gerar reivindicação)",
 }
+VIRAL_TAG = "viral"
+"""Etiqueta do meme viral de terceiros (o gato chorando, o "Huh"): com licença `fair_comment`, entra no automático só
+dos estilos que ligam `grammar.meme_viral` (risco por conta do usuário)."""
+VIRAL_LABEL = "meme viral — uso por sua conta (pode gerar reivindicação)"
 Risk = Literal["low", "medium", "high"]
 RISKS: tuple[str, ...] = ("low", "medium", "high")
 AUTO_LICENSES = frozenset({"own", "cc0"})
-"""Licenças que deixam o meme entrar no automático (`pick`). `cc_by` fica de fora até a descrição creditar memes
-(`publish/credits.py` só junta a mídia das cenas); `fair_comment` é material de terceiros ("copiar a fórmula, nunca o
-material"): só por escolha do usuário no evento, ou com `allow_fair_comment` explícito."""
+"""Licenças que deixam o meme entrar no automático (`pick`): próprio e CC0. A licença do Pexels também dispensa
+crédito, mas as figurinhas de gato de banco de imagens ficaram fora do automático (não é o meme que o canal quer):
+seguem na biblioteca para escolha manual. `cc_by` fica de fora até a descrição creditar memes (`publish/credits.py`
+só junta a mídia das cenas); `fair_comment` é material de terceiros ("copiar a fórmula, nunca o material"): só por
+escolha do usuário no evento, com `allow_fair_comment` explícito ou, o meme viral (`VIRAL_TAG`), no estilo que liga
+`grammar.meme_viral`."""
 DEFAULT_RISK = {"fair_comment": "medium"}
 """Risco quando o upload não declara: material de terceiros nunca entra como `low` sem o usuário dizer."""
 MEDIA_EXTS = {".png": "png", ".webm": "webm"}
@@ -80,16 +94,33 @@ class MemeItem(BaseModel):
     def path(self) -> Path:
         return get_settings().data_dir / self.file
 
-    def auto(self, allow_fair_comment: bool = False) -> bool:
-        """Pode entrar no automático (`pick`)."""
+    @property
+    def sticker(self) -> bool:
+        """O PNG já tem a cara de figurinha (contorno branco e sombra no arquivo, etiqueta `figurinha`): o renderer
+        não desenha outro contorno por cima. Etiqueta e não campo: sobrevive a manifesto regravado por versão antiga."""
+        return STICKER_TAG in self.tags
+
+    @property
+    def viral(self) -> bool:
+        """Meme viral de terceiros (licença `fair_comment` com a etiqueta `viral`)."""
+        return self.license == "fair_comment" and VIRAL_TAG in self.tags
+
+    def auto(self, allow_fair_comment: bool = False, viral: bool = False) -> bool:
+        """Pode entrar no automático (`pick`): licença própria ou CC0; `fair_comment` só com `allow_fair_comment`
+        ou, o meme viral, com `viral` (o estilo ligou `meme_viral`). Risco alto nunca."""
         if self.risk == "high":
             return False
-        return self.license in AUTO_LICENSES or (allow_fair_comment and self.license == "fair_comment")
+        if self.license in AUTO_LICENSES:
+            return True
+        return self.license == "fair_comment" and (allow_fair_comment or (viral and self.viral))
 
     def warning(self) -> str | None:
         if self.license == "cc_by":
             return (f"'{self.id}': CC BY, fica fora do automático (o crédito ainda não sai sozinho na descrição); "
                     "escolhido num evento, credite o autor.")
+        if self.viral:
+            return (f"'{self.id}': meme viral de terceiros, só entra no automático dos estilos que ligam os memes "
+                    "virais; pode gerar reivindicação.")
         if self.license == "fair_comment":
             return (f"'{self.id}': material de terceiros (risco {self.risk}), fica fora do automático; pode gerar "
                     "reivindicação.")
@@ -101,8 +132,9 @@ class MemeItem(BaseModel):
         return " — ".join(p for p in (self.id, self.author, "CC BY", self.source_url) if p)
 
     def public(self) -> dict[str, Any]:
-        return {**self.model_dump(mode="json"), "license_label": LICENSE_LABELS.get(self.license, self.license),
-                "auto": self.auto(), "warning": self.warning()}
+        label = VIRAL_LABEL if self.viral else LICENSE_LABELS.get(self.license, self.license)
+        return {**self.model_dump(mode="json"), "license_label": label, "auto": self.auto(), "warning": self.warning(),
+                "sticker": self.sticker, "viral": self.viral}
 
 
 class MemeTemplate(BaseModel):
@@ -219,8 +251,15 @@ def get(lib_id: str | None) -> MemeItem | None:
 
 
 def warnings() -> list[str]:
+    """Avisos da biblioteca: entradas inválidas, um por meme fora do automático e um só para todos os virais (o
+    rótulo de cada um já diz o risco; vinte avisos iguais escondiam os outros)."""
     items, _invalid, issues = _load()
-    return [*issues, *(w for w in (i.warning() for i in items) if w)]
+    viral = [i for i in items if i.viral]
+    out = [*issues, *(w for w in (i.warning() for i in items if not i.viral) if w)]
+    if viral:
+        out.append(f"{len(viral)} meme(s) viral(is) de terceiros: entram só nos estilos que ligam os memes virais "
+                   "(meme_viral); podem gerar reivindicação (Content ID), uso por sua conta.")
+    return out
 
 
 def _save(items: list[MemeItem]) -> None:
@@ -258,9 +297,11 @@ def add(
     source_url: str = "",
     lib_id: str | None = None,
     note: str = "",
+    replace: bool = False,
 ) -> MemeItem:
     """Copia o PNG/WebM para a biblioteca com a licença declarada (obrigatória). Sem `risk`: `low`, ou `medium` para
-    `fair_comment` (material de terceiros nunca entra como risco baixo sem o usuário dizer)."""
+    `fair_comment` (material de terceiros nunca entra como risco baixo sem o usuário dizer). Com `replace`, o item de
+    mesmo id é trocado no lugar (arquivo e dados: a importação de novo atualiza, sem criar `-2`)."""
     src = Path(src)
     license = check_license(license, author)
     risk = (risk or "").strip().lower() or DEFAULT_RISK.get(license, "low")
@@ -275,13 +316,20 @@ def add(
         raise MemeLibraryError("arquivo grande demais (até 40 MB)")
     with _lock:
         items = user_items()
-        taken = {i.id for i in items}
         base = slug(lib_id or src.stem) or "meme"
-        new_id, n = base, 2
-        while new_id in taken:
-            new_id, n = f"{base}-{n}", n + 1
+        old = next((i for i in items if i.id == base), None) if replace else None
+        if old is not None:
+            new_id = base
+            items = [i for i in items if i.id != base]
+        else:
+            taken = {i.id for i in items}
+            new_id, n = base, 2
+            while new_id in taken:
+                new_id, n = f"{base}-{n}", n + 1
         root = memes_root()
         dest = root / f"{new_id}{src.suffix.lower()}"
+        if old is not None and old.path().resolve() != dest.resolve():
+            old.path().unlink(missing_ok=True)  # trocou de formato (WebM → PNG): o arquivo velho sai
         shutil.copyfile(src, dest)
         rel = dest.resolve().relative_to(get_settings().data_dir.resolve()).as_posix()
         item = MemeItem(id=new_id, file=rel, media=media, tags=tags or [], license=license, risk=risk,  # type: ignore[arg-type]
@@ -325,18 +373,25 @@ def list_items(presenter: Presenter | None = None) -> list[MemeItem]:
 
 
 def pick(tag: str, seed: int, exclude: list[str] | tuple[str, ...] | set[str] = (), *,
-         presenter: Presenter | None = None, allow_fair_comment: bool = False) -> MemeItem | None:
+         presenter: Presenter | None = None, allow_fair_comment: bool = False, viral: bool = False,
+         tags: list[str] | tuple[str, ...] = ()) -> MemeItem | None:
     """Um meme ou reação com a tag, determinístico pela semente, fora dos `exclude` (usados nos últimos vídeos do
     canal) e só do automático (`MemeItem.auto`: licença própria ou CC0, sem risco alto; `fair_comment` só com
-    `allow_fair_comment`). Os da biblioteca vêm antes das poses do avatar. None: nenhum (o planejador usa um
-    template de "meme sem meme")."""
+    `allow_fair_comment`; o meme viral só com `viral`, o estilo que liga os memes virais). Com `viral`, os virais vêm
+    primeiro (é o que o estilo pediu); depois o resto da biblioteca e, por fim, as poses do avatar. None: nenhum (o
+    planejador usa um template de "meme sem meme"). `tags`: o meme precisa ter uma delas (`grammar.meme_tags`, o
+    estilo que só aceita uma família de memes, como os bizarros em preto e branco no terror)."""
     key = slug(tag)
     if not key:
         return None
+    need = {slug(t) for t in tags if slug(t)}
     skip = set(exclude)
     rnd = random.Random(f"{seed}:{key}")
-    for pool in (user_items(), presenter_reactions(presenter)):
-        options = [i for i in pool if key in i.tags and i.auto(allow_fair_comment) and i.id not in skip]
+    library = user_items()
+    pools = ([i for i in library if i.viral], [i for i in library if not i.viral]) if viral else (library,)
+    for pool in (*pools, presenter_reactions(presenter)):
+        options = [i for i in pool if key in i.tags and i.auto(allow_fair_comment, viral) and i.id not in skip
+                   and (not need or need & set(i.tags))]
         if options:
             return rnd.choice(sorted(options, key=lambda i: i.id))
     return None

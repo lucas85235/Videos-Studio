@@ -35,7 +35,7 @@ NEW_IDS = {
     "biografias",
     "explicador-vetorial",
 }
-DARK_GRADES = {"cold-teal-dark", "noir", "vhs-faded", "blood-red", "night-green", "bleach-bypass"}
+DARK_GRADES = {"cold-teal-dark", "noir", "vhs-faded", "vhs-dark", "blood-red", "night-green", "bleach-bypass"}
 DARK_MOODS = {"drone", "horror", "tension", "mystery"}
 
 

@@ -63,10 +63,10 @@ from studio.core.timeline import (
 )
 from studio.db import session_scope
 from studio.media import audio as audio_mod
-from studio.media import audio_check, music_library, sfx_library, text_regions
+from studio.media import audio_check, music_library, sfx_library, text_regions, voice_clean
 from studio.media import depth as depth_mod
 from studio.media import lut as lut_mod
-from studio.media.ffmpeg import read_wav
+from studio.media.ffmpeg import read_wav, wav_duration
 from studio.media.real_media import CONTAIN_RATIO, EDITORIAL_WARNING, anchor_for, fit_media, resolve_fit
 from studio.media.render import get_render_client, renderer_version
 from studio.media.thumbnail import make_thumbnail
@@ -75,7 +75,7 @@ from studio.models import Channel
 from studio.providers import kokoro, registry
 from studio.providers.align import map_to_script, narration_problems, word_error_rate
 from studio.providers.base import Word
-from studio.workers.pipeline import dubbing, video_clips
+from studio.workers.pipeline import dubbing, video_clips, voice_pace
 from studio.workers.pipeline.lighting import names_light, strip_light
 
 log = logging.getLogger(__name__)
@@ -371,6 +371,9 @@ class Builder:
         self.edit_pool: Pool | None = None
         self.shot_files: dict[str, str | None] | None = None
         self.music_used: dict[str, Any] | None = None
+        self.free_music_checked: set[str] = set()  # climas já conferidos neste build (`fetch_free_music`)
+        self.pace: dict[str, dict[str, Any]] = {}  # ritmo da prévia pela voz final, por idioma (`voice_pace`)
+        self.bg_proxies: list[dict[str, Any]] = []  # proxies do vídeo de fundo (a capa sem imagem usa um quadro)
         self._done = 0
         self._total = 1
         self._progress_lock = threading.Lock()
@@ -533,13 +536,16 @@ class Builder:
         estrangeirismos por extenso (`core.speech`). A legenda continua com `text`."""
         return speech_plan(text, lang, self.pronunciation, auto=local)
 
-    def narration_inputs(self, seg_id: str, lang: str) -> dict[str, Any]:
+    def narration_inputs(self, seg_id: str, lang: str, *, local: bool | None = None) -> dict[str, Any]:
+        """Entrada (e chave do cache) da narração do trecho. `local`: None segue a build (voz local na prévia);
+        False dá a entrada da voz do vídeo final (o ritmo da prévia acha a gravação final pela chave dela); True, a
+        da voz local."""
         seg = self.doc.segment(seg_id)
         text = seg.text_for(lang)
         speaker = self.style.script.speakers.get(seg.speaker)
         voice = (speaker.voice if speaker and speaker.voice else None) or self.style.voice.voice
         style_prompt = (speaker.style_prompt if speaker and speaker.style_prompt else None) or self.style.voice.style_prompt
-        if self.local_preview(lang):
+        if self.local_preview(lang) if local is None else local:
             # Voz local: sem instrução de estilo (não há o que interpretar nem o que vazar no áudio).
             inputs = {
                 "text": text,
@@ -587,6 +593,7 @@ class Builder:
         if cached and self._stale_local_speech(cached, inputs["text"], lang):
             cached = None
         if cached and not self._better_available(inputs["chain"], cached.get("provider")):
+            cached = self._clean_cached_tail(h, cached)
             self.stats.hit("tts", True)
             if not cached.get("commercial", True):
                 self.stats.noncommercial.add(cached.get("provider", "?"))
@@ -652,6 +659,10 @@ class Builder:
                 best = again
         result, provider, qa, problems = best["result"], best["provider"], best["qa"], best["problems"]
         plan = best["plan"]
+        # O lixo do fim da voz da API (o estouro do Gemini depois da última palavra) sai antes de ir para o vídeo.
+        duration = result.duration_s
+        if voice_clean.clean_tail(Path(result.path)):
+            duration = wav_duration(Path(result.path))
         if problems:
             self.warnings.append(
                 f"Narração de {seg_id} ({lang}) com problema depois de {attempts} tentativa(s): {'; '.join(problems)}. "
@@ -659,7 +670,8 @@ class Builder:
             )
         output = {
             "path": self.store.rel(result.path),
-            "duration": round(result.duration_s, 4),
+            "duration": round(duration, 4),
+            "tail_clean": voice_clean.VERSION,
             "words": [w.to_dict() for w in result.words] if result.words else None,
             "heard": qa["heard"] if qa else None,
             "qa": {"wer": round(qa["wer"], 4), "attempts": attempts, "ok": not problems} if qa else None,
@@ -679,6 +691,129 @@ class Builder:
         if not provider.info.commercial_use:
             self.stats.noncommercial.add(provider.info.id)
         return h, output
+
+    # --- ritmo da prévia pela voz final (`voice_pace`) ------------------------------------------------------------
+    def _final_provider(self, chain: list[str]) -> str | None:
+        """A voz que o vídeo final vai usar: a primeira da cadeia final disponível. A cota do dia não conta: a prévia
+        mede o ritmo da voz, não se ela grava hoje (com a cota do Gemini esgotada, as prévias de 26/11 saíram sem o
+        ritmo do final)."""
+        for provider_id in self.final_chain(chain):
+            try:
+                ok, _ = registry.get(provider_id).availability()
+            except Exception:  # noqa: BLE001 - provedor que não abre não conta
+                continue
+            if ok:
+                return provider_id
+        return None
+
+    @staticmethod
+    def _local_voice(provider_id: str) -> bool:
+        """A gravação saiu de voz local (recebe o texto falado por extenso: Kokoro, Windows, Qwen3)?"""
+        try:
+            return bool(getattr(registry.get(provider_id).info, "spoken_text", False))
+        except Exception:  # noqa: BLE001
+            return False
+
+    def preview_pace(self, lang: str, tts_out: dict[tuple[str, str], tuple[str, dict[str, Any]]]
+                     ) -> tuple[dict[str, float], dict[str, Any] | None]:
+        """Tempo de cada trecho da prévia com a voz local para durar o que vai durar no final, e o resumo para a
+        timeline ({"tempo", "source"}). Fora da prévia com voz local: nada. Aprende a razão do par de vozes quando
+        há trechos com as duas gravações."""
+        if self.mode != "preview" or not self.local_preview(lang) or self.multi_track:
+            return {}, None
+        preview_s: dict[str, float] = {}
+        final_s: dict[str, float | None] = {}
+        keys: tuple[str, str] | None = None
+        for seg in self.doc.segments:
+            _h, out = tts_out[(seg.id, lang)]
+            if not self._local_voice(str(out.get("provider") or "")):
+                continue  # trecho que não saiu da voz local (cota, falha): fica como está
+            preview_s[seg.id] = float(out["duration"])
+            final_inputs = self.narration_inputs(seg.id, lang, local=False)
+            fh = hash_obj(final_inputs)
+            cached = self.store.lookup("tts", fh)
+            if cached and cached.get("commercial", True):
+                cached = self._clean_cached_tail(fh, cached)
+                final_s[seg.id] = float(cached["duration"])
+            else:
+                final_s[seg.id] = None
+            if keys is None:
+                provider = (cached or {}).get("provider") or self._final_provider(final_inputs["chain"])
+                if provider:
+                    local_inputs = self.narration_inputs(seg.id, lang, local=True)
+                    keys = (voice_pace.voice_key(str(out.get("provider")), local_inputs["voice"], lang,
+                                                 local_inputs["speed"]),
+                            voice_pace.voice_key(str(provider), final_inputs["voice"], lang, final_inputs["speed"]))
+        if not preview_s or keys is None:
+            return {}, None
+        both = [sid for sid, d in final_s.items() if d]
+        if both:
+            voice_pace.learn(keys[0], keys[1], sum(preview_s[sid] for sid in both),
+                             sum(float(final_s[sid] or 0.0) for sid in both))
+        tempos, source = voice_pace.plan(preview_s, final_s, voice_pace.learned_ratio(*keys))
+        if not tempos:
+            return {}, None
+        total_p = sum(preview_s[sid] for sid in tempos)
+        total_t = sum(preview_s[sid] / tempos[sid] for sid in tempos)
+        return tempos, {"tempo": round(total_p / total_t, 3), "source": source}
+
+    def paced(self, tts_hash: str, tts_out: dict[str, Any], tempo: float) -> tuple[str, str, float]:
+        """A narração da prévia esticada por `tempo` (`atempo`, sem mudar o tom), em cache: (caminho, hash,
+        duração)."""
+        h = hash_obj({"tts": tts_hash, "tempo": round(tempo, 4), "v": 1})
+        cached = self.store.lookup("pace", h)
+        if cached and self.store.abs(cached["path"]).is_file():
+            return cached["path"], h, float(cached["duration"])
+        from studio.media.ffmpeg import to_wav
+
+        out = to_wav(self.store.abs(tts_out["path"]), self.store.dir_for("pace", h) / "voice.wav", tempo=tempo)
+        rel = self.store.rel(out)
+        duration = round(wav_duration(out), 4)
+        self.store.save("pace", h, {"path": rel, "files": [rel], "tempo": round(tempo, 4), "duration": duration},
+                        "ffmpeg")
+        return rel, h, duration
+
+    def learn_pace(self, lang: str, tts_out: dict[tuple[str, str], tuple[str, dict[str, Any]]]) -> None:
+        """No vídeo final: a razão do par de vozes pelos trechos que também têm a gravação da voz local no cache (a
+        próxima prévia, deste projeto ou de outro com as mesmas vozes, já sai no ritmo do final)."""
+        if self.mode != "final" or self.multi_track or not (self.style.voice.preview.local and kokoro.supports(lang)):
+            return
+        preview_total = final_total = 0.0
+        keys: tuple[str, str] | None = None
+        for seg in self.doc.segments:
+            _h, out = tts_out[(seg.id, lang)]
+            local_inputs = self.narration_inputs(seg.id, lang, local=True)
+            local = self.store.lookup("tts", hash_obj(local_inputs))
+            if not local or not out.get("provider") or self._local_voice(str(out["provider"])):
+                continue
+            preview_total += float(local["duration"])
+            final_total += float(out["duration"])
+            if keys is None:
+                final_inputs = self.narration_inputs(seg.id, lang, local=False)
+                keys = (voice_pace.voice_key(str(local.get("provider") or "local"), local_inputs["voice"], lang,
+                                             local_inputs["speed"]),
+                        voice_pace.voice_key(str(out["provider"]), final_inputs["voice"], lang, final_inputs["speed"]))
+        if keys is not None:
+            voice_pace.learn(keys[0], keys[1], preview_total, final_total)
+
+    def _clean_cached_tail(self, h: str, cached: dict[str, Any]) -> dict[str, Any]:
+        """Gravação guardada antes da limpeza do fim (`voice_clean`): corta o estouro do Gemini no próprio arquivo, uma
+        vez, e acerta a duração no registro. Não grava de novo (sem cota) e não muda a chave: a próxima build já usa o
+        áudio limpo."""
+        if cached.get("tail_clean") == voice_clean.VERSION:
+            return cached
+        path = self.store.abs(str(cached.get("path") or ""))
+        updated = {**cached, "tail_clean": voice_clean.VERSION}
+        try:
+            removed = voice_clean.clean_tail(path) if path.is_file() else 0.0
+            if removed:
+                updated["duration"] = round(wav_duration(path), 4)
+                log.info("narração %s: %.3f s de lixo no fim cortados", h[:12], removed)
+        except Exception as exc:  # noqa: BLE001 - sem a limpeza, a gravação vale como está
+            log.warning("limpeza do fim da narração %s falhou: %s", h[:12], exc)
+            return cached
+        self.store.update_output("tts", h, updated)
+        return updated
 
     def _stale_local_speech(self, cached: dict[str, Any], text: str, lang: str) -> bool:
         """Gravação de voz local (Kokoro, Windows, Qwen3: recebem o texto falado das vozes locais) feita com outro
@@ -987,6 +1122,9 @@ class Builder:
         inputs = self.image_inputs(scene)
         if inputs is None:
             return None
+        if self.background is not None and self.background.mode == "all":
+            # Vídeo de fundo no vídeo todo: a imagem de IA nunca apareceria (o gameplay toma o lugar dela). Sem gasto.
+            return None
         h, cached = self.cached_image(inputs, scene)
         if cached and inputs.get("references") and self.references_pending(inputs["chain"], cached):
             cached = None
@@ -1204,7 +1342,10 @@ class Builder:
     def music(self, duration: float, timeline: dict[str, Any] | None = None) -> tuple[str, dict[str, Any]] | None:
         """Trilha do vídeo. Uma faixa ativa sem `loop` = o caminho de sempre (mesma chave de cache: projeto antigo não
         refaz o áudio). Com várias faixas ou `loop` (e a `timeline`, que diz onde cada segmento começa), monta uma
-        cama por faixa com `audio.build_beds` (ADR 0003, bloco G)."""
+        cama por faixa com `audio.build_beds` (ADR 0003, bloco G).
+
+        Estilo na trilha gerada pelo app ("procedural"): faixa do clima na biblioteca (a do usuário antes da livre,
+        `music_library.pick_track`) vale mais; a procedural fica para o clima sem nenhuma faixa."""
         music_spec = self.style.audio.music
         cues = [c for c in self.doc.music if c.enabled]
         if music_spec.source == "none" or not cues:
@@ -1215,7 +1356,7 @@ class Builder:
         mood = cue.mood or music_spec.mood
         bucket = float(int(duration // 5 + 1) * 5)
         volume = cue.volume_db if cue.volume_db is not None else music_spec.volume_db
-        if music_spec.source == "library" or cue.track:
+        if music_spec.source == "library" or cue.track or music_library.has_mood(mood):
             found = self._library_music(mood, bucket, cue.track)
             if found:
                 return found[0], {**found[1], "volume_db": volume}
@@ -1255,7 +1396,8 @@ class Builder:
             self.warnings.append(f"{len(lost)} faixa(s) de música começava(m) num trecho que não está mais no vídeo "
                                  "(apagado ou sem narração) e ficou(aram) fora. Escolha outro início no painel Trilha.")
         cues = kept
-        has_library = bool(music_library.list_tracks())
+        library = music_library.list_tracks()
+        has_library = bool(library)
         by_start: dict[float, Any] = {}
         for _index, cue in sorted(enumerate(cues), key=order):
             start = seg_start.get(cue.start_segment, 0.0) if cue.start_segment else 0.0
@@ -1276,8 +1418,10 @@ class Builder:
                                    "gain_db": round(volume - base_volume, 2), "loop": None, "intro": False}
             lib = None
             # `loop` só puxa a biblioteca quando ela tem faixas: com o estilo procedural e a biblioteca vazia, a
-            # faixa segue procedural sem o aviso de "biblioteca vazia" (o usuário não pediu biblioteca)
-            if music_spec.source == "library" or cue.track or (cue.loop and has_library):
+            # faixa segue procedural sem o aviso de "biblioteca vazia" (o usuário não pediu biblioteca). Com o estilo
+            # procedural, faixa do clima na biblioteca (sua ou livre) vale mais que a procedural.
+            if (music_spec.source == "library" or cue.track or (cue.loop and has_library)
+                    or music_library.has_mood(mood, library)):
                 lib = self._library_music(mood, 0.0, cue.track, seed=seed, prepare=False, prefer_used=i == 0)
             if lib:
                 key, info = lib
@@ -1347,10 +1491,16 @@ class Builder:
             )
         src = music_library.resolve(track.path) if track else None
         if track is None or src is None:
-            self.warnings.append(
-                "A biblioteca de músicas está vazia; usei a trilha procedural. "
-                f"Coloque arquivos de áudio em {music_library.music_root()}."
-            )
+            if tracks:  # só músicas livres de outros climas (elas não servem para outro clima)
+                self.warnings.append(
+                    f"A biblioteca de músicas não tem faixa do clima '{audio_mod.mood_key(mood)}'; usei a trilha "
+                    f"procedural. Coloque faixas desse clima em {music_library.music_root()}."
+                )
+            else:
+                self.warnings.append(
+                    "A biblioteca de músicas está vazia; usei a trilha procedural. "
+                    f"Coloque arquivos de áudio em {music_library.music_root()}."
+                )
             return None
         if not prepare:
             return hash_file(src), {"source": "library", "track": track.path, "mood": track.mood, "src": str(src)}
@@ -1454,8 +1604,41 @@ class Builder:
                             "extra": "lib_id" in e or "gain_db" in e})
         return planned
 
+    def fetch_free_music(self) -> None:
+        """Antes da trilha: online, os climas das faixas ativas que não têm nenhuma faixa nova na biblioteca (nenhuma,
+        ou todas tocadas nos últimos vídeos do canal) ganham músicas livres (CC0 e CC BY, `music_search.ensure_mood`).
+        Uma vez por clima no build; faixa fixada não busca nada. Offline (e nos testes), nada."""
+        music_spec = self.style.audio.music
+        if music_spec.source == "none" or self.settings.offline:
+            return
+        moods = [audio_mod.mood_key(c.mood or music_spec.mood) for c in self.doc.music if c.enabled and not c.track]
+        todo = [m for m in dict.fromkeys(moods) if m not in self.free_music_checked]
+        if not todo:
+            return
+        self.free_music_checked.update(todo)
+        try:
+            from studio.media import music_search
+
+            avoid = music_library.recent_tracks(self.project_id)
+            library = music_library.list_tracks()
+            for mood in todo:
+                if any(t.mood == mood and t.path not in avoid for t in library):
+                    continue  # já há faixa nova do clima
+                self._check()
+                with self._progress_lock:
+                    fraction = min(0.999, self._done / max(1, self._total))
+                self.sink.progress(fraction, f"Buscando músicas livres do clima '{mood}'")
+                got = music_search.ensure_mood(mood, avoid=avoid)
+                if got:
+                    log.info("build %s: %d música(s) livre(s) do clima %s na biblioteca", self.project_id, got, mood)
+        except BuildCancelled:
+            raise
+        except Exception as exc:  # noqa: BLE001 - sem rede ou fonte fora do ar: segue com o que a biblioteca tem
+            log.warning("busca de músicas livres falhou no build: %s", exc)
+
     def mix(self, lang: str, timeline: dict[str, Any], tts_hashes: dict[str, str], *, wav: bool = False) -> str:
         total = timeline["duration"]
+        self.fetch_free_music()
         music = self.music(total, timeline)
         beds = music[1].get("beds") if music else None
         if music:
@@ -1464,6 +1647,11 @@ class Builder:
                        "start_s": 0.0, "dur_s": total, "loop": None}]
             self.music_used = {"source": music[1].get("source", "procedural"), "track": music[1].get("track"),
                                "mood": music[1].get("mood"), "beds": beds or single}
+            # Crédito das faixas com licença (música livre CC BY/CC0, ou faixa do usuário com o `.json` ao lado): vai
+            # para a descrição (`publish/credits.py`), mesmo que a faixa saia da biblioteca depois.
+            credits = music_library.track_credits(b.get("track") for b in self.music_used["beds"])
+            if credits:
+                self.music_used["credits"] = credits
         else:
             self.music_used = None
         # Guarda de apito (regra 13 do padrão do estúdio): efeito com apito ou banido sai do mix, com aviso.
@@ -1626,6 +1814,16 @@ class Builder:
             from studio.media import thumb_compose
 
             layers = visual_thumbs.candidate_layers(doc, chosen, lang)
+            # Canal sem kit de thumb: o degradê do pacote era só a prévia; a capa sai com a imagem do próprio vídeo.
+            # Sem imagem de cena (vídeo de fundo no lugar das imagens): um quadro do gameplay.
+            proxies = self.bg_proxies
+            fallback = None
+            if proxies and not any(images.values()):
+                from studio.media import background_video
+
+                fallback = background_video.poster(proxies[0])
+            layers = visual_thumbs.video_background(doc, layers, {k: v for k, v in images.items() if v},
+                                                    fallback=fallback) or layers
             bible = visual_thumbs.channel_bible(doc.channel_id)
             allow = visual_thumbs.allow_editorial(doc, style, bible)
             resolver = visual_thumbs.resolver_for(doc, style, bible=bible,
@@ -1713,7 +1911,8 @@ class Builder:
         doc = self.doc
         scenes = doc.ordered_scenes()
         n_seg = len(doc.segments) * len(self.langs)
-        n_img = sum(1 for s in scenes if scene_needs_image(s))
+        bg_all = self.background is not None and self.background.mode == "all"
+        n_img = 0 if bg_all else sum(1 for s in scenes if scene_needs_image(s))
         approx_chunks = max(1, len(scenes) // 6) * len(self.langs)
         self._total = n_seg * 2 + n_img + len(self.langs) * 2 + (approx_chunks + len(self.langs) * 2 if self.mode == "final" else 0)
         self.sink.progress(0.0, "Gerando narração e imagens")
@@ -1795,13 +1994,24 @@ class Builder:
             self._check()
             narration: dict[str, NarrationClip] = {}
             hashes: dict[str, str] = {}
+            # Prévia com a voz local: cada trecho dura o que vai durar no vídeo final (`voice_pace`).
+            tempos, pace = self.preview_pace(lang, tts_out)
+            self.learn_pace(lang, tts_out)
             for seg in doc.segments:
                 h, out = tts_out[(seg.id, lang)]
                 words = self.alignment(seg.id, lang, h, out)
+                tempo = tempos.get(seg.id, 1.0)
+                if tempo != 1.0:
+                    words = dubbing.scale_words(normalize_words(words, float(out["duration"])), tempo)
+                    path, h, duration = self.paced(h, out, tempo)
+                    out = {**out, "path": path, "duration": duration}
                 narration[seg.id] = NarrationClip(segment_id=seg.id, path=out["path"], duration=out["duration"], words=words)
                 hashes[seg.id] = h
                 self._tick("Alinhamento das palavras")
             timeline = self.timeline(lang, narration, timeline_images, layers, videos)
+            if pace:
+                timeline["pace"] = pace
+                self.pace[lang] = pace
             self._lut_news_photos(timeline)
             text_regions.annotate_timeline(timeline, self.store.abs)
             self.warnings += timeline.pop("warnings", [])  # ex.: manchete do cartão de notícia sem tempo de leitura
@@ -1822,6 +2032,7 @@ class Builder:
             "cost_usd": round(self.stats.cost_usd, 4),
             "preview_only_providers": sorted(self.stats.noncommercial),
             "warnings": list(dict.fromkeys(self.warnings)),
+            **({"preview_pace": dict(self.pace)} if self.pace else {}),
             "music": self.music_used,
             "artifacts": sorted(f"{kind}:{h}" for kind, h in self.store.touched),
         }
@@ -1839,8 +2050,46 @@ class Builder:
             log.warning("avatar do apresentador indisponível no build: %s", exc)
             return None
 
+    @cached_property
+    def background(self) -> Any:
+        """O vídeo de fundo que vale no projeto (projeto + canal; `BackgroundVideo`) ou None desligado."""
+        from studio.core.project.characters import channel_bible
+        from studio.core.project.document import effective_background
+
+        try:
+            return effective_background(self.doc.background, channel_bible(self.doc.channel_id))
+        except Exception as exc:  # noqa: BLE001 - sem o fundo o vídeo sai como antes
+            log.warning("vídeo de fundo indisponível no build: %s", exc)
+            return None
+
+    def apply_background(self, timeline: dict[str, Any]) -> None:
+        """Põe o vídeo de fundo (`bg`) nas cenas da timeline: os proxies dos arquivos e o trecho de cada cena."""
+        bg = self.background
+        if bg is None:
+            return
+        from studio.media import background_video
+
+        fmt = self.style.format
+        proxies, warnings = background_video.prepare(bg, self.doc.id, f"{self.doc.id}:{self.doc.seed}",
+                                                     float(timeline.get("duration") or 0.0), width=fmt.width,
+                                                     height=fmt.height, fps=fmt.fps)
+        self.warnings += warnings
+        if not proxies:
+            self.warnings.append("O vídeo de fundo está ligado, mas nenhum arquivo pôde ser usado: o vídeo saiu "
+                                 "sem ele.")
+            return
+        background_video.assign(timeline["scenes"], proxies, bg.mode, bg.dim, int(timeline["fps"]))
+        self.bg_proxies = proxies
+
     def timeline(self, lang: str, narration: dict[str, NarrationClip], images: dict[str, str | None],
                  layers: dict[str, list[str]] | None, videos: dict[str, dict[str, Any]] | None) -> dict[str, Any]:
+        """A timeline do idioma com o vídeo de fundo (quando ligado) nas cenas."""
+        out = self._timeline(lang, narration, images, layers, videos)
+        self.apply_background(out)
+        return out
+
+    def _timeline(self, lang: str, narration: dict[str, NarrationClip], images: dict[str, str | None],
+                  layers: dict[str, list[str]] | None, videos: dict[str, dict[str, Any]] | None) -> dict[str, Any]:
         """A timeline do idioma. Com o avatar ligado, distribui o avatar pelas cenas com os tempos reais da narração
         (`workers.pipeline.presenter.assign`, numa cópia do documento: o manual vence, o automático é refeito) e
         monta a timeline com a camada do avatar. Sem avatar, é a timeline de sempre (mesmos hashes de bloco)."""
@@ -2140,6 +2389,8 @@ def _bare_builder(project_id: str, mode: Mode, doc: ProjectDoc | None = None,
     builder._pronunciation = None
     builder.edit_pool = None  # a camada de edição só é montada no `run`
     builder.shot_files = None
+    builder.pace = {}
+    builder.bg_proxies = []  # o vídeo de fundo só é preparado no `run` (a capa sem imagem fica sem o quadro dele)
     builder._settle_pending_media()
     return builder
 
@@ -2180,8 +2431,10 @@ def plan(project_id: str, langs: list[str] | None = None, doc: ProjectDoc | None
     # Cenas dirigidas sem direção (estilo trocado): o build recusa até as cenas serem refeitas, então não entram.
     lost_ids = scenes_without_direction(builder.doc)
     lost = set(lost_ids)
+    # Vídeo de fundo no vídeo todo: nenhuma imagem de IA é gerada (o gameplay toma o lugar delas).
+    bg_all = builder.background is not None and builder.background.mode == "all"
     for scene in builder.doc.ordered_scenes():
-        if scene.visual.asset or scene.id in lost:
+        if bg_all or scene.visual.asset or scene.id in lost:
             continue  # imagem fixada (ou upload): nada a gerar
         inputs = builder.image_inputs(scene)
         if inputs is None:

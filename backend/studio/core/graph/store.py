@@ -81,6 +81,16 @@ class ArtifactStore:
             row.last_used_at = datetime.now(UTC)
         self.touched.add((kind, input_hash))
 
+    def update_output(self, kind: str, input_hash: str, output: dict[str, Any]) -> bool:
+        """Troca só o `output` de um artefato pronto (provedor, custo e datas ficam). False se ele não existe."""
+        with CACHE_LOCK, session_scope() as s:
+            row = s.query(Artifact).filter_by(kind=kind, input_hash=input_hash).one_or_none()
+            if row is None or row.status != "done":
+                return False
+            row.output = output
+        self.touched.add((kind, input_hash))
+        return True
+
     def fail(self, kind: str, input_hash: str, error: str) -> None:
         with session_scope() as s:
             row = s.query(Artifact).filter_by(kind=kind, input_hash=input_hash).one_or_none()

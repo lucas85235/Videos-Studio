@@ -5,6 +5,7 @@ import {
   Clock,
   Coins,
   ExternalLink,
+  Gamepad2,
   Globe,
   Hash,
   ListVideo,
@@ -80,6 +81,7 @@ import { CharactersSheet } from './characters/CharactersSheet';
 import { PresenterSheet } from './characters/PresenterSheet';
 import { chipClass, Sheet } from './ops/common';
 import { browserZone, sameOffsetAsBrowser, whenIn, zoneCity, zoneLabel } from './ops/zones';
+import { ChannelBackgroundSheet } from './project/BackgroundPanel';
 import { Notice } from './project/delivery/shared';
 import { PlaylistPicker } from '../youtube';
 
@@ -803,6 +805,14 @@ const presenterOn = (c: Channel) => {
   return Boolean(raw && typeof raw === 'object' && (raw as { enabled?: unknown }).enabled === true);
 };
 
+/** Vídeo de fundo ligado no canal (`style_bible.background`: algum modo além de "off" e algum vídeo). */
+const backgroundOn = (c: Channel) => {
+  const raw = c.style_bible?.background;
+  if (!raw || typeof raw !== 'object') return false;
+  const { mode, files } = raw as { mode?: unknown; files?: unknown };
+  return (mode === 'cards' || mode === 'all') && Array.isArray(files) && files.length > 0;
+};
+
 type CardActions = {
   onEdit: () => void;
   onDelete: () => void;
@@ -813,6 +823,7 @@ type CardActions = {
   onSuggest: () => void;
   onCharacters: () => void;
   onPresenter: () => void;
+  onBackground: () => void;
 };
 
 /** Playlist padrão do canal: os envios dos projetos dele entram nela. A lista só é lida ao abrir (gasta cota). */
@@ -894,6 +905,7 @@ const ChannelCard: React.FC<
   onSuggest,
   onCharacters,
   onPresenter,
+  onBackground,
   refreshing,
   suggesting,
   suggestDisabled,
@@ -929,6 +941,15 @@ const ChannelCard: React.FC<
           </Button>
           <Button size="sm" icon={UserRoundCog} onClick={onPresenter} aria-label={`Avatar do apresentador do canal ${c.name}`}>
             Avatar{presenterOn(c) ? ' (ligado)' : ''}
+          </Button>
+          <Button
+            size="sm"
+            icon={Gamepad2}
+            onClick={onBackground}
+            aria-label={`Vídeo de fundo do canal ${c.name}${backgroundOn(c) ? ' (ligado)' : ''}`}
+            title="Gameplay ou clipe seu tocando mudo atrás do texto e da narração."
+          >
+            Vídeo de fundo{backgroundOn(c) ? ' (ligado)' : ''}
           </Button>
           <Button size="sm" icon={Pencil} onClick={onEdit} aria-label={`Editar o canal ${c.name}`}>
             Editar
@@ -1230,6 +1251,7 @@ export const ChannelsPage: React.FC = () => {
   const [linking, setLinking] = useState<{ target: Channel | null } | null>(null);
   const [charactersOf, setCharactersOf] = useState<Channel | null>(null);
   const [presenterOf, setPresenterOf] = useState<Channel | null>(null);
+  const [backgroundOf, setBackgroundOf] = useState<Channel | null>(null);
   /** Proposta da IA aplicada no formulário aberto (ainda não salva). */
   const [suggestion, setSuggestion] = useState<ChannelSuggestion | null>(null);
 
@@ -1512,6 +1534,7 @@ export const ChannelsPage: React.FC = () => {
               onSuggest={() => suggest.mutate(c)}
               onCharacters={() => setCharactersOf(c)}
               onPresenter={() => setPresenterOf(c)}
+              onBackground={() => setBackgroundOf(c)}
             />
           ))}
         </div>
@@ -1521,6 +1544,7 @@ export const ChannelsPage: React.FC = () => {
         <CharactersSheet target={{ kind: 'channel', id: charactersOf.id, name: charactersOf.name }} onClose={() => setCharactersOf(null)} />
       ) : null}
       {presenterOf ? <PresenterSheet target={{ id: presenterOf.id, name: presenterOf.name }} onClose={() => setPresenterOf(null)} /> : null}
+      {backgroundOf ? <ChannelBackgroundSheet target={{ id: backgroundOf.id, name: backgroundOf.name }} onClose={() => setBackgroundOf(null)} /> : null}
 
       {linking ? (
         <LinkSheet

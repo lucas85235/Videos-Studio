@@ -182,10 +182,31 @@ def test_intensity_zero_has_less_than_half_the_events_of_two(isolated_settings):
     n_calm = len([1 for sid, _ in _fx(calm) if sid not in cards])
     n_normal = len([1 for sid, _ in _fx(normal) if sid not in cards])
     assert n_normal > 10 and n_calm < n_normal / 2, (n_calm, n_normal)
-    assert [e for sid, e in _fx(calm, "punch") if sid in cards] == [e for sid, e in _fx(normal, "punch") if sid in cards]
+    # A trava entra no mesmo lugar; no estilo calmo (`intensity` até 1) é a aproximação lenta, não o punch seco.
+    calm_cards = [e for sid, e in _fx(calm, "punch") if sid in cards]
+    normal_cards = [e for sid, e in _fx(normal, "punch") if sid in cards]
+    assert calm_cards and [e.at for e in calm_cards] == [e.at for e in normal_cards]
+    assert all(e.params.get("ease") == "slow" for e in calm_cards)
+    assert not any(e.params.get("ease") for e in normal_cards)
     hot = _fresh(doc)
     edit_plan.plan(hot, style, Pool(), intensity=3, recent=set())
     assert len(_fx(hot)) > n_normal
+
+
+def test_calm_style_breaks_a_long_still_with_a_slow_push(isolated_settings):
+    """QA de 26/11 (Epicteto, `intensity` 1: "cortes e zoom meio estranhos e abruptos"): a trava do plano parado não é
+    mais o punch seco (sobe em 3 quadros, segura 0,6 s e solta) e sim uma aproximação lenta que dura o resto do trecho."""
+    doc = _mock_project(LONG)
+    style = get_style(doc.style_id, doc.style_overrides)
+    calm = _fresh(doc)
+    edit_plan.plan(calm, style, Pool(), intensity=1, recent=set())
+    dry = round(grammar_for(style).punch_scale.min, 3)
+    punches = [e for _sid, e in _fx(calm, "punch")]
+    slow = [e for e in punches if e.params.get("ease") == "slow"]
+    assert slow, punches
+    assert all(e.params["scale"] == edit_plan.SLOW_PUSH_SCALE for e in slow)
+    assert all((e.dur_ms or 0) >= edit_plan.SLOW_PUSH_MIN_S * 1000 for e in slow)
+    assert not [e for e in punches if e.params.get("scale") == dry and not e.params.get("ease")]  # nenhuma trava seca
 
 
 def test_editor_off_does_nothing(isolated_settings):
@@ -975,6 +996,26 @@ def test_music_drop_contract_with_the_timeline_resolver(isolated_settings):
     fx, _sfx, drops, _w = edit_resolve.resolve_fx(doc.scenes[1], words, fps, 10 * len(words), doc=doc, seed=doc.seed)
     punch = next(e for e in fx if e["type"] == "punch")
     assert drops and abs(drops[0]["at"] + drops[0]["dur"] - punch["from"] / fps) < 1e-3
+
+
+def test_meme_cut_gets_a_second_on_screen_in_the_real_timeline(isolated_settings):
+    """QA de 27/11: com a narração real a cena acabou antes da estimativa e o corte de meme saiu em 0,67 s. Sem 1 s
+    até o fim da cena, ele entra mais cedo na mesma cena (o som junto); a cena inteira mais curta fica sem o meme."""
+    from studio.core import edit_resolve
+
+    doc = _doc([LONG_TEXT])
+    scene = doc.scenes[0]
+    scene.fx = [FxEvent(type="meme", at="@1700", dur_ms=1200, params={"variant": "cut", "lib_id": "gato-huh"})]
+    fx, sfx, _drops, warnings = edit_resolve.resolve_fx(scene, [], 30, 60, doc=doc, seed=doc.seed)
+    (meme,) = [e for e in fx if e["type"] == "meme"]
+    assert meme["from"] == 30 and meme["dur"] == 30  # entrou em 1,0 s (era 1,7 s) e fica 1 s até o fim da cena
+    corner = scene.model_copy(update={"fx": [FxEvent(type="meme", at="@1700", dur_ms=1200, params={"variant": "corner"})]})
+    fx, *_ = edit_resolve.resolve_fx(corner, [], 30, 60, doc=doc, seed=doc.seed)
+    assert [e["from"] for e in fx if e["type"] == "meme"] == [51]  # a figurinha do canto não muda
+    short = scene.model_copy(update={"fx": [FxEvent(type="meme", at="@300", dur_ms=1200, params={"variant": "cut"})]})
+    fx, sfx, _drops, warnings = edit_resolve.resolve_fx(short, [], 30, 20, doc=doc, seed=doc.seed)
+    assert not [e for e in fx if e["type"] == "meme"] and not sfx
+    assert any("curta demais" in w for w in warnings)
 
 
 # --- edição que ficou velha --------------------------------------------------------------------------------------------

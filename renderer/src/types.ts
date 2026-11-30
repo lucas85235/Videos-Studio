@@ -241,6 +241,11 @@ export type TimelineScene = {
   video?: string;
   /** Duração do clipe em segundos (para cobrir a cena: um pouco mais lento e, se faltar, o último quadro). */
   video_seconds?: number;
+  /**
+   * Vídeo de fundo (gameplay, clipe próprio) da cena: toca mudo no lugar da imagem e do fundo liso, com o texto e a
+   * legenda por cima (`media/background_video.py`). Ausente: a cena como sempre.
+   */
+  bg?: TimelineBackground;
   /** Avatar do apresentador nesta cena (montado pelo `core/timeline.py`). Ausente: sem avatar. */
   presenter?: TimelinePresenter;
   /** Nível do material da cena (`sources.prov_of_scene`). Ausente: timeline antiga. */
@@ -280,6 +285,18 @@ export type TimelineScene = {
  * Avatar do apresentador numa cena. Quadros relativos ao início da cena; `src` relativo à pasta de dados (o
  * `render_file` de 900 px da pose, servido pelo mesmo `assetBaseUrl`).
  */
+/** Trecho do vídeo de fundo de uma cena (o ponteiro do vídeo é contínuo entre as cenas). */
+export type TimelineBackground = {
+  /** Proxy mudo do arquivo (caminho relativo, como `src`), já no tamanho e fps do vídeo. */
+  video: string;
+  /** Entrada no proxy, em segundos (onde o vídeo estava quando a cena começou). */
+  clipIn: number;
+  /** Segundos do proxy a partir de `clipIn` (faltando, o último quadro fica parado). */
+  seconds: number;
+  /** Escurecimento (0 a 0,85): o texto e a legenda se leem por cima. */
+  dim?: number;
+};
+
 export type TimelinePresenter = {
   src: string;
   /** Impressão do arquivo da pose (tamanho e data): troca a URL quando o PNG muda com o mesmo nome. */
