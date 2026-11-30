@@ -1,6 +1,6 @@
 {
  "version": 1,
- "sfx_version": 4,
+ "sfx_version": 6,
  "note": "Só efeitos procedurais (código do Vulto) ou CC0 com origem e autor. Nada de terceiros.",
  "items": [
   {
@@ -82,10 +82,10 @@
    "author": "Vulto (procedural)",
    "hit_s": 0.05,
    "dur": 0.5,
-   "lufs": -20.0,
+   "lufs": -26.0,
    "tonal": false,
    "tonal_share": 0.0,
-   "flatness": 0.462,
+   "flatness": 0.079,
    "apito": false,
    "imported_from": "",
    "note": ""

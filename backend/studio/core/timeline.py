@@ -811,7 +811,7 @@ def build_timeline(
             # O som escolhido na cena e o impacto da revelação do cartão de dado ficam sempre (é o acento mais forte
             # da edição); o resto do corte entra só no que sobra do orçamento.
             keep = {s.id for s in doc.scenes if s.sfx or s.kind in REVEAL_SFX_KINDS}
-            sfx = edit_resolve.cap_cut_sfx(sfx, grammar.sfx_per_min, total_frames / fps, keep)
+            sfx = edit_resolve.cap_cut_sfx(sfx, grammar.sfx_per_min, nominal_seconds(doc, style, lang), keep)
     if end_screen:
         end = end_screen_scene(doc, style, lang, scenes_out, total_frames, frame(END_SCREEN_S), presenter)
         scenes_out.append(end)
@@ -841,6 +841,19 @@ def build_timeline(
     if warnings:
         out["warnings"] = warnings
     return out
+
+
+def nominal_seconds(doc: ProjectDoc, style: StyleSpec, lang: str) -> float:
+    """Duração do vídeo pelo roteiro, na velocidade nominal do estilo (`script.words_per_minute`), com a entrada, os
+    respiros e a cauda: não depende da voz. O orçamento dos sons do corte (`cap_cut_sfx`) sai daqui: pela duração da
+    narração, a prévia (voz local, ~15% mais rápida) cortava um som de transição que o final (voz da API) deixava
+    passar (QA dos testadores, 26/11: "a estática alta que a prévia não tinha")."""
+    from studio.core.text import estimate_seconds
+
+    rates = style.script.words_per_minute
+    wpm = rates.get(lang) or rates.get(doc.primary_language) or 150
+    speech = sum(estimate_seconds(seg.text_for(lang, doc.primary_language), wpm) for seg in doc.segments)
+    return lead_in(style) + speech + style.voice.gap_s * max(0, len(doc.segments) - 1) + tail_out(style)
 
 
 def has_end_screen(style: StyleSpec, speech_s: float) -> bool:

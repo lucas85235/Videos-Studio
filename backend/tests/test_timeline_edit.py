@@ -213,6 +213,26 @@ def test_cut_sfx_only_fill_what_the_event_sfx_leave_of_the_budget():
     assert edit_resolve.cap_cut_sfx(events + cut, per_min=1.0, duration_s=60.0) == events
 
 
+
+def test_preview_and_final_keep_the_same_cut_sounds():
+    """A voz da prévia (local) é mais rápida que a do final: o orçamento dos sons do corte sai do roteiro, não da
+    narração, e os dois vídeos ficam com os mesmos sons (QA dos testadores, 26/11: "a estática que a prévia não
+    tinha" aparecia só no final)."""
+    doc = _doc(*(_scene(i, transition_in="static_burst", mark=BeatMark()) for i in range(12)))
+    images = {s.id: f"cache/images/{s.id}.jpg" for s in doc.scenes}
+
+    def cut_sounds(step: float) -> list[tuple[str, str]]:
+        toks = TEXT.split()
+        clips = {seg.id: NarrationClip(seg.id, "x.wav", len(toks) * step + 0.2,
+                                       [Word(t, k * step, k * step + 0.8 * step) for k, t in enumerate(toks)])
+                 for seg in doc.segments}
+        timeline = build_timeline(doc, STYLE, "pt-BR", clips, images)
+        return [(e["scene_id"], e["type"]) for e in timeline["sfx"] if "at" not in e]
+
+    preview, final = cut_sounds(0.25), cut_sounds(0.45)
+    assert preview == final
+    assert 0 < len(preview) < len(doc.scenes) - 1  # o orçamento corta: a conta vale de verdade
+
 # --- efeitos por nível --------------------------------------------------------------------------------------------
 
 

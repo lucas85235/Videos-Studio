@@ -287,3 +287,38 @@ def test_preview_mix_follows_the_style(isolated_settings):
     measured = _ebur128(mix)
     assert measured["lufs"] == pytest.approx(get_style(style_id).audio.loudness_lufs, abs=0.6)
     assert measured["true_peak"] <= audio.TRUE_PEAK_DB
+
+
+def _clicks_after_silence(path: Path, total: float) -> Path:
+    """Rajadas curtas de ruído de banda larga logo depois de quase-silêncio (a batida da trilha procedural ou o clique
+    de um SFX no QA): o limitador segura a amostra, mas o pico entre amostras e o AAC passam do teto."""
+    rng = np.random.default_rng(11)
+    out = np.zeros(int(total * SR), dtype=np.float32)
+    for start in np.arange(1.0, total - 0.5, 1.3):
+        a, n = int(start * SR), int(0.03 * SR)
+        out[a:a + n] = (2 * rng.random(n) - 1).astype(np.float32)
+    return write_wav(path, out)
+
+
+def test_mix_true_peak_survives_broadband_clicks_after_silence(tmp_path, monkeypatch):
+    total = 9.0
+    voice = _speech_like(tmp_path / "voice.wav", total)
+    clicks = _clicks_after_silence(tmp_path / "clicks.wav", total)
+    monkeypatch.setattr(audio, "TRUE_PEAK_TRIES", 1)  # o master de antes: uma codificação com o teto fixo
+    before = _ebur128(audio.mix_tracks(voice, tmp_path / "before.m4a", sfx=clicks, total=total, short=True))
+    assert before["true_peak"] > audio.TRUE_PEAK_DB  # o caso do QA (+4,2 dBTP no Short do Atlas)
+    monkeypatch.undo()
+    after = _ebur128(audio.mix_tracks(voice, tmp_path / "after.m4a", sfx=clicks, total=total, short=True))
+    assert after["true_peak"] <= audio.TRUE_PEAK_DB
+    assert after["lufs"] == pytest.approx(-14.0, abs=1.0)
+
+
+def test_static_transition_is_soft_and_well_below_the_voice(tmp_path):
+    # QA de 26/11: "uma transição que é um som de estática muito alto". O chiado fica 10 dB abaixo da referência da
+    # voz (o impacto fica em 0) e sem o agudo de ruído branco cru acima de 6 kHz.
+    samples, _rate = read_wav(audio.generate_sfx("static", tmp_path / "static.wav"))
+    assert audio.SFX_TRIM_DB["static"] <= audio.SFX_TRIM_DB["impact"] - 10
+    spectrum = np.abs(np.fft.rfft(samples.astype(np.float64))) ** 2
+    freqs = np.fft.rfftfreq(samples.size, 1 / SR)
+    assert spectrum[freqs > 7000].sum() / spectrum.sum() < 0.1
+    assert "static" in audio.SFX_RETUNED  # mix montado com o chiado antigo é refeito

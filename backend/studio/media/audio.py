@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import math
 import random
 import re
@@ -346,22 +347,23 @@ TRANSITION_SFX_KINDS = ("whoosh", "impact", "glitch", "static", "riser")
 EVENT_SFX_KINDS = ("pop", "tick", "click", "thump", "boom", "scratch", "shutter", "swish", "bass_drop", "riser_short")
 """Efeitos de evento (ADR 0004 §3.8), presos a palavras: todos sem tom afinado, gerados em numpy com semente fixa."""
 SFX_KINDS = TRANSITION_SFX_KINDS + EVENT_SFX_KINDS
-SFX_VERSION = 4
-"""Versão dos arquivos de efeito no cache. v4: efeitos de evento (`EVENT_SFX_KINDS`); os cinco de antes não mudaram
+SFX_VERSION = 6
+"""Versão dos arquivos de efeito no cache. v6: chiado (static) mais macio e 6 dB abaixo (QA de 26/11: a transição de
+estática saía alta demais no vídeo final). v5 ficou para o `SFX_RETUNED_VERSION` (precisa ser menor). v4: efeitos de evento (`EVENT_SFX_KINDS`); os cinco de antes não mudaram
 de som (um tipo novo pedido antes dela saía como whoosh e ficou no cache com a chave da v3). v3: glitch e riser sem tom
 agudo afinado (passam na guarda de apito, regra 13 do padrão do estúdio); v2: impacto em camadas e loudness
 normalizada por arquivo."""
-SFX_RETUNED = frozenset({"glitch", "riser"})
+SFX_RETUNED = frozenset({"glitch", "riser", "static"})
 """Tipos que mudaram de som em `SFX_RETUNED_VERSION`: um mix com eles leva essa versão na chave (é refeito) e a
 conferência acusa a prévia montada antes dela (que tinha apito)."""
-SFX_RETUNED_VERSION = 3
+SFX_RETUNED_VERSION = 5
 """Versão em que os `SFX_RETUNED` mudaram de som. Fica separada da `SFX_VERSION`: subir a versão por causa de um tipo
 novo não refaz nem acusa o mix de quem não mudou."""
 
 VOICE_LUFS = -16.0
 """Loudness da narração no mix, antes do master. Os SFX são normalizados nessa mesma referência."""
 SFX_TRIM_DB = {
-    "whoosh": 0.0, "impact": 0.0, "glitch": -4.0, "static": -4.0, "riser": -3.0,
+    "whoosh": 0.0, "impact": 0.0, "glitch": -4.0, "static": -10.0, "riser": -3.0,
     # Efeitos de evento: os curtos (tick, click, pop, shutter) ficam abaixo da referência porque a loudness
     # momentânea mede 400 ms; com o pico em -1 dBFS eles já soam como um estalo forte.
     "pop": -9.0, "tick": -14.0, "click": -13.0, "thump": -4.0, "boom": -1.0, "scratch": -5.0, "shutter": -10.0,
@@ -454,7 +456,9 @@ def _sfx_args(kind: str) -> list[str]:
     if kind == "static":
         return [
             "-f", "lavfi", "-i", f"anoisesrc=color=white:amplitude=0.45:d=0.5:r={r}:seed=13",
-            "-filter_complex", "[0:a]highpass=f=1200,afade=t=in:d=0.05,afade=t=out:st=0.2:d=0.3[out]",
+            "-filter_complex",
+            # chiado de rádio, não de ruído branco cru: o agudo acima de 5 kHz (corte de 24 dB/oitava) era o que doía (QA de 26/11)
+            "[0:a]highpass=f=900,lowpass=f=5000,lowpass=f=5000,afade=t=in:d=0.05,afade=t=out:st=0.2:d=0.3[out]",
         ]
     if kind == "riser":
         # Subida em tom grave (até ~850 Hz) com ruído que cresce: a varredura de seno até 2,3 kHz dava apito na guarda.
@@ -701,10 +705,17 @@ END_FADE_S = (0.15, 0.05)
 """(fade, silêncio) no fim do master, depois do limitador: o mix nunca termina num corte seco."""
 TRUE_PEAK_DB = -1.0
 """Teto de pico real do mix final (dBTP)."""
-_LIMIT = 10 ** (-1.5 / 20)  # teto do limitador sobreamostrado; a folga até -1 dBTP cobre o AAC
+_LIMIT = 10 ** (-1.5 / 20)  # teto do limitador sobreamostrado; a folga até -1 dBTP cobre o AAC na maioria dos mixes
+TRUE_PEAK_TRIES = 3
+"""Codificações do mix no máximo: a 1ª com o teto padrão e até duas com o teto baixado pelo pico real medido."""
+TRUE_PEAK_MARGIN_DB = 0.5
+"""Folga abaixo de TRUE_PEAK_DB quando o teto é baixado (o overshoot do AAC não é exatamente proporcional)."""
+_LIMIT_FLOOR = 10 ** (-9.0 / 20)
+"""Teto mais baixo que o ajuste aceita: mais que isso esmagaria o mix inteiro por causa de um clique."""
 _SILENT_LUFS = -70.0
 _EBUR128 = "ebur128=framelog=verbose"  # sem o log de cada 100 ms; o resumo sai no fim
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+log = logging.getLogger(__name__)
 
 
 def music_highpass(mood: str | None) -> int:
@@ -913,26 +924,47 @@ def mix_tracks(
     end = (f"apad,atrim=end_sample={round(total * SAMPLE_RATE)},"
            f"afade=t=out:st={max(0.0, total - fade - silence):.3f}:d={fade:.3f}")
 
-    def master(gain: float, out: str) -> str:
+    def master(gain: float, out: str, limit: float = _LIMIT) -> str:
         return ";".join([*graph, (
             f"{stereo},volume={gain:.2f}dB,aresample={SAMPLE_RATE * 4},"
-            f"alimiter=limit={_LIMIT:.4f}:attack=5:release=50:level=false:latency=true,aresample={SAMPLE_RATE},"
+            f"alimiter=limit={limit:.4f}:attack=5:release=50:level=false:latency=true,aresample={SAMPLE_RATE},"
             f"{end}{out}"
         )])
+
+    def gain_for(start: float, limit: float) -> float:
+        """Ganho que leva o master a `loudness` com o teto `limit`: o limitador come loudness, então mede e compensa."""
+        gain = start
+        for _ in range(2):
+            limited = _ebur128([*inputs, "-filter_complex", master(gain, f",{_EBUR128}[lu]", limit), "-map",
+                                "[lu]"])["lufs"]
+            if not math.isfinite(limited) or abs(loudness - limited) < 0.1:
+                break
+            gain += loudness - limited
+        return gain
 
     measured = _ebur128([*inputs, "-filter_complex", ";".join([*graph, f"{stereo},{_EBUR128}[lu]"]), "-map", "[lu]"])["lufs"]
     gain = _gain_to(loudness, measured)
     if gain:
-        for _ in range(2):
-            limited = _ebur128([*inputs, "-filter_complex", master(gain, f",{_EBUR128}[lu]"), "-map", "[lu]"])["lufs"]
-            if not math.isfinite(limited) or abs(loudness - limited) < 0.1:
-                break
-            gain += loudness - limited
+        gain = gain_for(gain, _LIMIT)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     # .wav: PCM 24 bits sem perda (faixa de idioma do Modo B para o YouTube Studio); o resto sai em AAC.
     codec = ["-c:a", "pcm_s24le"] if out_path.suffix.lower() == ".wav" else ["-c:a", "aac", "-b:a", "192k"]
-    run_ffmpeg([*inputs, "-filter_complex", master(gain, "[out]"), "-map", "[out]", "-ac", "2", "-ar", str(SAMPLE_RATE),
-                *codec, str(out_path)])
+    limit = _LIMIT
+    for attempt in range(TRUE_PEAK_TRIES):
+        run_ffmpeg([*inputs, "-filter_complex", master(gain, "[out]", limit), "-map", "[out]", "-ac", "2", "-ar",
+                    str(SAMPLE_RATE), *codec, str(out_path)])
+        # O limitador segura o pico das amostras a 192 kHz, mas um ataque de banda larga logo depois do silêncio
+        # (a batida da trilha procedural, um clique de SFX) volta acima do teto entre as amostras e no AAC: no QA
+        # saiu +4,2 dBTP com o teto em -1,5 dBFS. Mede o arquivo pronto e, passando de TRUE_PEAK_DB, baixa o teto
+        # pelo excesso (só os picos raros que encostam nele mudam) e refaz, com a loudness compensada de novo.
+        peak = measure_loudness(out_path)["true_peak"]
+        if not math.isfinite(peak) or peak <= TRUE_PEAK_DB or attempt == TRUE_PEAK_TRIES - 1:
+            break
+        limit_db = 20 * math.log10(limit) - (peak - TRUE_PEAK_DB) - TRUE_PEAK_MARGIN_DB
+        limit = max(10 ** (limit_db / 20), _LIMIT_FLOOR)
+        log.info("pico real de %.1f dBTP no mix; teto do limitador vai a %.1f dBFS", peak, 20 * math.log10(limit))
+        if gain:
+            gain = gain_for(gain, limit)
     return out_path
 
 
