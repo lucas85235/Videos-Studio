@@ -4,11 +4,61 @@ import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, type Channel, type Job, type StyleItem } from '../api';
 import { isActiveJob, useJobs, useSeenFailures } from '../shell/data';
-import { Button, buttonClass, Empty, ErrorBox, IconButton, Input, Page, PageHeader, Skeleton } from '../ui';
-import { bucketOf, FILTERS, isFilter, normalize, PIPELINE_STEPS, type ProjectFilter, type ProjectListItem } from './projects/meta';
+import {
+  Button,
+  buttonClass,
+  Empty,
+  ErrorBox,
+  Field,
+  FieldGroup,
+  IconButton,
+  Input,
+  Page,
+  PageHeader,
+  SegmentedControl,
+  Select,
+  Skeleton,
+} from '../ui';
+import {
+  bucketOf,
+  compareProjects,
+  FILTERS,
+  FORMAT_FILTERS,
+  isFilter,
+  isFormatFilter,
+  isSort,
+  NO_CHANNEL,
+  normalize,
+  PIPELINE_STEPS,
+  SORTS,
+  type FormatFilter,
+  type ProjectFilter,
+  type ProjectListItem,
+  type ProjectSort,
+} from './projects/meta';
 import { ProjectCard } from './projects/ProjectCard';
 
 const SEARCH_ID = 'projetos-busca';
+
+/** Parâmetros do endereço que filtram a lista. A ordem (?ordem=) não é filtro: "Limpar filtros" não mexe nela. */
+const FILTER_PARAMS = ['q', 'filtro', 'canal', 'formato'];
+
+type ProjectRow = {
+  project: ProjectListItem;
+  style: StyleItem | undefined;
+  channelName: string | null;
+  /** Canal para o filtro: o id, ou NO_CHANNEL (sem canal, ou um canal que não está na lista carregada). */
+  channelKey: string;
+  /** Formato pelo estilo; null quando o estilo não é conhecido. */
+  format: 'short' | 'long' | null;
+  activeJob: Job | undefined;
+  failedJob: Job | undefined;
+  canceledJob: Job | undefined;
+  bucket: Exclude<ProjectFilter, 'todos'>;
+  haystack: string;
+};
+
+const projectsWord = (n: number) => (n === 1 ? 'projeto' : 'projetos');
 
 const jobTime = (job: Job) => Date.parse(job.created_at ?? '') || 0;
 
@@ -28,9 +78,14 @@ export const ProjectsPage: React.FC = () => {
   const jobs = useJobs();
   const { seen } = useSeenFailures();
 
+  // Filtros e ordem ficam no endereço (?filtro=, ?canal=, ?formato=, ?ordem=, ?q=): recarregar ou voltar de um projeto mantém a escolha.
   const [params, setParams] = useSearchParams();
   const rawFilter = params.get('filtro');
   const filter: ProjectFilter = isFilter(rawFilter) ? rawFilter : 'todos';
+  const rawFormat = params.get('formato');
+  const format: FormatFilter = isFormatFilter(rawFormat) ? rawFormat : 'todos';
+  const rawSort = params.get('ordem');
+  const sort: ProjectSort = isSort(rawSort) ? rawSort : 'recentes';
 
   const setParam = (key: string, value: string | null) =>
     setParams(
@@ -60,6 +115,12 @@ export const ProjectsPage: React.FC = () => {
 
   const styleById = useMemo(() => new Map((styles.data ?? []).map((s) => [s.style.id, s])), [styles.data]);
   const channelById = useMemo(() => new Map((channels.data ?? []).map((c) => [c.id, c.name])), [channels.data]);
+  const channelsLoaded = channels.data !== undefined;
+
+  // Um canal do endereço que não está na lista carregada (apagado, link antigo) vale "Todos os canais".
+  // Com a lista ainda carregando, o filtro já vale: ele só olha o id do canal de cada projeto.
+  const rawChannel = params.get('canal') ?? '';
+  const channel = !rawChannel || rawChannel === NO_CHANNEL || !channelsLoaded || channelById.has(rawChannel) ? rawChannel : '';
 
   // Por projeto: a tarefa em andamento (rodando antes de na fila) e a última tarefa, se ela falhou
   // (e o usuário ainda não viu a falha) ou foi cancelada.
@@ -81,7 +142,7 @@ export const ProjectsPage: React.FC = () => {
   const list = useMemo(() => projects.data ?? [], [projects.data]);
   const rows = useMemo(
     () =>
-      list.map((p) => {
+      list.map((p): ProjectRow => {
         const j = jobsByProject.get(p.id);
         const style = styleById.get(p.style_id);
         const channelName = p.channel_id ? (channelById.get(p.channel_id) ?? null) : null;
@@ -89,6 +150,9 @@ export const ProjectsPage: React.FC = () => {
           project: p,
           style,
           channelName,
+          // Canal fora da lista carregada: o cartão não mostra canal, então o filtro também o conta como "Sem canal".
+          channelKey: p.channel_id && (!channelsLoaded || channelById.has(p.channel_id)) ? p.channel_id : NO_CHANNEL,
+          format: style?.style.format.type ?? null,
           activeJob: j?.active,
           failedJob: j?.failed,
           canceledJob: j?.canceled,
@@ -96,24 +160,51 @@ export const ProjectsPage: React.FC = () => {
           haystack: normalize([p.title, style?.style.name ?? '', channelName ?? ''].join(' ')),
         };
       }),
-    [list, jobsByProject, styleById, channelById],
+    [list, jobsByProject, styleById, channelById, channelsLoaded],
   );
-
-  const counts = useMemo(() => {
-    const c: Record<ProjectFilter, number> = { todos: rows.length, esperando: 0, producao: 0, prontos: 0 };
-    for (const r of rows) c[r.bucket] += 1;
-    return c;
-  }, [rows]);
   const runningCount = rows.filter((r) => r.activeJob).length;
 
   // Cada palavra precisa aparecer, em qualquer ordem ("segredo farol" acha "O segredo do farol").
   const needle = normalize(deferredQuery);
-  const terms = needle.split(/\s+/).filter(Boolean);
-  const visible = rows.filter((r) => (filter === 'todos' || r.bucket === filter) && terms.every((t) => r.haystack.includes(t)));
-  const filtering = filter !== 'todos' || terms.length > 0;
+  const searching = needle !== '';
+
+  // Tudo numa passada: a lista visível (já na ordem escolhida) e as contagens de cada grupo de botões com os outros
+  // filtros aplicados, para o número no botão ser quantos projetos aparecem ao clicar nele.
+  const { visible, statusCounts, formatCounts } = useMemo(() => {
+    const terms = needle.split(/\s+/).filter(Boolean);
+    const byStatus: Record<ProjectFilter, number> = { todos: 0, esperando: 0, producao: 0, prontos: 0 };
+    const byFormat: Record<FormatFilter, number> = { todos: 0, short: 0, long: 0 };
+    const shown: ProjectRow[] = [];
+    for (const r of rows) {
+      if (channel && r.channelKey !== channel) continue;
+      if (!terms.every((t) => r.haystack.includes(t))) continue;
+      const inStatus = filter === 'todos' || r.bucket === filter;
+      const inFormat = format === 'todos' || r.format === format;
+      if (inFormat) {
+        byStatus.todos += 1;
+        byStatus[r.bucket] += 1;
+      }
+      if (inStatus) {
+        byFormat.todos += 1;
+        if (r.format) byFormat[r.format] += 1;
+      }
+      if (inStatus && inFormat) shown.push(r);
+    }
+    const compare = compareProjects(sort);
+    shown.sort((a, b) => compare(a.project, b.project));
+    return { visible: shown, statusCounts: byStatus, formatCounts: byFormat };
+  }, [rows, channel, needle, filter, format, sort]);
+
+  const activeFilters = [filter !== 'todos', channel !== '', format !== 'todos'].filter(Boolean).length;
+  const filtering = activeFilters > 0 || searching;
+  const countText = filtering
+    ? `${visible.length} de ${rows.length} ${projectsWord(rows.length)}`
+    : `${rows.length} ${projectsWord(rows.length)}`;
 
   const hasProjects = list.length > 0;
-  const firstLoad = projects.isLoading;
+  // Com ?formato= no endereço, a lista espera os estilos (é deles que vem o formato), em vez de piscar "nenhum projeto".
+  const waitingStyles = hasProjects && format !== 'todos' && styles.isPending;
+  const firstLoad = projects.isLoading || waitingStyles;
   // Vazio de fato (a lista carregou e não tem nada): o estado vazio já traz o próprio botão.
   const reallyEmpty = projects.isSuccess && !hasProjects;
 
@@ -124,19 +215,26 @@ export const ProjectsPage: React.FC = () => {
     </span>
   ) : null;
 
-  const showAll = () => {
+  // Tira todos os filtros (etapa, canal, formato e busca) e mantém a ordem. O botão some depois do clique: o foco vai para a busca.
+  const clearFilters = () => {
     setQuery('');
     setParams(
       (prev) => {
         const p = new URLSearchParams(prev);
-        p.delete('q');
-        p.delete('filtro');
+        for (const key of FILTER_PARAMS) p.delete(key);
         return p;
       },
       { replace: true },
     );
     focusSearch();
   };
+
+  const emptyHint =
+    format !== 'todos' && !styles.data
+      ? 'O formato vem do estilo de cada projeto, e a lista de estilos não carregou.'
+      : filter === 'esperando' && activeFilters === 1 && !searching
+        ? 'Nada esperando por você agora.'
+        : 'Tente outro termo ou outro filtro.';
 
   return (
     <Page>
@@ -203,61 +301,98 @@ export const ProjectsPage: React.FC = () => {
         </Empty>
       ) : null}
 
-      {hasProjects ? (
+      {hasProjects && !waitingStyles ? (
         <>
-          <div className="mb-4 flex flex-col gap-3 @4xl:flex-row @4xl:items-center @4xl:justify-between">
-            <div role="group" aria-label="Filtrar projetos por etapa" className="flex flex-wrap gap-1.5">
-              {FILTERS.map((f) => {
-                const pressed = filter === f.id;
-                const highlight = f.id === 'esperando' && counts.esperando > 0;
-                return (
-                  <button
-                    key={f.id}
-                    type="button"
-                    aria-pressed={pressed}
-                    title={f.hint}
-                    onClick={() => setParam('filtro', f.id === 'todos' ? null : f.id)}
-                    className={`inline-flex min-h-8 items-center gap-2 rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors ${
-                      pressed
-                        ? 'border-accent/60 bg-accent/15 text-fg'
-                        : 'border-line bg-card text-muted hover:border-line-strong hover:text-fg'
-                    }`}
-                  >
-                    {f.label}
-                    <span
-                      className={`min-w-5 rounded-md border px-1.5 text-center text-xs tabular-nums leading-5 ${
-                        highlight ? 'border-amber-300/35 bg-amber-300/10 font-semibold text-amber-200' : 'border-transparent bg-raised text-muted'
+          <div className="mb-4 flex flex-col gap-3">
+            <div className="flex flex-col gap-3 @4xl:flex-row @4xl:items-center @4xl:justify-between">
+              <div role="group" aria-label="Filtrar projetos por etapa" className="flex flex-wrap gap-1.5">
+                {FILTERS.map((f) => {
+                  const pressed = filter === f.id;
+                  const highlight = f.id === 'esperando' && statusCounts.esperando > 0;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      aria-pressed={pressed}
+                      title={f.hint}
+                      onClick={() => setParam('filtro', f.id === 'todos' ? null : f.id)}
+                      className={`inline-flex min-h-8 items-center gap-2 rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors ${
+                        pressed
+                          ? 'border-accent/60 bg-accent/15 text-fg'
+                          : 'border-line bg-card text-muted hover:border-line-strong hover:text-fg'
                       }`}
                     >
-                      {counts[f.id]}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-            <div className="relative w-full @4xl:max-w-xs">
-              <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-subtle" />
-              <Input
-                id={SEARCH_ID}
-                type="search"
-                value={query}
-                onChange={(e) => changeQuery(e.target.value)}
-                placeholder="Buscar por título, estilo ou canal"
-                aria-label="Buscar projetos"
-                className="w-full pl-8 pr-8 [&::-webkit-search-cancel-button]:hidden"
-              />
-              {query ? (
-                <IconButton
-                  label="Limpar busca"
-                  icon={X}
-                  size="sm"
-                  onClick={() => {
-                    changeQuery('');
-                    focusSearch();
-                  }}
-                  className="absolute right-1 top-1/2 -translate-y-1/2"
+                      {f.label}
+                      <span
+                        className={`min-w-5 rounded-md border px-1.5 text-center text-xs tabular-nums leading-5 ${
+                          highlight ? 'border-amber-300/35 bg-amber-300/10 font-semibold text-amber-200' : 'border-transparent bg-raised text-muted'
+                        }`}
+                      >
+                        {statusCounts[f.id]}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="relative w-full @4xl:max-w-xs">
+                <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-subtle" />
+                <Input
+                  id={SEARCH_ID}
+                  type="search"
+                  value={query}
+                  onChange={(e) => changeQuery(e.target.value)}
+                  placeholder="Buscar por título, estilo ou canal"
+                  aria-label="Buscar projetos"
+                  className="w-full pl-8 pr-8 [&::-webkit-search-cancel-button]:hidden"
                 />
-              ) : null}
+                {query ? (
+                  <IconButton
+                    label="Limpar busca"
+                    icon={X}
+                    size="sm"
+                    onClick={() => {
+                      changeQuery('');
+                      focusSearch();
+                    }}
+                    className="absolute right-1 top-1/2 -translate-y-1/2"
+                  />
+                ) : null}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-end gap-3">
+              <Field label="Canal" className="w-full @lg:w-56">
+                <Select value={channel} onChange={(e) => setParam('canal', e.target.value || null)} className="w-full">
+                  <option value="">Todos os canais</option>
+                  {(channels.data ?? []).map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                  {/* Canal do endereço com a lista de canais ainda carregando (ou sem carregar): o filtro já vale, só falta o nome. */}
+                  {channel && channel !== NO_CHANNEL && !channelsLoaded ? (
+                    <option value={channel}>{channels.isError ? 'Canal escolhido' : 'Carregando…'}</option>
+                  ) : null}
+                  <option value={NO_CHANNEL}>Sem canal</option>
+                </Select>
+              </Field>
+              <FieldGroup legend="Formato">
+                <SegmentedControl
+                  value={format}
+                  onChange={(id) => setParam('formato', id === 'todos' ? null : id)}
+                  // Sem a lista de estilos não dá para saber o formato: Shorts e Longos ficam sem número em vez de mostrar zero.
+                  options={FORMAT_FILTERS.map((f) => ({ ...f, count: f.id === 'todos' || styles.data ? formatCounts[f.id] : undefined }))}
+                />
+              </FieldGroup>
+              <Field label="Ordenar por" className="w-full @lg:w-60">
+                <Select value={sort} onChange={(e) => setParam('ordem', e.target.value === 'recentes' ? null : e.target.value)} className="w-full">
+                  {SORTS.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
             </div>
           </div>
 
@@ -279,9 +414,16 @@ export const ProjectsPage: React.FC = () => {
             />
           ) : null}
 
-          <p role="status" className="sr-only">
-            {filtering ? `${visible.length} ${visible.length === 1 ? 'projeto encontrado' : 'projetos encontrados'}` : ''}
-          </p>
+          <div className="mb-3 flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1">
+            <p role="status" className="text-[13px] tabular-nums text-muted">
+              {countText}
+            </p>
+            {filtering ? (
+              <Button variant="ghost" size="sm" icon={X} onClick={clearFilters}>
+                Limpar filtros
+              </Button>
+            ) : null}
+          </div>
 
           {visible.length ? (
             <ul className="grid grid-cols-1 gap-3 @2xl:grid-cols-2 @5xl:grid-cols-3">
@@ -303,14 +445,14 @@ export const ProjectsPage: React.FC = () => {
           ) : (
             <Empty
               icon={SearchX}
-              title={terms.length ? 'Nenhum projeto com essa busca' : 'Nenhum projeto neste filtro'}
+              title={searching ? 'Nenhum projeto com essa busca' : activeFilters > 1 ? 'Nenhum projeto com esses filtros' : 'Nenhum projeto neste filtro'}
               action={
-                <Button variant="secondary" onClick={showAll}>
+                <Button variant="secondary" onClick={clearFilters}>
                   Mostrar todos os projetos
                 </Button>
               }
             >
-              {filter === 'esperando' && !terms.length ? 'Nada esperando por você agora.' : 'Tente outro termo ou outro filtro.'}
+              {emptyHint}
             </Empty>
           )}
         </>

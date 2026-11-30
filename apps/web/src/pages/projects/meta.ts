@@ -138,6 +138,75 @@ export const normalize = (s: string) =>
     .trim();
 
 /* ------------------------------------------------------------------ */
+/* Canal, formato e ordem da lista                                     */
+/* ------------------------------------------------------------------ */
+
+/** Valor de ?canal= para os projetos sem canal (o mesmo da Agenda). */
+export const NO_CHANNEL = 'sem-canal';
+
+/** Formato pelo estilo do projeto. Com o estilo desconhecido (removido, lista sem carregar), o projeto só aparece em "Todos". */
+export type FormatFilter = 'todos' | 'short' | 'long';
+
+export const FORMAT_FILTERS: { id: FormatFilter; label: string }[] = [
+  { id: 'todos', label: 'Todos' },
+  { id: 'short', label: 'Shorts' },
+  { id: 'long', label: 'Longos' },
+];
+
+export const isFormatFilter = (v: string | null): v is FormatFilter => FORMAT_FILTERS.some((f) => f.id === v);
+
+export type ProjectSort = 'recentes' | 'antigos' | 'titulo' | 'etapa';
+
+/** Sem "criados recentemente": a lista da API traz só a data da última atualização, não a de criação. */
+export const SORTS: { id: ProjectSort; label: string }[] = [
+  { id: 'recentes', label: 'Atualizados recentemente' },
+  { id: 'antigos', label: 'Mais antigos' },
+  { id: 'titulo', label: 'Título (A–Z)' },
+  { id: 'etapa', label: 'Etapa' },
+];
+
+export const isSort = (v: string | null): v is ProjectSort => SORTS.some((s) => s.id === v);
+
+const STATUS_KEYS = Object.keys(STATUS_META);
+
+/**
+ * Posição do status na esteira, para ordenar por etapa: a etapa do selo (a mesma da trilha do cartão) e, na mesma
+ * etapa, a ordem de STATUS_META (o rascunho antes do roteiro para revisar). Status desconhecido vai para o fim.
+ */
+const stageRank = (status: string) =>
+  Object.hasOwn(STATUS_META, status) ? STATUS_META[status].step * STATUS_KEYS.length + STATUS_KEYS.indexOf(status) : Number.MAX_SAFE_INTEGER;
+
+const updatedTime = (p: ProjectListItem) => (p.updated_at ? Date.parse(p.updated_at) : NaN);
+
+/** Pela última atualização. Sem data (ou com data inválida) vai para o fim nas duas direções. */
+const byUpdated =
+  (direction: 1 | -1) =>
+  (a: ProjectListItem, b: ProjectListItem): number => {
+    const ta = updatedTime(a);
+    const tb = updatedTime(b);
+    if (Number.isNaN(ta) || Number.isNaN(tb)) return Number(Number.isNaN(ta)) - Number(Number.isNaN(tb));
+    return (ta - tb) * direction;
+  };
+
+const newestFirst = byUpdated(-1);
+
+/** Ordem de dicionário: sem diferença de acento e maiúscula, números pelo valor ("2" antes de "10"). */
+const titleOrder = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true });
+
+/** Aspas e outros sinais no começo não contam ("“Mãe, troquei de número”" fica no M). */
+const titleKey = (title: string) => title.replace(/^[^\p{L}\p{N}]+/u, '');
+
+const COMPARE: Record<ProjectSort, (a: ProjectListItem, b: ProjectListItem) => number> = {
+  recentes: newestFirst,
+  antigos: byUpdated(1),
+  titulo: (a, b) => titleOrder.compare(titleKey(a.title), titleKey(b.title)) || newestFirst(a, b),
+  etapa: (a, b) => stageRank(a.status) - stageRank(b.status) || newestFirst(a, b),
+};
+
+/** Comparador da ordem escolhida. No empate, o atualizado mais recentemente vem primeiro. */
+export const compareProjects = (sort: ProjectSort) => COMPARE[sort];
+
+/* ------------------------------------------------------------------ */
 /* Formato                                                             */
 /* ------------------------------------------------------------------ */
 
