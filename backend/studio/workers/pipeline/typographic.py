@@ -788,6 +788,10 @@ def _merge(state: _State, first: Scene, second: Scene, notes: list[str]) -> bool
         return False
     if any(s.span is None for s in state.doc.scenes_of(first.segment_id)):
         return False  # divisão antiga: juntar mudaria a fala das outras cenas do trecho
+    if state.seconds(first) + state.seconds(second) > STAGE_MAX_S + 1e-6:
+        # Sem material para quebrar o par (teto de reuso do acervo), fundir em cadeia fazia cartão de texto de ~50 s,
+        # que o `edit_plan` picava com um punch a cada 4 s. O par fica e sai no aviso (`_lock`).
+        return False
     label = _label(state, first)
     own = next((s for s in (first, second) if any(t.strip() for t in s.overlay_text.values())), None)
     try:
