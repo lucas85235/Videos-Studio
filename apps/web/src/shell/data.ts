@@ -7,6 +7,18 @@ export type ProjectIndexItem = { id: string; title: string; status: string };
 
 export const isActiveJob = (job: Job) => job.status === 'queued' || job.status === 'running';
 
+/** O job como está agora: o progresso chega pelo SSE no cache ['job', id]; a lista do projeto só muda com o estado. */
+export const useLiveJob = (job: Job | null | undefined): Job | null => {
+  const live = useQuery({
+    queryKey: ['job', job?.id ?? ''],
+    queryFn: () => api.get<Job>(`/api/jobs/${job!.id}`),
+    initialData: job ?? undefined,
+    enabled: Boolean(job && isActiveJob(job)),
+    refetchInterval: 4000,
+  });
+  return (job && live.data) || job || null;
+};
+
 /** Jobs recentes (mesma chave da página Projetos: o SSE mantém este cache vivo). */
 export const useJobs = () => {
   const { connected } = useBackendConnection();

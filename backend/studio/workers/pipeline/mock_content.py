@@ -300,6 +300,35 @@ def _op(op: str, **fields: Any) -> dict[str, Any]:
     return base
 
 
+def mock_scene_ai(ctx: dict[str, Any]) -> dict[str, Any]:
+    """Pedido à IA nas cenas (offline): preencher material quando o pedido fala em imagem, vídeo ou gameplay (ou no
+    "Ajustar tudo"); o resto vira as operações do `mock_edit`."""
+    instruction = _norm(ctx.get("instruction", ""))
+    scope = set(ctx.get("scope") or [])
+    scenes = [s for s in ctx.get("scenes") or [] if not s.get("locked") and (not scope or s["id"] in scope)]
+    out: dict[str, Any] = {"summary": "", "answer": None, "subjects": [], "fills": [], "texts": [], "remove_fx": [], "ops": []}
+    if ctx.get("fix") or any(k in instruction for k in ("imagens", "gameplay", "video", "preench")):
+        targets = [s for s in scenes if s.get("gap")] or (scenes if scope else [])
+        out["subjects"] = [{"id": "s1", "name": ctx.get("topic") or ctx.get("title") or "assunto", "kind": "game",
+                            "year": None, "search": ctx.get("title") or "assunto"}]
+        out["fills"] = [{"scene": s["n"], "subject": "s1", "prefer": "any", "look_for": "",
+                         "keep_card": s["kind"] in ("stat", "compare", "chart", "map", "quote")} for s in targets]
+        out["summary"] = f"Coloquei imagens do assunto em {len(targets)} cenas."
+        return out
+    if "meme" in instruction:
+        out["remove_fx"] = [{"scene": None, "type": "meme"}]
+        out["summary"] = "Tirei os memes."
+        return out
+    if "texto" in instruction:
+        out["texts"] = [{"scene": s["n"], "field": "headline", "text": ""} for s in scenes]
+        out["summary"] = "Tirei os textos da faixa."
+        return out
+    edit = mock_edit({"instruction": ctx.get("instruction", ""), "scene_ids": [s["id"] for s in ctx.get("scenes") or []],
+                      "segment_ids": [], "scope_scene_ids": list(scope)})
+    return {**out, "summary": edit.get("summary", ""), "ops": edit.get("ops", []),
+            "answer": None if edit.get("ops") else "Não entendi o pedido."}
+
+
 def mock_edit(ctx: dict[str, Any]) -> dict[str, Any]:
     instruction = _norm(ctx.get("instruction", ""))
     scenes: list[str] = ctx.get("scene_ids", [])

@@ -1,0 +1,238 @@
+import type { Page } from '@playwright/test';
+import { criarProjetoPelaApi, esperarApiQuieta, expect, test } from './apoio';
+
+// O modo simples (o padrão do app): menos telas na barra, a revisão das cenas com o vídeo tocando, o pedido à IA e o
+// "Ajustar tudo". O resto dos testes roda no avançado, com todos os painéis à vista. Offline: a IA é a de regras e as
+// lojas de jogos não respondem.
+test.use({ avancado: false });
+
+const FALA_1 = 'O gato viu o rato e o rato fugiu para o buraco da parede.';
+const FALA_2 = 'Depois disso a casa ficou em silêncio por muito tempo.';
+
+type Projeto = { doc: { scenes: { id: string; look: { brightness: number }; card: { headline: Record<string, string> } | null }[] }; project: { current_version: number }; jobs: { kind: string; status: string }[] };
+const projeto = async (page: Page, id: string) => (await (await page.request.get(`/api/projects/${id}`)).json()) as Projeto;
+
+/** Três cenas esperando a conferência (a parada das cenas ligada): nada foi narrado nem gerado ainda. */
+const comCenasPorAprovar = async (page: Page, tema: string) => {
+  const id = await criarProjetoPelaApi(page, tema);
+  const { doc } = (await (await page.request.get(`/api/projects/${id}`)).json()) as { doc: Record<string, unknown> & { primary_language: string } };
+  const lang = doc.primary_language;
+  const cena = (n: number, trecho: string, part: number, parts: number, span: number, extra: Record<string, unknown> = {}) => ({
+    id: `scn_${n}`,
+    segment_id: trecho,
+    part,
+    parts,
+    span,
+    visual: { prompt: `a quiet old house, picture ${n}`, seed: n },
+    ...extra,
+  });
+  const salvo = await page.request.put(`/api/projects/${id}/doc`, {
+    data: {
+      message: 'Cenas de teste',
+      doc: {
+        ...doc,
+        script_approved: true,
+        storyboard_approved: false,
+        segments: [
+          { id: 'seg_a', role: 'hook', text: { [lang]: FALA_1 } },
+          { id: 'seg_b', role: 'body', text: { [lang]: FALA_2 } },
+        ],
+        scenes: [
+          cena(1, 'seg_a', 0, 2, 5, { card: { headline: { [lang]: 'O RATO' } } }),
+          cena(2, 'seg_a', 1, 2, 9, { kind: 'text', visual: { type: 'none' }, overlay_text: { [lang]: 'buraco da parede' } }),
+          cena(3, 'seg_b', 0, 1, 10, { visual: { prompt: 'an empty house', seed: 3, ai_reason: 'conceito' } }),
+        ],
+      },
+    },
+  });
+  expect(salvo.ok(), await salvo.text()).toBeTruthy();
+  const portao = await page.request.patch(`/api/projects/${id}/settings`, { data: { gates: { storyboard: true } } });
+  expect(portao.ok(), await portao.text()).toBeTruthy();
+  return id;
+};
+
+const revisao = (page: Page) => page.getByRole('region', { name: 'Revisão das cenas' });
+const cenas = (page: Page) => revisao(page).getByRole('list', { name: 'Cenas' }).locator('> li');
+const caixa = (page: Page) => page.getByLabel('Peça uma mudança à IA');
+
+const abrir = async (page: Page, id: string) => {
+  await page.goto(`/projetos/${id}?aba=cenas`);
+  await expect(cenas(page)).toHaveCount(3, { timeout: 30_000 });
+};
+
+/** O job do tipo terminou. */
+const terminou = async (page: Page, id: string, kind: string) =>
+  expect
+    .poll(async () => (await projeto(page, id)).jobs.find((j) => j.kind === kind)?.status ?? 'nenhum', { timeout: 60_000, intervals: [500] })
+    .toBe('done');
+
+test('a barra mostra só o caminho do vídeo, e o resto está em "Mais telas"', async ({ page }) => {
+  await page.goto('/');
+  const barra = page.getByRole('complementary', { name: 'Barra lateral' });
+  for (const nome of ['Projetos', 'Ideias', 'Agenda', 'Meus vídeos', 'Canais', 'Configurações']) await expect(barra.getByRole('link', { name: new RegExp(`^${nome}`) })).toBeVisible();
+  await expect(barra.getByRole('link', { name: 'Radar' })).toHaveCount(0);
+  await barra.getByRole('button', { name: 'Mais telas' }).click();
+  await barra.getByRole('link', { name: 'Radar' }).click();
+  await expect(page).toHaveURL(/\/radar/);
+  // Abrir uma tela de lá mantém a lista aberta (a tela atual fica à vista).
+  await expect(barra.getByRole('link', { name: 'Radar' })).toHaveAttribute('aria-current', 'page');
+
+  await barra.getByRole('switch', { name: 'Modo avançado' }).click();
+  await expect(barra.getByText('Gestão', { exact: true })).toBeVisible();
+  await expect(barra.getByRole('button', { name: 'Mais telas' })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('switch', { name: 'Modo avançado' })).toHaveAttribute('aria-checked', 'true');
+  await page.getByRole('switch', { name: 'Modo avançado' }).click();
+  await expect(barra.getByText('Gestão', { exact: true })).toHaveCount(0);
+});
+
+test('a revisão das cenas cabe na tela, sem a parede de avisos, e já toca com som', async ({ page }) => {
+  const id = await comCenasPorAprovar(page, 'Revisão simples');
+  await abrir(page, id);
+  await expect(revisao(page).getByText('1. O gato viu o rato')).toBeVisible();
+  await expect(cenas(page).nth(1).getByText('Sem imagem')).toBeVisible();
+  for (const sumiu of ['Direção de arte deste vídeo', 'Cara de IA (antes de gastar cota)', 'Revisão da curadoria', 'Acervo de material real']) await expect(page.getByText(sumiu)).toHaveCount(0);
+  // A cena 1 é imagem de IA sem motivo e a 2 é só texto; a 3 tem motivo.
+  await expect(page.getByText('2 de 3 cenas ainda não mostram o assunto do vídeo')).toBeVisible();
+
+  // Tudo (vídeo, pedido, cenas e o aprovar) numa tela de 900 px, sem rolar a página.
+  const aprovar = page.getByRole('button', { name: 'Aprovar e gerar a prévia' });
+  await expect(aprovar).toBeInViewport();
+  await expect(caixa(page)).toBeInViewport();
+
+  // O som de rascunho sai sozinho: sem aprovar nada e sem gerar imagem.
+  await terminou(page, id, 'sound');
+  await expect(page.getByText('Gravando a narração')).toHaveCount(0);
+  const som = page.locator('audio[src*="mix"]').first();
+  await expect(som).toHaveCount(1);
+  await page.getByRole('button', { name: 'Tocar (espaço)' }).click();
+  await expect.poll(() => som.evaluate((el: HTMLAudioElement) => !el.paused && !el.muted && el.currentTime > 0.2), { timeout: 15_000 }).toBeTruthy();
+  const agora = await projeto(page, id);
+  expect(agora.jobs.some((j) => j.kind === 'preview')).toBeFalsy();
+  expect(agora.project.current_version).toBe(2); // o som não grava versão
+});
+
+test('a Timeline de um projeto por aprovar também toca, e sem avisos técnicos', async ({ page }) => {
+  const id = await comCenasPorAprovar(page, 'Timeline com som');
+  await page.goto(`/projetos/${id}/timeline`);
+  await expect(page.locator('[data-scene="scn_1"]')).toBeVisible({ timeout: 30_000 });
+  await terminou(page, id, 'sound');
+  await expect(page.locator('audio[src*="mix"]').first()).toHaveCount(1);
+  await expect(page.getByRole('link', { name: 'Aprovar as cenas' })).toBeVisible();
+  await expect(page.getByRole('complementary', { name: 'Detalhes' }).getByText(/^Avisos \(/)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Ajustar tudo' })).toBeVisible();
+});
+
+test('pedir em texto muda a cena, diz o que fez e dá para desfazer', async ({ page }) => {
+  const id = await comCenasPorAprovar(page, 'Pedido em texto');
+  await abrir(page, id);
+  await caixa(page).fill('deixa a cena 1 mais escura');
+  await caixa(page).press('Enter');
+  const feito = page.getByRole('status').filter({ hasText: 'Desfazer' });
+  await expect(feito).toBeVisible({ timeout: 60_000 });
+  await expect(caixa(page)).toHaveValue('');
+  expect((await projeto(page, id)).doc.scenes.find((s) => s.id === 'scn_1')!.look.brightness).toBeLessThan(0);
+
+  await feito.getByRole('button', { name: 'Desfazer' }).click();
+  await expect(feito).toHaveCount(0);
+  expect((await projeto(page, id)).doc.scenes.find((s) => s.id === 'scn_1')!.look.brightness).toBe(0);
+});
+
+test('o pedido pode valer só para a cena que está na tela', async ({ page }) => {
+  const id = await comCenasPorAprovar(page, 'Só esta cena');
+  await abrir(page, id);
+  await cenas(page).nth(2).getByRole('button').first().click();
+  const so = page.getByRole('button', { name: 'Só na cena 3' });
+  await so.click();
+  await expect(so).toHaveAttribute('aria-pressed', 'true');
+  await caixa(page).fill('mais clara');
+  await page.getByRole('button', { name: 'Fazer', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Desfazer' })).toBeVisible({ timeout: 60_000 });
+  const { doc } = await projeto(page, id);
+  expect(doc.scenes.map((s) => s.look.brightness > 0)).toEqual([false, false, true]);
+});
+
+test('os pedidos prontos escrevem na caixa, e "tire os memes" não manda nada sozinho', async ({ page }) => {
+  const id = await comCenasPorAprovar(page, 'Pedidos prontos');
+  await abrir(page, id);
+  await page.getByRole('button', { name: 'Tire os memes' }).click();
+  await expect(caixa(page)).toHaveValue('Tire os memes');
+  await expect(caixa(page)).toBeFocused();
+  await esperarApiQuieta(page);
+  expect((await projeto(page, id)).jobs.some((j) => j.kind === 'scene_ai')).toBeFalsy();
+  // Pedido vazio não vai.
+  await caixa(page).fill('  ');
+  await expect(page.getByRole('button', { name: 'Fazer', exact: true })).toBeDisabled();
+});
+
+test('"Ajustar tudo" sem material achado não estraga nada e diz por quê', async ({ page }) => {
+  const id = await comCenasPorAprovar(page, 'Ajuste sem rede');
+  await abrir(page, id);
+  await page.getByRole('button', { name: 'Ajustar tudo' }).click();
+  await terminou(page, id, 'scene_ai');
+  await expect(page.getByText('Não consegui mudar nada com o que achei.')).toBeVisible();
+  await page.getByText(/observaç/).click();
+  await expect(page.getByText(/não achei imagem que servisse/)).toBeVisible();
+  expect((await projeto(page, id)).project.current_version).toBe(2);
+});
+
+test('clicar na cena leva o vídeo até ela e oferece trocar a imagem', async ({ page }) => {
+  const id = await comCenasPorAprovar(page, 'Trocar imagem');
+  await abrir(page, id);
+  const terceira = cenas(page).nth(2);
+  await terceira.getByRole('button').first().click();
+  await expect(terceira.getByRole('button', { name: 'Trocar imagem' })).toBeVisible();
+  await expect(cenas(page).nth(0).getByRole('button', { name: 'Trocar imagem' })).toHaveCount(0);
+  await terceira.getByRole('button', { name: 'Trocar imagem' }).click();
+  const janela = page.getByRole('dialog', { name: 'Trocar a imagem da cena 3' });
+  await expect(janela.getByText('O app ainda não achou material para este vídeo.')).toBeVisible();
+  await janela.getByRole('button', { name: 'Meus vídeos' }).click();
+  await expect(janela.getByText('Você ainda não enviou vídeos')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(janela).toHaveCount(0);
+  await expect(terceira.getByRole('link', { name: 'Editar na Timeline' })).toHaveAttribute('href', `/projetos/${id}/timeline?cena=scn_3`);
+});
+
+test('as opções avançadas continuam lá, e aprovar segue para a prévia', async ({ page }) => {
+  test.setTimeout(180_000);
+  const id = await comCenasPorAprovar(page, 'Aprovar no simples');
+  await abrir(page, id);
+  await page.getByText('Opções avançadas').click();
+  await expect(page.getByText('Acervo de material real')).toBeVisible();
+  await page.getByText('Opções avançadas').click();
+  await expect(page.getByText('Acervo de material real')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Aprovar e gerar a prévia' }).click();
+  await terminou(page, id, 'autopilot');
+  await page.getByRole('tab', { name: /Prévia/ }).click();
+  await expect(caixa(page)).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Cortes' })).toHaveCount(0);
+});
+
+test('o roteiro tem um pedido à IA que muda a fala e desfaz', async ({ page }) => {
+  const id = await comCenasPorAprovar(page, 'Pedido no roteiro');
+  await page.route('**/edit/propose', (route) =>
+    route.fulfill({
+      json: {
+        summary: 'Encurtei a segunda frase.',
+        ops: [
+          { op: 'update_segment_text', segment_id: 'seg_b', lang: 'pt-BR', text: 'Depois, silêncio.', reason: '' },
+          { op: 'set_scene_look', scene_id: 'scn_1', brightness: 0.5, reason: '' },
+        ],
+        rejected: [],
+        estimate: null,
+        provider: 'mock',
+        base_version: 2,
+      },
+    }),
+  );
+  await page.goto(`/projetos/${id}?aba=roteiro`);
+  await page.getByLabel('Peça uma mudança no roteiro').fill('encurte a segunda frase');
+  await page.getByRole('button', { name: 'Fazer', exact: true }).click();
+  await expect(page.getByText('Encurtei a segunda frase.')).toBeVisible();
+  await expect(page.getByText('Depois, silêncio.')).toBeVisible();
+  // Só a fala muda por aqui: o resto da proposta não entra.
+  expect((await projeto(page, id)).doc.scenes[0].look.brightness).toBe(0);
+  await page.getByRole('button', { name: 'Desfazer' }).click();
+  await expect(page.getByText(FALA_2)).toBeVisible();
+});

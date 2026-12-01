@@ -4,12 +4,16 @@ import { ArrowLeft, Clapperboard, Images, LayoutGrid, MonitorPlay, Redo2, Slider
 import React, { useCallback, useEffect, useRef } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError, type ProjectDetail } from '../../api';
-import type { AudioStale, EditorView } from '../../apiEditor';
+import type { AudioStale, EditorView, SceneAiResult } from '../../apiEditor';
 import { usePageTitle } from '../../documentTitle';
 import { Button, buttonClass, Empty, ErrorBox, IconButton, Loading, Page, Spinner, useConfirm } from '../../ui';
+import { useAdvanced } from '../../shell/advanced';
+import { useLiveJob } from '../../shell/data';
 import { EditPanel } from '../project/delivery/EditPanel';
+import { isActive } from '../project/core/model';
 import { LangSwitcher } from '../project/delivery/shared';
 import { PROJECT_TAB_SLUGS } from '../project/types';
+import { AskBox, useAskRunning } from '../scenes/AskAi';
 import { useActions } from './actions';
 import { Bin } from './Bin';
 import './editor.css';
@@ -34,6 +38,7 @@ const STALE: Record<AudioStale, string> = {
 
 const SoundChip: React.FC = () => {
   const { sound, view, refreshSound, checkCost, projectId } = useEditor();
+  const job = useLiveJob(sound.kind === 'running' ? sound.job : null);
   const confirm = useConfirm();
   const why = [
     ...view.audio.stale.map((s) => STALE[s]),
@@ -41,18 +46,26 @@ const SoundChip: React.FC = () => {
     ...(view.pending.background ? ['vídeo de fundo por preparar'] : []),
   ].join('; ');
   const chip = 'inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded-lg border px-2 text-xs whitespace-nowrap';
-  if (sound.kind === 'running')
+  if (sound.kind === 'running') {
+    const now = job ?? sound.job;
     return (
-      <span className={`${chip} border-line-strong text-muted`} title={sound.job.message}>
+      <span className={`${chip} border-line-strong text-muted`} title={now.message}>
         <Spinner />
-        {sound.job.kind === 'preview' ? 'Atualizando' : 'Trabalhando'} {Math.round(sound.job.progress * 100)}%
+        {now.kind === 'sound' ? 'Gravando o som' : now.kind === 'preview' ? 'Atualizando' : 'Trabalhando'} {Math.round(now.progress * 100)}%
       </span>
     );
+  }
   if (sound.kind === 'ok')
     return (
       <span className={`${chip} border-line text-muted max-md:hidden`} title="A imagem e o som da tela são os do vídeo de agora">
         <span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-400" />
         Tudo em dia
+      </span>
+    );
+  if (sound.kind === 'gate' && sound.soon)
+    return (
+      <span className={`${chip} border-line text-muted max-md:hidden`} title="A narração de rascunho (voz local, grátis) está para sair">
+        <Spinner />O som sai em instantes
       </span>
     );
   if (sound.kind === 'gate')
@@ -101,6 +114,7 @@ const AskPanel: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const index = view.scenes.findIndex((s) => s.id === id);
   const current = index >= 0 ? { index, id: view.scenes[index].id, total: view.scenes.length } : null;
   const box = useRef<HTMLDivElement>(null);
+  const advanced = useAdvanced();
   useEffect(() => {
     box.current?.querySelector('textarea')?.focus();
   }, []);
@@ -119,6 +133,10 @@ const AskPanel: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         <h2 className="text-sm font-bold">Pedir à IA</h2>
         <IconButton size="sm" label="Fechar" icon={X} onClick={onClose} />
       </div>
+      <AskBox detail={detail} scene={current ? { id: current.id, n: current.index + 1 } : null} />
+      {advanced ? (
+        <details>
+          <summary className="cursor-pointer text-xs text-muted hover:text-fg">Ver a proposta antes de aplicar</summary>
       <EditPanel
         detail={detail}
         lang={lang}
@@ -132,6 +150,8 @@ const AskPanel: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         onSeekScene={(k) => view.scenes[k] && clock.seek(view.scenes[k].t)}
         goTo={(tab) => navigate(`/projetos/${view.project_id}?aba=${PROJECT_TAB_SLUGS[tab]}`)}
       />
+        </details>
+      ) : null}
     </div>
   );
 };
@@ -143,6 +163,24 @@ const AskPanel: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 const TopBar: React.FC = () => {
   const ed = useEditor();
   const { asking, setAsking } = ed;
+  const running = useAskRunning(ed.detail);
+  // O pedido terminou com o painel fechado: o que ele fez aparece em cima do vídeo, com o Desfazer.
+  const asked = useRef<string | null>(null);
+  const { jobs } = ed.detail;
+  const { notify } = ed;
+  useEffect(() => {
+    if (running) {
+      asked.current = running.id;
+      return;
+    }
+    const job = asked.current ? jobs.find((j) => j.id === asked.current) : undefined;
+    if (!job || isActive(job)) return;
+    asked.current = null;
+    if (asking) return;
+    const result = job.result as SceneAiResult | null;
+    if (job.status === 'failed') notify({ tone: 'bad', title: 'O pedido à IA não deu certo', description: job.error ?? undefined });
+    else if (job.status === 'done' && result?.summary) notify({ tone: result.version ? 'good' : 'info', title: result.summary, undo: Boolean(result.version), ms: 12_000 });
+  }, [running, jobs, asking, notify]);
   const back = `/projetos/${ed.projectId}`;
   return (
     <header className="ed-top relative flex items-center gap-2 border-b border-line bg-panel px-2.5">
@@ -162,8 +200,15 @@ const TopBar: React.FC = () => {
       <IconButton size="sm" label="Desfazer (Ctrl+Z)" icon={Undo2} disabled={!ed.canUndo || Boolean(ed.blocked)} onClick={ed.undo} />
       <IconButton size="sm" label="Refazer (Ctrl+Y)" icon={Redo2} disabled={!ed.canRedo || Boolean(ed.blocked)} onClick={ed.redo} />
       <SoundChip />
-      <Button size="sm" icon={Wand2} aria-expanded={asking} onClick={() => setAsking(!asking)} className="shrink-0 max-md:hidden">
-        Pedir à IA
+      <Button size="sm" icon={running ? undefined : Wand2} aria-expanded={asking} onClick={() => setAsking(!asking)} className="shrink-0 tabular-nums max-md:hidden">
+        {running ? (
+          <span className="inline-flex items-center gap-1.5">
+            <Spinner />
+            IA {Math.round(running.progress * 100)}%
+          </span>
+        ) : (
+          'Pedir à IA'
+        )}
       </Button>
       <Link to={`${back}?aba=video`} className={`${buttonClass({ variant: 'primary', size: 'sm' })} shrink-0 max-sm:hidden`}>
         <MonitorPlay size={14} aria-hidden="true" />

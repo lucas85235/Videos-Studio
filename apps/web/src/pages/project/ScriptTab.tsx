@@ -38,6 +38,9 @@ import {
 } from '../../ui';
 import { approveKey, useApproving, useJobStarting, useStartJob } from '../ProjectPage';
 import { useFactCheck } from './script/factcheck';
+import { useAdvanced } from '../../shell/advanced';
+import { MoreOptions } from '../../shell/MoreOptions';
+import { ScriptAsk, type ScriptIdea } from '../scenes/ScriptAsk';
 import { FactCheckPanel } from './script/FactCheckPanel';
 import { LessonsUsedPanel } from './script/LessonsUsedPanel';
 import {
@@ -190,6 +193,7 @@ const SegmentCard: React.FC<{
       : hasAnyDraft
         ? 'Salve as alterações deste trecho antes de travar'
         : 'Travar: o agente de edição deixa de alterar este trecho e a edição manual fica bloqueada. A tradução automática também substitui o texto traduzido.';
+  const advanced = useAdvanced();
   return (
     <Card className={`flex flex-col gap-2 p-3 ${draft ? 'border-amber-300/45!' : ''}`}>
       <div className="flex flex-wrap items-center gap-1.5">
@@ -199,7 +203,7 @@ const SegmentCard: React.FC<{
         {seg.chapter ? <Badge>{seg.chapter}</Badge> : null}
         {seg.speaker !== 'narrator' ? <Badge tone="info">Voz: {seg.speaker}</Badge> : null}
         {seconds > 0 ? <span className="text-xs tabular-nums text-subtle">~{formatDuration(seconds)}</span> : null}
-        {longHook ? (
+        {longHook && advanced ? (
           <Badge tone="warn" icon={TriangleAlert} title={`O estilo pede um gancho de até ${formatDuration(hookMax ?? 0)}`}>
             Gancho longo
           </Badge>
@@ -327,6 +331,7 @@ export const ScriptTab: React.FC<{ detail: ProjectDetail; busy: boolean } & TabN
   // A checagem de fatos não regrava o documento (pode levar até 30 min com busca web): não trava o roteiro.
   const busy = pageBusy && detail.jobs.some((j) => isActive(j) && j.kind !== 'factcheck');
   const { doc, style } = detail;
+  const advanced = useAdvanced();
   const client = useQueryClient();
   const confirm = useConfirm();
   const startJob = useStartJob(doc.id);
@@ -641,9 +646,100 @@ export const ScriptTab: React.FC<{ detail: ProjectDetail; busy: boolean } & TabN
     );
   }
 
+  // Roteiro ou gancho comprido demais: um botão resolve (antes era só o aviso "corte alguns trechos").
+  const maxS = style?.format?.duration?.max_s ?? null;
+  const ideas: ScriptIdea[] = [];
+  if (maxS && seconds > maxS) {
+    const goal = Math.round(maxS * 0.95);
+    ideas.push({
+      label: `Encurtar para ${formatDuration(goal)}`,
+      instruction: `Encurte o roteiro: hoje ele dura uns ${Math.round(seconds)} segundos e precisa durar no máximo ${goal} (cerca de ${Math.floor(words * ((maxS * 0.93) / seconds))} palavras no total). Mantenha o gancho, os fatos principais e a última frase.`,
+      strong: true,
+    });
+  }
+  const hook = doc.segments.find((s) => s.role === 'hook' && !s.locked);
+  if (hook && hookMax && estimateSeconds(style, lang, [hook.text[lang] ?? '']) > hookMax + 0.5)
+    ideas.push({
+      label: 'Encurtar o gancho',
+      instruction: `Encurte o trecho do gancho (${hook.id}): ele precisa durar no máximo ${Math.round(hookMax)} segundos. Mantenha a frase mais forte.`,
+      strong: true,
+    });
+  const askBlocked = changed ? 'Salve ou descarte as alterações primeiro.' : docBusy ? DOC_BUSY_REASON : null;
+  const extras = (
+    <>
+        <Section title="Outras ações do roteiro">
+          <div className="-mx-1 flex flex-col items-stretch gap-1">
+            <Button
+              variant="ghost"
+              icon={Wand2}
+              busy={jobBusy('script', 'more')}
+              disabled={jobsBlocked && !jobBusy('script', 'more')}
+              title={busy ? BUSY_REASON : undefined}
+              onClick={() => void regenerate()}
+              className="justify-start"
+            >
+              Gerar outro roteiro
+            </Button>
+            {otherLangs.length ? (
+              <Button
+                variant="ghost"
+                icon={Languages}
+                busy={jobBusy('translate', 'more')}
+                disabled={jobsBlocked && !jobBusy('translate', 'more')}
+                title={busy ? BUSY_REASON : undefined}
+                onClick={() => void translate(otherLangs, 'more')}
+                className="justify-start"
+              >
+                Traduzir para os outros idiomas
+              </Button>
+            ) : null}
+            <Button
+              variant="ghost"
+              icon={LayoutGrid}
+              busy={jobBusy('storyboard', 'more')}
+              disabled={jobsBlocked && !jobBusy('storyboard', 'more')}
+              title={busy ? BUSY_REASON : undefined}
+              onClick={() => void redoStoryboard()}
+              className="justify-start"
+            >
+              {doc.scenes.length ? 'Refazer as cenas' : !doc.script_approved && gateScript ? 'Criar as cenas sem aprovar' : 'Criar as cenas'}
+            </Button>
+          </div>
+          <p className="text-[13px] text-subtle">{busy ? BUSY_REASON : 'Estas ações usam o Claude.'}</p>
+          <ErrorBox error={jobError('more')} title="Não foi possível iniciar" />
+        </Section>
+
+        <FactCheckPanel detail={detail} lang={lang} busy={busy} />
+
+        <LessonsUsedPanel detail={detail} />
+
+        {doc.sources.length ? (
+          <Section title="Fontes">
+            <ul className="flex flex-col gap-2 text-[13px]">
+              {doc.sources.map((s, i) => (
+                <li key={`${s.title}-${i}`}>
+                  {s.url ? (
+                    <a className="inline-flex items-start gap-1 text-sky-300 hover:underline" href={s.url} target="_blank" rel="noreferrer">
+                      {s.title}
+                      <ExternalLink size={12} aria-hidden="true" className="mt-1 shrink-0" />
+                      <span className="sr-only">(abre em nova aba)</span>
+                    </a>
+                  ) : (
+                    <span className="text-fg">{s.title}</span>
+                  )}
+                  {s.note ? <span className="text-subtle"> · {s.note}</span> : null}
+                </li>
+              ))}
+            </ul>
+          </Section>
+        ) : null}
+    </>
+  );
+
   return (
     <div className="grid items-start gap-4 @5xl:grid-cols-[minmax(0,1fr)_300px]">
       <div className="flex min-w-0 flex-col gap-3">
+        {!advanced && lang === doc.primary_language && !writing ? <ScriptAsk detail={detail} lang={lang} blocked={askBlocked} ideas={ideas} /> : null}
         {writing ? (
           <div role="status" className="flex items-center gap-2 rounded-lg border border-sky-400/35 bg-sky-400/10 px-3 py-2 text-sm text-sky-100">
             <Spinner className="text-sky-300" />
@@ -820,74 +916,16 @@ export const ScriptTab: React.FC<{ detail: ProjectDetail; busy: boolean } & TabN
           <ErrorBox error={approve.error} title="Não foi possível aprovar" />
         </Section>
 
-        <BriefCard detail={detail} />
+        {advanced ? <BriefCard detail={detail} /> : null}
 
-        <Section title="Outras ações do roteiro">
-          <div className="-mx-1 flex flex-col items-stretch gap-1">
-            <Button
-              variant="ghost"
-              icon={Wand2}
-              busy={jobBusy('script', 'more')}
-              disabled={jobsBlocked && !jobBusy('script', 'more')}
-              title={busy ? BUSY_REASON : undefined}
-              onClick={() => void regenerate()}
-              className="justify-start"
-            >
-              Gerar outro roteiro
-            </Button>
-            {otherLangs.length ? (
-              <Button
-                variant="ghost"
-                icon={Languages}
-                busy={jobBusy('translate', 'more')}
-                disabled={jobsBlocked && !jobBusy('translate', 'more')}
-                title={busy ? BUSY_REASON : undefined}
-                onClick={() => void translate(otherLangs, 'more')}
-                className="justify-start"
-              >
-                Traduzir para os outros idiomas
-              </Button>
-            ) : null}
-            <Button
-              variant="ghost"
-              icon={LayoutGrid}
-              busy={jobBusy('storyboard', 'more')}
-              disabled={jobsBlocked && !jobBusy('storyboard', 'more')}
-              title={busy ? BUSY_REASON : undefined}
-              onClick={() => void redoStoryboard()}
-              className="justify-start"
-            >
-              {doc.scenes.length ? 'Refazer as cenas' : !doc.script_approved && gateScript ? 'Criar as cenas sem aprovar' : 'Criar as cenas'}
-            </Button>
-          </div>
-          <p className="text-[13px] text-subtle">{busy ? BUSY_REASON : 'Estas ações usam o Claude.'}</p>
-          <ErrorBox error={jobError('more')} title="Não foi possível iniciar" />
-        </Section>
-
-        <FactCheckPanel detail={detail} lang={lang} busy={busy} />
-
-        <LessonsUsedPanel detail={detail} />
-
-        {doc.sources.length ? (
-          <Section title="Fontes">
-            <ul className="flex flex-col gap-2 text-[13px]">
-              {doc.sources.map((s, i) => (
-                <li key={`${s.title}-${i}`}>
-                  {s.url ? (
-                    <a className="inline-flex items-start gap-1 text-sky-300 hover:underline" href={s.url} target="_blank" rel="noreferrer">
-                      {s.title}
-                      <ExternalLink size={12} aria-hidden="true" className="mt-1 shrink-0" />
-                      <span className="sr-only">(abre em nova aba)</span>
-                    </a>
-                  ) : (
-                    <span className="text-fg">{s.title}</span>
-                  )}
-                  {s.note ? <span className="text-subtle"> · {s.note}</span> : null}
-                </li>
-              ))}
-            </ul>
-          </Section>
-        ) : null}
+        {advanced ? (
+          extras
+        ) : (
+          <MoreOptions label="Mais opções (tema, outro roteiro, checagem, fontes)">
+            <BriefCard detail={detail} />
+            {extras}
+          </MoreOptions>
+        )}
       </div>
     </div>
   );

@@ -25,6 +25,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, ApiError, type Job, type ProjectDetail } from '../api';
 import { usePageTitle } from '../documentTitle';
 import { langLabel } from '../labels';
+import { useAdvanced } from '../shell/advanced';
 import { useSeenFailures } from '../shell/data';
 import { CharactersSheet } from './characters/CharactersSheet';
 import { formatLabel, statusMeta } from './projects/meta';
@@ -220,6 +221,7 @@ export const ProjectPage: React.FC = () => {
   const { markSeen } = useSeenFailures();
   const { dismissed, dismiss } = useDismissedFailures();
   const [searchParams, setSearchParams] = useSearchParams();
+  const advanced = useAdvanced();
   const [editingTitle, setEditingTitle] = useState(false);
   const [charactersOpen, setCharactersOpen] = useState(false);
   const [pinnedTab, setPinnedTab] = useState<{ id: string; tab: ProjectTab } | null>(null);
@@ -443,7 +445,29 @@ export const ProjectPage: React.FC = () => {
   const fmt = style?.format ? formatLabel(style.format) : null;
   const status = statusMeta(row.status, { packageGate: row.settings.gates?.package === true });
 
-  const meta = (
+  const duration = built?.duration ?? estimate;
+  // No simples, uma linha só: o estado, o estilo e quanto dura (sem selos de idioma e de formato).
+  const meta = !advanced ? (
+    <span className="flex flex-wrap items-center gap-x-1.5 text-[13px] text-subtle">
+      <span className="text-muted">{status.label}</span>
+      {style ? (
+        <>
+          <span aria-hidden="true">·</span>
+          <Link to={`/estilos/${doc.style_id}`} className="rounded-sm hover:text-fg" title="Abrir o estilo">
+            {style.name}
+          </Link>
+        </>
+      ) : (
+        <span className="text-amber-200">· Estilo removido</span>
+      )}
+      {duration ? (
+        <span className="tabular-nums">
+          · {built?.duration ? '' : '~'}
+          {formatDuration(duration)}
+        </span>
+      ) : null}
+    </span>
+  ) : (
     <>
       <Badge tone={status.tone}>{status.label}</Badge>
       {style ? (
@@ -490,16 +514,18 @@ export const ProjectPage: React.FC = () => {
     titleEditing ? null : (
       <>
         <IconButton label="Renomear o vídeo" icon={Pencil} data-title-pencil="" onClick={openTitleEditor} />
-        <AutomationMenu
-          detail={data}
-          gates={gateValues}
-          busy={busy}
-          onGate={(gate, value) => gates.mutate({ [gate]: value })}
-          gatePending={gates.isPending}
-          gateError={gates.error}
-          onAutopilot={() => start('autopilot', {})}
-          autopilotBusy={startJob.isPending && startJob.variables?.kind === 'autopilot'}
-        />
+        {advanced ? (
+          <AutomationMenu
+            detail={data}
+            gates={gateValues}
+            busy={busy}
+            onGate={(gate, value) => gates.mutate({ [gate]: value })}
+            gatePending={gates.isPending}
+            gateError={gates.error}
+            onAutopilot={() => start('autopilot', {})}
+            autopilotBusy={startJob.isPending && startJob.variables?.kind === 'autopilot'}
+          />
+        ) : null}
         <Popover label="Mais ações" icon={MoreHorizontal} iconOnly variant="ghost" align={where === 'row' ? 'left' : 'right'} panelClassName="w-72 p-1.5">
           {(close) => (
             <div className="flex flex-col">
@@ -600,7 +626,7 @@ export const ProjectPage: React.FC = () => {
     { id: 'timeline', label: 'Timeline', icon: SquareChartGantt, disabled: !doc.scenes.length, manual: true },
     {
       id: 'preview',
-      label: tabLabel('Prévia e edição', 'Prévia'),
+      label: advanced ? tabLabel('Prévia e edição', 'Prévia') : 'Prévia',
       icon: MonitorPlay,
       badge:
         data.outputs.preview && doc.scenes.length && !previewApprovedFresh && !finalFresh ? (
@@ -612,7 +638,7 @@ export const ProjectPage: React.FC = () => {
     },
     {
       id: 'output',
-      label: tabLabel('Vídeo e publicação', 'Vídeo'),
+      label: advanced ? tabLabel('Vídeo e publicação', 'Vídeo') : 'Vídeo',
       icon: Film,
       badge: finalFresh ? (
         <>
@@ -655,7 +681,7 @@ export const ProjectPage: React.FC = () => {
           ) : undefined
         }
         // Só "Projetos": o título do vídeo já é o <h1> logo abaixo (repeti-lo gastava uma linha no celular).
-        breadcrumb={[{ label: 'Projetos', to: '/' }]}
+        breadcrumb={advanced ? [{ label: 'Projetos', to: '/' }] : undefined}
         meta={meta}
         actions={titleEditing ? null : <div className="hidden items-center gap-2 sm:flex">{headerActions('header')}</div>}
       />
@@ -675,6 +701,7 @@ export const ProjectPage: React.FC = () => {
       ) : null}
 
       <NextStepBanner
+        simple={!advanced}
         detail={data}
         tab={tab}
         goTo={goTo}
@@ -712,7 +739,8 @@ export const ProjectPage: React.FC = () => {
         />
       ) : null}
 
-      {warnings.length ? (
+      {/* Os avisos do estilo (memes virais, origem do material) ficam na tela dele: aqui eram uma faixa fixa em toda aba. */}
+      {warnings.length && (advanced || !style) ? (
         <div role="note" className="mb-6 flex gap-3 rounded-lg border border-amber-300/35 bg-amber-300/10 p-3 text-sm">
           <TriangleAlert size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-amber-200" />
           <ul className="flex flex-col gap-1 text-amber-100">

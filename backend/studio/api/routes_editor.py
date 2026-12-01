@@ -77,9 +77,10 @@ def _stamp(path: Path) -> tuple[int, int] | None:
 
 
 def _signature(project_id: str, lang: str, version: int) -> tuple[Any, ...]:
-    """O que faz o rascunho guardado não valer mais: versão nova, prévia nova ou acervo novo."""
+    """O que faz o rascunho guardado não valer mais: versão nova, prévia ou som novos, ou acervo novo."""
     settings = get_settings()
-    return (version, _stamp(settings.outputs_dir / project_id / lang / "timeline.json"),
+    out = settings.outputs_dir / project_id / lang
+    return (version, _stamp(out / draft_mod.SAVED_FILE), _stamp(out / draft_mod.SOUND_FILE),
             _stamp(settings.data_dir / "uploads" / project_id / "pool.json"))
 
 

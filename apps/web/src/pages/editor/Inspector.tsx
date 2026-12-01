@@ -6,7 +6,9 @@ import { type LibraryMusic, MOOD_LABELS, api } from '../../api';
 import { type EditorMaterial, type EditorScene, type EditorShot, type TextKey, thumbUrl } from '../../apiEditor';
 import { useQuery } from '@tanstack/react-query';
 import { CAMERA_LABELS, label, ROLE_LABELS, SCENE_KIND_LABELS, SHOT_SOURCE_LABELS, TRANSITION_LABELS } from '../../labels';
+import { useAdvanced } from '../../shell/advanced';
 import { Badge, Button, IconButton, SegmentedControl, useConfirm } from '../../ui';
+import { GapBar } from '../scenes/AskAi';
 import { useActions } from './actions';
 import { AreaField, Choice, Fold, Row, Slider, TextField } from './fields';
 import {
@@ -56,6 +58,7 @@ const VideoPanel: React.FC = () => {
   const ed = useEditor();
   const { view, ix, select, clock, projectId } = ed;
   const warnings = useWarnings();
+  const advanced = useAdvanced();
   const share = provShare(ix);
   const shots = [...ix.shots.values()].reduce((n, list) => n + list.length, 0);
   const own = share.find((s) => s.prov === 'own')?.seconds ?? 0;
@@ -88,6 +91,7 @@ const VideoPanel: React.FC = () => {
           ))}
         </div>
       </section>
+      <GapBar detail={ed.detail} view={view} compact />
       {warnings.length ? (
         <section className="flex flex-col gap-1" aria-label="Avisos">
           <h3 className="text-xs font-semibold text-muted">Avisos ({warnings.length})</h3>
@@ -112,7 +116,7 @@ const VideoPanel: React.FC = () => {
           ))}
         </section>
       ) : null}
-      {view.warnings.length ? (
+      {view.warnings.length && advanced ? (
         <Fold title={`Notas da montagem (${view.warnings.length})`}>
           {view.warnings.map((w, k) => (
             <p key={k} className="text-muted">

@@ -741,11 +741,12 @@ def procedural_path(kind: str, store: Any = None) -> Path:
     """Arquivo do efeito procedural no cache (a mesma chave do `Builder.sfx_file` e da conferência de áudio)."""
     store = _store(store)
     h = hash_obj({"sfx": kind, "v": audio_mod.SFX_VERSION})
-    cached = store.lookup("sfx", h)
-    if cached:
-        return store.abs(cached["path"])
-    path = audio_mod.generate_sfx(kind, store.dir_for("sfx", h) / f"{kind}.wav")
-    store.save("sfx", h, {"path": store.rel(path), "files": [store.rel(path)]}, "procedural")
+    with store.building("sfx", h):
+        cached = store.lookup("sfx", h)
+        if cached:
+            return store.abs(cached["path"])
+        path = audio_mod.generate_sfx(kind, store.dir_for("sfx", h) / f"{kind}.wav")
+        store.save("sfx", h, {"path": store.rel(path), "files": [store.rel(path)]}, "procedural")
     return path
 
 
@@ -770,13 +771,14 @@ def prepared_path(item: SfxItem, store: Any = None) -> Path:
         return procedural_path(item.kind, store)
     store = _store(store)
     h = hash_obj({"sfx_lib": item.id, "prep": prep_key(item)})
-    cached = store.lookup("sfx_lib", h)
-    if cached:
-        return store.abs(cached["path"])
-    src = item.path()
-    assert src is not None
-    out = write_wav(store.dir_for("sfx_lib", h) / f"{item.id}.wav", prepare(decode(src), item.kind))
-    store.save("sfx_lib", h, {"path": store.rel(out), "files": [store.rel(out)]}, "library")
+    with store.building("sfx_lib", h):
+        cached = store.lookup("sfx_lib", h)
+        if cached:
+            return store.abs(cached["path"])
+        src = item.path()
+        assert src is not None
+        out = write_wav(store.dir_for("sfx_lib", h) / f"{item.id}.wav", prepare(decode(src), item.kind))
+        store.save("sfx_lib", h, {"path": store.rel(out), "files": [store.rel(out)]}, "library")
     return out
 
 

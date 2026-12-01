@@ -774,9 +774,13 @@ def run_storyboard(ctx: JobContext, payload: dict[str, Any], *, find_inline: boo
     service.update_settings(project_id, {"storyboard_review": {**review, "provider": provider, "version": version}})
     # Com a parada das cenas ligada, as cenas novas esperam a conferência (storyboard() zera a aprovação).
     service.set_status(project_id, SCENES_REVIEW_STATUS if _gates(project_id).get("storyboard", False) else "storyboard")
-    _prefetch_media(ctx, new_doc, style)
     result = {"version": version, "provider": provider, "scenes": counts["scenes"], "new_images": counts["new_images"],
               "reused": counts["reused"], "cards": counts["cards"]}
+    fixed = _auto_fix(ctx, project_id, new_doc, style)
+    if fixed:
+        result["auto_fix"] = fixed
+        new_doc = service.get_doc(project_id)
+    _prefetch_media(ctx, new_doc, style)
     if counts.get("real_hints"):
         result["real_hints"] = counts["real_hints"]
     warning: str | None = None
@@ -792,6 +796,8 @@ def run_storyboard(ctx: JobContext, payload: dict[str, Any], *, find_inline: boo
         find_job, warning = media_find.queue_find(project_id, new_doc, get_runner().submit)
         if find_job:
             result["media_find_job"] = find_job
+    if not find_inline:  # no piloto, quem pede é ele, ao parar nas cenas
+        _queue_sound(ctx, project_id)
     ctx.progress(1.0, "Cenas prontas para revisão")
     warnings = [*(i.message for i in edit_issues if i.severity != storyboard_check.CORRIGIDO),
                 *([warning] if warning else [])]
@@ -876,6 +882,37 @@ def _final_review(doc: Any, review: dict[str, Any], extra: list[Issue], *, style
     issues = [*review.get("issues", []), *(i.as_dict() for i in extra)]
     counts = storyboard_check.review_counts(doc, int(review.get("counts", {}).get("budget", 0)), style=style, pool=pool)
     return {**review, "counts": counts, "issues": sorted(issues, key=lambda i: order.get(i.get("severity"), 9))}
+
+
+def _auto_fix(ctx: JobContext, project_id: str, doc: Any, style: Any) -> dict[str, Any] | None:
+    """O "Ajustar tudo" sozinho, no fim do storyboard: com um quarto das cenas sem mostrar o assunto, elas ganham material
+    real antes de o usuário ver (antes, viravam uma lista de avisos que ele não tinha como resolver). Só online, e nunca
+    derruba o job: as cenas do storyboard já estão gravadas."""
+    from studio.config import get_settings
+    from studio.workers.pipeline import scene_ai
+
+    if get_settings().offline or ctx.cancelled() or not scene_ai.worth_fixing(doc, style):
+        return None
+    try:
+        done = scene_ai.run(project_id, fix=True, job_id=ctx.job_id, cancelled=ctx.cancelled,
+                            say=lambda f, m: ctx.progress(0.5 + 0.42 * f, m))
+    except Exception:  # noqa: BLE001 - as cenas ficam como o storyboard deixou (o botão "Ajustar tudo" continua lá)
+        log.warning("o ajuste automático das cenas falhou", exc_info=True)
+        return None
+    return {k: done[k] for k in ("summary", "filled", "version", "before", "left") if k in done}
+
+
+def _queue_sound(ctx: JobContext, project_id: str) -> None:
+    """Com as cenas esperando a conferência, o som de rascunho sai sozinho (voz local, sem cota): a revisão já abre
+    tocando. Sem a parada das cenas, a prévia vem em seguida e traz o som."""
+    from studio.config import get_settings
+
+    if get_settings().offline or ctx.cancelled() or not _gates(project_id).get("storyboard", False):
+        return
+    try:
+        get_runner().submit("sound", {"quiet": True}, project_id)
+    except Exception:  # noqa: BLE001 - a tela também sabe pedir o som
+        log.warning("o som de rascunho não entrou na fila", exc_info=True)
 
 
 def _find_media(ctx: JobContext, doc: Any) -> tuple[dict[str, Any] | None, str | None]:
@@ -1061,6 +1098,27 @@ def run_render(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
     return _build(ctx, payload, "final")
 
 
+@job("scene_ai")
+def run_scene_ai(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
+    """Pedir à IA nas cenas, ou o "Ajustar tudo" (`fix`): grava uma versão só; `before` é a de antes (desfazer)."""
+    from studio.workers.pipeline import scene_ai
+
+    assert ctx.project_id
+    return scene_ai.run(ctx.project_id, str(payload.get("instruction") or ""),
+                        scene_ids=[str(s) for s in payload.get("scene_ids") or []], fix=bool(payload.get("fix")),
+                        job_id=ctx.job_id, say=ctx.progress, cancelled=ctx.cancelled)
+
+
+@job("sound")
+def run_sound(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
+    """O som de rascunho (narração local, trilha e efeitos), sem imagem e sem cota: a Timeline e a revisão das cenas
+    tocam antes de a prévia existir. Não muda o estado do projeto nem a prévia."""
+    from studio.workers.pipeline import sound
+
+    assert ctx.project_id
+    return sound.build_sound(ctx.project_id, payload.get("lang"), sink=ctx)  # type: ignore[arg-type]
+
+
 @job("video_clips")
 def run_video_clips(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
     """Gera o vídeo IA das cenas-chave, sem passar do valor confirmado pelo usuário (`max_cost_usd`)."""
@@ -1115,13 +1173,14 @@ def run_autopilot(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
     if not doc.scenes:
         # No piloto, a busca entra no mesmo job (nada corre junto); o resultado e o aviso dela vão no do piloto.
         board = run_storyboard(ctx, payload, find_inline=True)
-        extra = {**extra, **{k: board[k] for k in ("media_find", "warnings") if board.get(k)}}
+        extra = {**extra, **{k: board[k] for k in ("auto_fix", "media_find", "warnings") if board.get(k)}}
         if notes and board.get("warnings"):
             extra["warnings"] = [*notes, *board["warnings"]]
         steps.append("storyboard")
         doc = service.get_doc(project_id)
     if gates.get("storyboard", False) and not doc.storyboard_approved and not payload.get("skip_gates"):
         service.set_status(project_id, SCENES_REVIEW_STATUS)
+        _queue_sound(ctx, project_id)
         return {"steps": steps, "stopped_at": "storyboard", "message": "Cenas aguardando sua aprovação", **extra}
     other_langs = [lang for lang in doc.languages if lang != doc.primary_language]
     doc = service.get_doc(project_id)

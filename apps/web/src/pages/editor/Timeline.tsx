@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { EditorScene } from '../../apiEditor';
+import { useAdvanced } from '../../shell/advanced';
 import { Button, IconButton, Input, SegmentedControl } from '../../ui';
 import { useEditMetrics } from '../project/EditScore';
 import { type DropTarget, removeLabel, useActions } from './actions';
@@ -57,10 +58,12 @@ export type Warning = { title: string; detail: string; t: number | null; scene: 
 
 export const useWarnings = (): Warning[] => {
   const { projectId, lang, view } = useEditor();
+  // No modo simples a checagem de edição não aparece: o que falta de verdade é a faixa "Ajustar tudo" que diz.
+  const advanced = useAdvanced();
   const metrics = useEditMetrics(projectId, lang, 'auto', view.version);
   return useMemo(
     () =>
-      (metrics.data?.items ?? [])
+      (advanced ? (metrics.data?.items ?? []) : [])
         .filter((i) => i.level !== 'ok')
         .map((i) => {
           // A medida pode ter sido feita com outros tempos (estimativa): o lugar do aviso é a cena dele.
@@ -69,7 +72,7 @@ export const useWarnings = (): Warning[] => {
           const t = !scene ? at : at !== null && at >= scene.t && at < scene.t + scene.dur ? at : scene.t;
           return { title: i.title, detail: i.detail ?? '', t, scene: i.scene_id ?? null };
         }),
-    [metrics.data, view.scenes],
+    [advanced, metrics.data, view.scenes],
   );
 };
 
@@ -253,6 +256,7 @@ export const Timeline: React.FC<{ registerReveal: (fn: (t: number, close?: boole
   const { view, ix, clock, sel, select, full, setFull } = ed;
   const actions = useActions();
   const warnings = useWarnings();
+  const advanced = useAdvanced();
   const root = useRef<HTMLElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
@@ -651,16 +655,18 @@ export const Timeline: React.FC<{ registerReveal: (fn: (t: number, close?: boole
 
       <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-line px-2.5 py-1.5 [scrollbar-width:none] lg:overflow-visible">
         <SearchBox onGo={goTo} />
-        <Button
-          size="sm"
-          icon={TriangleAlert}
-          onClick={nextWarning}
-          disabled={!warnings.length}
-          title={warnings.length ? `${plural(warnings.length, 'aviso', 'avisos')} da checagem: ir para o próximo` : 'Nenhum aviso'}
-          className="shrink-0 tabular-nums"
-        >
-          {warnings.length}
-        </Button>
+        {advanced ? (
+          <Button
+            size="sm"
+            icon={TriangleAlert}
+            onClick={nextWarning}
+            disabled={!warnings.length}
+            title={warnings.length ? `${plural(warnings.length, 'aviso', 'avisos')} da checagem: ir para o próximo` : 'Nenhum aviso'}
+            className="shrink-0 tabular-nums"
+          >
+            {warnings.length}
+          </Button>
+        ) : null}
         <Button size="sm" icon={Scissors} onClick={actions.split} disabled={Boolean(ed.blocked)} title="Dividir a cena no cursor (S)" className="shrink-0">
           Dividir
         </Button>

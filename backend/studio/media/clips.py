@@ -491,10 +491,54 @@ def needs_blur(src_w: int, src_h: int, width: int, height: int) -> bool:
     return max(a, b) / min(a, b) >= BLUR_ASPECT_RATIO
 
 
-def proxy_filter(width: int, height: int, fps: int, hold_s: float = 0.0, fit: str = "cover") -> str:
+Box = tuple[float, float, float, float]
+"""Recorte em fração do quadro: `(x, y, w, h)`."""
+BAR_DARK = 20
+BAR_MIN = 0.03
+BAR_FRAMES = 5
+
+
+def bars_box(frames: list[np.ndarray]) -> Box | None:
+    """O quadro sem as tarjas pretas (cinema, 4:3 dentro de 16:9), pela união dos quadros em cinza do trecho; None sem
+    tarja. Só vale a tarja dos dois lados e do mesmo tamanho: a cena escura de um lado só é imagem."""
+    if not frames:
+        return None
+    top = np.max(np.stack([np.asarray(f, dtype=np.uint8) for f in frames]), axis=0)
+
+    def margins(lit: np.ndarray) -> tuple[float, float]:
+        on = np.flatnonzero(lit)
+        if not on.size:
+            return 0.0, 0.0
+        return float(on[0] / lit.size), float(1.0 - (on[-1] + 1) / lit.size)
+
+    # o ruído do vídeo acende um pixel ou outro na tarja: a linha conta quando 1% dela está clara
+    x0, x1 = margins((top > BAR_DARK).mean(axis=0) > 0.01)
+    y0, y1 = margins((top > BAR_DARK).mean(axis=1) > 0.01)
+    x0, x1 = (x0, x1) if min(x0, x1) >= BAR_MIN and abs(x0 - x1) <= 0.03 else (0.0, 0.0)
+    y0, y1 = (y0, y1) if min(y0, y1) >= BAR_MIN and abs(y0 - y1) <= 0.03 else (0.0, 0.0)
+    if not (x0 or y0) or x0 + x1 > 0.6 or y0 + y1 > 0.6:
+        return None  # sem tarja, ou quase tudo preto (fade): nada a recortar
+    return round(x0, 4), round(y0, 4), round(1 - x0 - x1, 4), round(1 - y0 - y1, 4)
+
+
+def content_box(src: Path, a: float, dur: float) -> Box | None:
+    """`bars_box` de um trecho do vídeo (alguns quadros espalhados por ele)."""
+    frames = []
+    for i in range(BAR_FRAMES):
+        frame = reference_video.frame_at(src, a + dur * (i + 0.5) / BAR_FRAMES, 320, 180)
+        frames.append(np.asarray(frame.convert("L")))
+    return bars_box(frames)
+
+
+def proxy_filter(width: int, height: int, fps: int, hold_s: float = 0.0, fit: str = "cover",
+                 crop: Box | None = None) -> str:
     """`cover` preenche o quadro final (recorta o que sobra, sem barra preta); `blur` põe o quadro de origem inteiro
     sobre ele mesmo ampliado e desfocado. No fps final; `hold_s` congela o último quadro por mais esse tempo (o modo
-    `hold` do canais: ida uma vez, nunca o vai e volta)."""
+    `hold` do canais: ida uma vez, nunca o vai e volta). `crop` tira antes as tarjas da origem."""
+    head = ""
+    if crop is not None:
+        x, y, w, h = crop
+        head = f"crop=iw*{w:.4f}:ih*{h:.4f}:iw*{x:.4f}:ih*{y:.4f},"
     if fit == "blur":
         chain = (f"split[bgsrc][fgsrc];"
                  f"[bgsrc]scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},"
@@ -506,11 +550,11 @@ def proxy_filter(width: int, height: int, fps: int, hold_s: float = 0.0, fit: st
                  f"fps={fps},format=yuv420p")
     if hold_s > 0:
         chain += f",tpad=stop_mode=clone:stop_duration={hold_s:.3f}"
-    return chain
+    return head + chain
 
 
 def make_proxy(src: Path, a: float, dur: float, out: Path, *, width: int, height: int, fps: int,
-               hold_s: float = 0.0, fit: str = "cover") -> Path:
+               hold_s: float = 0.0, fit: str = "cover", crop: Box | None = None) -> Path:
     """O trecho `[a, a+dur]` em h264 mudo, no tamanho e fps finais e GOP de 15 quadros. Já feito: não refaz."""
     if out.is_file() and out.stat().st_size > 0:
         return out
@@ -518,7 +562,7 @@ def make_proxy(src: Path, a: float, dur: float, out: Path, *, width: int, height
     tmp = _tmp_for(out)
     try:
         run_ffmpeg(["-ss", f"{max(0.0, a):.3f}", "-t", f"{dur:.3f}", "-i", str(src), "-an", "-sn", "-dn",
-                    "-vf", proxy_filter(width, height, fps, hold_s, fit), "-c:v", "libx264", "-preset", "veryfast",
+                    "-vf", proxy_filter(width, height, fps, hold_s, fit, crop), "-c:v", "libx264", "-preset", "veryfast",
                     "-crf", str(PROXY_CRF), "-g", str(PROXY_GOP), "-keyint_min", str(PROXY_GOP),
                     "-movflags", "+faststart", str(tmp)], timeout=600)
         if not tmp.is_file() or tmp.stat().st_size == 0:
@@ -530,10 +574,11 @@ def make_proxy(src: Path, a: float, dur: float, out: Path, *, width: int, height
 
 
 def proxy_for_project(src: Path, a: float, dur: float, project_id: str, *, width: int, height: int, fps: int,
-                      src_w: int = 0, src_h: int = 0, hold_s: float = 0.0) -> str:
+                      src_w: int = 0, src_h: int = 0, hold_s: float = 0.0, fill: bool = False) -> str:
     """O proxy do plano direto na pasta do projeto (`uploads/<projeto>/clips/<chave>.mp4`): a cena não depende da
     biblioteca. A chave leva o arquivo de origem, o trecho, o tamanho, o fps e o enquadramento (mudou um deles, outro
-    proxy). Devolve o caminho relativo."""
+    proxy). `fill`: enche o quadro (sem tarjas e sem laterais desfocadas), que é como gameplay aparece num Short.
+    Devolve o caminho relativo."""
     if not src.is_file():
         raise ClipError("O vídeo de origem do trecho sumiu: colete o acervo de novo.")
     if not (src_w and src_h):
@@ -542,12 +587,16 @@ def proxy_for_project(src: Path, a: float, dur: float, project_id: str, *, width
             src_w, src_h = int(info["w"]), int(info["h"])
         except (reference_video.ReferenceVideoError, FFmpegError):
             src_w = src_h = 0
-    fit = "blur" if needs_blur(src_w, src_h, width, height) else "cover"
-    params = {"src": file_key(src), "a": round(a, 3), "dur": round(dur, 3), "w": width, "h": height, "fps": fps,
-              "fit": fit, "hold": round(hold_s, 3)}
+    fit = "blur" if not fill and needs_blur(src_w, src_h, width, height) else "cover"
+    params: dict[str, Any] = {"src": file_key(src), "a": round(a, 3), "dur": round(dur, 3), "w": width, "h": height,
+                              "fps": fps, "fit": fit, "hold": round(hold_s, 3)}
+    crop = content_box(src, a, dur) if fill else None
+    if crop is not None:
+        params["crop"] = crop
     key = hashlib.sha256(json.dumps(params, sort_keys=True).encode()).hexdigest()[:16]
     rel = f"uploads/{project_id}/clips/{key}.mp4"
-    make_proxy(src, a, dur, get_settings().data_dir / rel, width=width, height=height, fps=fps, hold_s=hold_s, fit=fit)
+    make_proxy(src, a, dur, get_settings().data_dir / rel, width=width, height=height, fps=fps, hold_s=hold_s, fit=fit,
+               crop=crop)
     return rel
 
 
@@ -677,8 +726,8 @@ def has_analysis(key: str, *, max_clip_s: float, max_shots: int = MAX_SHOTS) -> 
 def analyze(src: Path, *, max_clip_s: float, label: str = "", max_shots: int = MAX_SHOTS,
             cuts_of: Callable[[Path], list[float]] | None = None, cached_only: bool = False,
             cancelled: Callable[[], bool] | None = None,
-            scan_of: Callable[[Path], tuple[list[float], list[tuple[float, bool]]]] | None = None
-            ) -> list[ClipShot] | None:
+            scan_of: Callable[[Path], tuple[list[float], list[tuple[float, bool]]]] | None = None,
+            see: bool = True) -> list[ClipShot] | None:
     """Planos do vídeo com pôster e descrição (sem proxy: ele sai só para o plano escolhido). Os planos ficam só com
     o trecho vivo (`trim_dead`: sem a cartela legal, a tela preta ou branca, o fade e a cartela final) e o plano cuja
     tela a visão leu como cartela legal (`slate_text`) sai. `cuts_of` (só os cortes, sem medir os quadros) ou
@@ -686,7 +735,8 @@ def analyze(src: Path, *, max_clip_s: float, label: str = "", max_shots: int = M
 
     Cache em `library/clips/<arquivo>/<parâmetros>/`: `shots.json` (cortes e pôsteres; não depende do tamanho do
     vídeo final, então Short e longo usam a mesma análise) e `desc-<visão>-<rótulo>.json` (a descrição, refeita só
-    quando o provedor de visão ou o rótulo mudam). `cached_only`: sem análise pronta devolve None, sem ffmpeg."""
+    quando o provedor de visão ou o rótulo mudam). `cached_only`: sem análise pronta devolve None, sem ffmpeg.
+    `see=False`: não chama a visão (que gasta do plano); sem descrição guardada, vale só o rótulo e o instante."""
     if not src.is_file():
         raise ClipError("O vídeo não existe.")
     params, folder = _analysis_dir(file_key(src), max_clip_s, max_shots)
@@ -729,7 +779,7 @@ def analyze(src: Path, *, max_clip_s: float, label: str = "", max_shots: int = M
         other = (_load_json(f) for f in sorted(folder.glob(f"{prefix}*.json")))
         descs = next((d for d in other if isinstance(d, list) and len(d) == len(shots)), None)
     if not (isinstance(descs, list) and len(descs) == len(shots)):
-        if cached_only and not _is_mock_vision():
+        if not see or (cached_only and not _is_mock_vision()):
             descs = [[plain_desc(label, s.k, s.a), ""] for s in shots]  # sem chamar a visão (pode ser paga)
         else:
             pairs = describe([root / s.poster for s in shots], label, [(s.k, s.a) for s in shots])

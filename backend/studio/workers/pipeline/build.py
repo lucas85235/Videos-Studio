@@ -610,6 +610,10 @@ class Builder:
         if not inputs["text"].strip():
             raise BuildError(f"o segmento {seg_id} não tem texto em {lang} (traduza antes)")
         h = hash_obj(inputs)
+        with self.store.building("tts", h):
+            return self._narration(seg_id, lang, inputs, h)
+
+    def _narration(self, seg_id: str, lang: str, inputs: dict[str, Any], h: str) -> tuple[str, dict[str, Any]]:
         cached = self.store.lookup("tts", h)
         final = self.final_voice_only()
         if cached and final and not cached.get("commercial", True):
@@ -785,16 +789,17 @@ class Builder:
         """A narração da prévia esticada por `tempo` (`atempo`, sem mudar o tom), em cache: (caminho, hash,
         duração)."""
         h = hash_obj({"tts": tts_hash, "tempo": round(tempo, 4), "v": 1})
-        cached = self.store.lookup("pace", h)
-        if cached and self.store.abs(cached["path"]).is_file():
-            return cached["path"], h, float(cached["duration"])
-        from studio.media.ffmpeg import to_wav
+        with self.store.building("pace", h):
+            cached = self.store.lookup("pace", h)
+            if cached and self.store.abs(cached["path"]).is_file():
+                return cached["path"], h, float(cached["duration"])
+            from studio.media.ffmpeg import to_wav
 
-        out = to_wav(self.store.abs(tts_out["path"]), self.store.dir_for("pace", h) / "voice.wav", tempo=tempo)
-        rel = self.store.rel(out)
-        duration = round(wav_duration(out), 4)
-        self.store.save("pace", h, {"path": rel, "files": [rel], "tempo": round(tempo, 4), "duration": duration},
-                        "ffmpeg")
+            out = to_wav(self.store.abs(tts_out["path"]), self.store.dir_for("pace", h) / "voice.wav", tempo=tempo)
+            rel = self.store.rel(out)
+            duration = round(wav_duration(out), 4)
+            self.store.save("pace", h, {"path": rel, "files": [rel], "tempo": round(tempo, 4), "duration": duration},
+                            "ffmpeg")
         return rel, h, duration
 
     def learn_pace(self, lang: str, tts_out: dict[tuple[str, str], tuple[str, dict[str, Any]]]) -> None:
@@ -1387,14 +1392,15 @@ class Builder:
         # v2: a trilha sai sem os fades longos (o mix faz a entrada e a saída contra o vídeo real).
         inputs = {"mood": audio_mod.mood_key(mood), "duration": bucket, "seed": seed_from(self.doc.seed, "music", mood), "v": 2}
         h = hash_obj(inputs)
-        cached = self.store.lookup("music", h)
-        if cached:
-            self.stats.hit("music", True)
-            return h, {**cached, "volume_db": volume}
-        path = audio_mod.generate_music(mood, bucket, inputs["seed"], self.store.dir_for("music", h) / "music.wav")
-        output = {"path": self.store.rel(path), "files": [self.store.rel(path)], "mood": inputs["mood"]}
-        self.store.save("music", h, output, "procedural")
-        self.stats.hit("music", False)
+        with self.store.building("music", h):
+            cached = self.store.lookup("music", h)
+            if cached:
+                self.stats.hit("music", True)
+                return h, {**cached, "volume_db": volume}
+            path = audio_mod.generate_music(mood, bucket, inputs["seed"], self.store.dir_for("music", h) / "music.wav")
+            output = {"path": self.store.rel(path), "files": [self.store.rel(path)], "mood": inputs["mood"]}
+            self.store.save("music", h, output, "procedural")
+            self.stats.hit("music", False)
         return h, {**output, "volume_db": volume}
 
     def _music_beds_of(self, cues: list[Any], duration: float, timeline: dict[str, Any]) -> tuple[str, dict[str, Any]]:
@@ -1464,14 +1470,15 @@ class Builder:
                 bucket = float(int(dur // 5 + 1) * 5)
                 inputs = {"mood": audio_mod.mood_key(mood), "duration": bucket, "seed": seed, "v": 2}
                 h = hash_obj(inputs)
-                cached = self.store.lookup("music", h)
-                if cached:
-                    self.stats.hit("music", True)
-                else:
-                    path = audio_mod.generate_music(mood, bucket, seed, self.store.dir_for("music", h) / "music.wav")
-                    cached = {"path": self.store.rel(path), "files": [self.store.rel(path)], "mood": inputs["mood"]}
-                    self.store.save("music", h, cached, "procedural")
-                    self.stats.hit("music", False)
+                with self.store.building("music", h):
+                    cached = self.store.lookup("music", h)
+                    if cached:
+                        self.stats.hit("music", True)
+                    else:
+                        out = audio_mod.generate_music(mood, bucket, seed, self.store.dir_for("music", h) / "music.wav")
+                        cached = {"path": self.store.rel(out), "files": [self.store.rel(out)], "mood": inputs["mood"]}
+                        self.store.save("music", h, cached, "procedural")
+                        self.stats.hit("music", False)
                 bed.update({"src": str(self.store.abs(cached["path"])), "key": h, "source": "procedural",
                             "track": None, "mood": inputs["mood"]})
             beds.append(bed)
@@ -1482,14 +1489,15 @@ class Builder:
                    "dur_s": b["dur_s"], "loop": b["loop"]} for b in beds]
         first = beds[0]
         meta = {"mood": first["mood"], "source": first["source"], "track": first["track"], "beds": public}
-        cached = self.store.lookup("music", h)
-        if cached:
-            self.stats.hit("music", True)
-            return h, {**cached, **meta, "volume_db": base_volume}
-        path = audio_mod.build_beds(beds, duration, self.store.dir_for("music", h) / "beds.wav")
-        output = {"path": self.store.rel(path), "files": [self.store.rel(path)], **meta}
-        self.store.save("music", h, output, "beds")
-        self.stats.hit("music", False)
+        with self.store.building("music", h):
+            cached = self.store.lookup("music", h)
+            if cached:
+                self.stats.hit("music", True)
+                return h, {**cached, **meta, "volume_db": base_volume}
+            path = audio_mod.build_beds(beds, duration, self.store.dir_for("music", h) / "beds.wav")
+            output = {"path": self.store.rel(path), "files": [self.store.rel(path)], **meta}
+            self.store.save("music", h, output, "beds")
+            self.stats.hit("music", False)
         return h, {**output, "volume_db": base_volume}
 
     def _library_music(self, mood: str, bucket: float, pinned: str | None, *, seed: int | None = None,
@@ -1530,15 +1538,16 @@ class Builder:
             return hash_file(src), {"source": "library", "track": track.path, "mood": track.mood, "src": str(src)}
         inputs = {"source": "library", "track": hash_file(src), "duration": bucket, "v": 1}
         h = hash_obj(inputs)
-        cached = self.store.lookup("music", h)
-        if cached:
-            self.stats.hit("music", True)
-            return h, {**cached, "track": track.path}
-        path = music_library.prepare_track(src, bucket, self.store.dir_for("music", h) / "music.wav")
-        output = {"path": self.store.rel(path), "files": [self.store.rel(path)], "mood": track.mood, "source": "library",
-                  "track": track.path}
-        self.store.save("music", h, output, "library")
-        self.stats.hit("music", False)
+        with self.store.building("music", h):
+            cached = self.store.lookup("music", h)
+            if cached:
+                self.stats.hit("music", True)
+                return h, {**cached, "track": track.path}
+            path = music_library.prepare_track(src, bucket, self.store.dir_for("music", h) / "music.wav")
+            output = {"path": self.store.rel(path), "files": [self.store.rel(path)], "mood": track.mood,
+                      "source": "library", "track": track.path}
+            self.store.save("music", h, output, "library")
+            self.stats.hit("music", False)
         return h, output
 
     def music_track(self, timeline: dict[str, Any]) -> tuple[Path, dict[str, Any]] | None:
@@ -1719,6 +1728,13 @@ class Builder:
         if wav:
             inputs["fmt"] = "wav"  # faixa do Modo B para o YouTube Studio (sem perda)
         h = hash_obj(inputs)
+        with self.store.building("mix", h):
+            return self._mix(h, timeline, total, music, sfx_events, short=short, music_hp=music_hp,
+                             music_ref=music_ref, drops=drops, wav=wav)
+
+    def _mix(self, h: str, timeline: dict[str, Any], total: float, music: tuple[str, dict[str, Any]] | None,
+             sfx_events: list[dict[str, Any]], *, short: bool, music_hp: float | None, music_ref: float | None,
+             drops: list[Any], wav: bool) -> str:
         cached = self.store.lookup("mix", h)
         if cached:
             self.stats.hit("mix", True)
@@ -2485,6 +2501,8 @@ def plan(project_id: str, langs: list[str] | None = None, doc: ProjectDoc | None
         "tts_missing": missing_tts,
         "tts_chars": sum(m["chars"] for m in missing_tts),
         "tts_local": local,
+        # nada a pagar pela voz: a local, a de teste (offline) ou tudo já gravado (o som de rascunho só sai assim)
+        "tts_free": local or builder.settings.offline or not missing_tts,
         "images_missing": missing_images,
         "direction_missing": lost_ids,
         "tts_provider": tts_provider,

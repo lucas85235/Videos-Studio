@@ -5,6 +5,7 @@ import { Copy, ImageOff, Pencil, Trash2, TriangleAlert } from 'lucide-react';
 import React from 'react';
 import { fileUrl, type PackageCandidate } from '../../../api';
 import { candidateWarnings, layersHash, TEMPLATE_LABELS, wordCount } from '../../../apiPackage';
+import { useAdvanced } from '../../../shell/advanced';
 import { Badge, IconButton, Spinner } from '../../../ui';
 
 const pct = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? `${Math.round(v * 100)}%` : null);
@@ -35,8 +36,10 @@ const CandidateCard: React.FC<{
   onDuplicate: () => void;
   onDelete: () => void;
 }> = ({ candidate: c, index, chosen, approved, editing, locked, rendering, isShort, disabled, onChoose, onApprove, onEdit, onDuplicate, onDelete }) => {
-  const warnings = candidateWarnings(c, isShort);
-  const chips = scoreChips(c.score ?? {});
+  const advanced = useAdvanced();
+  // No simples, o cartão é a thumb, o título e a escolha: medidas, modelo e avisos da checagem ficam no avançado.
+  const warnings = advanced ? candidateWarnings(c, isShort) : [];
+  const chips = advanced ? scoreChips(c.score ?? {}) : [];
   const words = wordCount(c.thumb_text);
   const name = `Candidato ${index + 1}`;
   return (
@@ -66,15 +69,15 @@ const CandidateCard: React.FC<{
       <div className="flex flex-1 flex-col gap-2 p-3">
         <div className="text-sm font-semibold leading-snug text-fg">{c.title || <span className="text-subtle">(sem título)</span>}</div>
         <div className="flex flex-wrap items-center gap-1.5">
-          {c.thumb_text ? (
+          {advanced && c.thumb_text ? (
             <Badge tone={words > 3 && !isShort ? 'warn' : 'neutral'} title={`${words} palavra(s) na thumb`}>
               “{c.thumb_text}”
             </Badge>
           ) : null}
-          <Badge>{TEMPLATE_LABELS[c.layers?.template] ?? c.layers?.template}</Badge>
+          {advanced ? <Badge>{TEMPLATE_LABELS[c.layers?.template] ?? c.layers?.template}</Badge> : null}
           {c.source === 'manual' ? <Badge tone="info">Editado</Badge> : null}
         </div>
-        {c.promise ? (
+        {advanced && c.promise ? (
           <p className="text-[13px] leading-snug text-muted">
             <span className="text-subtle">Promessa: </span>
             {c.promise}
@@ -108,7 +111,10 @@ const CandidateCard: React.FC<{
               <span className="text-fg">Capa</span>
               <span className="sr-only">: {name}</span>
             </label>
-            <label className={`inline-flex items-center gap-1.5 ${locked || disabled || chosen ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'}`}>
+            <label
+              hidden={!advanced}
+              className={`inline-flex items-center gap-1.5 [&[hidden]]:hidden ${locked || disabled || chosen ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'}`}
+            >
               <input
                 type="checkbox"
                 checked={approved || chosen}

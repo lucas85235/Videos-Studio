@@ -64,12 +64,20 @@ const firstLine = (text: string | null | undefined, max = 180) => {
 const jobToast = (client: QueryClient, job: Job): ToastOptions | null => {
   // Trabalho que a própria tela começou e acompanha (a prévia que a Timeline refaz sozinha): só a falha avisa.
   if (job.status === 'done' && job.payload?.quiet === true) return null;
+  // O som de rascunho é de fundo: sem ele o vídeo toca mudo e a própria tela diz.
+  if (job.kind === 'sound') return null;
   const projectId = job.project_id;
   const title = projectId ? projectTitle(client, projectId) : null;
   const projectPath = projectId ? `/projetos/${projectId}` : null;
   const onProject = projectPath !== null && window.location.pathname === projectPath;
   const action = projectPath && !onProject ? { label: 'Abrir projeto', to: projectPath } : undefined;
   const kind = JOB_LABELS[job.kind] ?? 'Tarefa';
+  if (job.status === 'done' && job.kind === 'scene_ai') {
+    // No projeto (ou na Timeline dele) o resultado aparece na própria tela, com o Desfazer.
+    if (projectPath && window.location.pathname.startsWith(projectPath)) return null;
+    const result = (job.result ?? {}) as { summary?: string; version?: number | null };
+    return { tone: result.version ? 'good' : 'info', title: 'Pedido à IA pronto', description: result.summary, action };
+  }
   if (job.status === 'done' && job.kind === 'publish_instagram' && (job.result as { pending?: boolean } | null)?.pending) {
     // O Instagram ainda processava o vídeo ao fim da espera: o post sai quando o usuário retomar.
     return { tone: 'warn', title: 'Instagram ainda processando o vídeo', description: 'Use "Tentar publicar de novo" em Publicações deste projeto daqui a alguns minutos.', action };

@@ -8,13 +8,15 @@ test('criar projeto → roteiro → cenas → prévia', async ({ page }) => {
   const tema = 'O farol que ficou aceso sem faroleiro';
 
   await page.goto('/novo');
-  await expect(tituloDaPagina(page)).toHaveText('Novo projeto');
-  // Sem tema, o botão fica bloqueado e diz por quê.
-  await expect(page.getByRole('button', { name: 'Criar e gerar roteiro' })).toBeDisabled();
-  await expect(page.getByText('Escreva o tema para continuar.')).toBeVisible();
+  await expect(tituloDaPagina(page)).toHaveText('Novo vídeo');
+  // A tela abre pronta para escrever. Sem tema, o botão fica bloqueado e diz por quê.
+  const campoDoTema = page.getByLabel('Sobre o que é o vídeo?');
+  await expect(campoDoTema).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Criar vídeo' })).toBeDisabled();
+  await expect(page.getByText('Escreva sobre o que é o vídeo.')).toBeVisible();
 
-  await page.getByPlaceholder('ex.: o farol que ficou aceso por 40 anos sem ninguém').fill(tema);
-  await page.getByRole('button', { name: 'Criar e gerar roteiro' }).click();
+  await campoDoTema.fill(tema);
+  await page.getByRole('button', { name: 'Criar vídeo' }).click();
 
   // Projeto criado: o roteiro é escrito sozinho e para esperando a revisão.
   await expect(page).toHaveURL(/\/projetos\/prj_/);

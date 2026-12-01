@@ -35,6 +35,7 @@ from studio.api import (
     routes_publish,
     routes_radar,
     routes_research,
+    routes_scene_ai,
     routes_series,
     routes_shorts,
     routes_video,
@@ -123,6 +124,7 @@ def create_app() -> FastAPI:
     app.include_router(routes_background.router)  # vídeo de fundo (gameplay) do projeto e do canal
     app.include_router(routes_edit.router)  # editor automático: reeditar (ADR 0004)
     app.include_router(routes_editor.router)  # a tela Timeline
+    app.include_router(routes_scene_ai.router)  # pedir à IA nas cenas
     # Caixa de comentários do YouTube
     app.include_router(routes_comments.router)
 

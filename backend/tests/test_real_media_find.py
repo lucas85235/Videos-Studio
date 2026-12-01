@@ -383,7 +383,9 @@ def test_storyboard_queues_the_search_as_its_own_job(online, monkeypatch):
     monkeypatch.setattr(tasks, "get_runner", lambda: Runner())
     monkeypatch.setattr(media_find, "run_media_find", lambda *a, **k: pytest.fail("não devia buscar no storyboard"))
     result = tasks.run_storyboard(ctx_for(pid), {})
-    assert queued == [("media_find", {}, pid)] and result["media_find_job"] == "job_busca"
+    # com as cenas esperando a conferência, o som de rascunho vai atrás (em outra fila)
+    assert queued == [("media_find", {}, pid), ("sound", {"quiet": True}, pid)]
+    assert result["media_find_job"] == "job_busca"
     assert "media_find" not in result and "warnings" not in result
 
     def broken(*a, **k):
@@ -398,7 +400,7 @@ def test_storyboard_queues_the_search_as_its_own_job(online, monkeypatch):
     monkeypatch.setattr(Runner, "submit", lambda self, *a, **k: queued.append(a) or {"id": "x"})
     monkeypatch.setattr(media_find, "web_search_status", lambda: (False, "sem Claude Code"))
     result = tasks.run_storyboard(ctx_for(pid), {})
-    assert not queued and "media_find_job" not in result
+    assert [kind for kind, *_ in queued] == ["sound"] and "media_find_job" not in result
 
 
 def test_autopilot_storyboard_runs_the_search_inline_best_effort(online, monkeypatch):
@@ -484,9 +486,17 @@ def test_autopilot_keeps_the_search_warning(online, monkeypatch):
     def fail(*a, **k):
         raise media_find.MediaFindError("A busca de arte oficial e notícias na web falhou: fora do ar")
 
+    queued: list[str] = []
+
+    class Runner:
+        def submit(self, kind, payload=None, project_id=None):
+            queued.append(kind)
+            return {"id": "job_som"}
+
+    monkeypatch.setattr(tasks, "get_runner", lambda: Runner())
     monkeypatch.setattr(media_find, "run_media_find", fail)
     result = tasks.run_autopilot(ctx_for(pid), {})
-    assert result["stopped_at"] == "storyboard"
+    assert result["stopped_at"] == "storyboard" and queued == ["sound"]  # a revisão das cenas já abre com som
     assert result["warnings"] and "fora do ar" in result["warnings"][0]
 
 

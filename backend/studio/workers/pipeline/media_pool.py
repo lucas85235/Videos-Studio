@@ -138,7 +138,8 @@ TOPIC_VIDEOS = pool_library.TOPIC
 # Origem do item (prefixo do `source_id`) → `MediaRef.source`.
 _PREFIX_SOURCE = {"acervo": "upload", "kit": "library", "kitvideo": "library", "yt": "youtube", "cap": "capture",
                   "capurl": "capture", "commons": "commons", "openverse": "openverse", "pexels": "pexels",
-                  "pexels-video": "pexels", "found": "link", "own": "upload", own_videos.SOURCE_PREFIX: "library"}
+                  "pexels-video": "pexels", "found": "link", "own": "upload", own_videos.SOURCE_PREFIX: "library",
+                  "game": "link"}
 
 
 # --------------------------------------------------------------------------------------------
@@ -773,6 +774,11 @@ def from_library(item: dict[str, Any] | PoolItem) -> bool:
     """O item é um trecho dos Meus vídeos (a biblioteca do canal), não um arquivo que o usuário pôs neste projeto."""
     sid = item.get("source_id") if isinstance(item, dict) else item.source_id
     return str(sid or "").startswith(f"{own_videos.SOURCE_PREFIX}:")
+
+
+def from_store(item: PoolItem) -> bool:
+    """Imagem ou trecho oficial de uma loja de jogos (`scene_media.game_items`)."""
+    return item.source_id.startswith("game:")
 
 
 def library_fits(item: PoolItem, *texts: object) -> bool:
@@ -1855,7 +1861,7 @@ def materialize(item: PoolItem, doc: ProjectDoc, style: StyleSpec | None = None,
         dur = min(float(item.dur_s or max_clip), max_clip)
         src = _clip_source(item, doc, http)
         video = clips.proxy_for_project(src, float(item.start_s), dur, project_id, width=w, height=h, fps=fmt.fps,
-                                        src_w=item.w, src_h=item.h)
+                                        src_w=item.w, src_h=item.h, fill=from_store(item))
         poster = clips.make_poster(data_dir / video, min(dur / 2, 1.0), (data_dir / video).with_suffix(".jpg"))
         poster_rel = _data_rel(poster)
         assert poster_rel is not None
@@ -1890,6 +1896,8 @@ def materialize(item: PoolItem, doc: ProjectDoc, style: StyleSpec | None = None,
             if getattr(base, key) is not None:
                 update[key] = getattr(base, key)
     frame = _frame_of(style)
+    if frame is not None and from_store(item) and not media.video and frame[1] > frame[0] and update.get("fit") is None:
+        update["fit"] = "cover"  # imagem de jogo no Short enche a tela, como o gameplay
     if (frame is not None and item.tier in MOCKUP_TIERS and not media.video and media.asset
             and update.get("fit") is None and media.fit is None):
         from studio.media import stock_frame

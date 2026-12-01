@@ -43,13 +43,3 @@ export const StepTrack: React.FC<{ step: number; /** Índice da etapa em que a �
     </div>
   );
 };
-
-/** Número da seção do formulário, num círculo discreto. */
-export const StepNumber: React.FC<{ n: number }> = ({ n }) => (
-  <span
-    aria-hidden="true"
-    className="mr-2 inline-flex h-5 w-5 -translate-y-px items-center justify-center rounded-full border border-line-strong align-middle text-xs font-semibold tabular-nums text-muted"
-  >
-    {n}
-  </span>
-);

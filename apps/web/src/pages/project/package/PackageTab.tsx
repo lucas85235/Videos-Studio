@@ -20,6 +20,7 @@ import {
 } from '../../../apiPackage';
 import { presenterApi, presenterQueryKey } from '../../../apiPresenter';
 import { researchApi } from '../../../apiResearch';
+import { useAdvanced } from '../../../shell/advanced';
 import { Button, Empty, ErrorBox, Section, useConfirm, useToast } from '../../../ui';
 import { awaitingPackage, DOC_BUSY_REASON, docJobRunning, estimateSeconds, isActive } from '../core/model';
 import type { TabNavigation } from '../types';
@@ -56,6 +57,7 @@ const useResearchReferences = (channelId: string | null, enabled: boolean) =>
 
 export const PackageTab: React.FC<{ detail: ProjectDetail; busy: boolean } & TabNavigation> = ({ detail, busy, goTo }) => {
   const { doc, project, style } = detail;
+  const advanced = useAdvanced();
   const projectId = project.id;
   const channelId = doc.channel_id ?? project.channel_id;
   const isShort = style?.format.type === 'short';
@@ -432,18 +434,20 @@ export const PackageTab: React.FC<{ detail: ProjectDetail; busy: boolean } & Tab
         </Section>
       ) : null}
 
-      <Section title="Como fica no feed" description="168, 246 e 360 px: os tamanhos em que a thumb é vista, ao lado das que mais performam no nicho.">
-        <FeedPreview
-          candidates={candidates}
-          chosenId={chosenId}
-          references={references}
-          referencesSource={referencesSource}
-          referencesLoading={researchRefs.isLoading && researchRefs.fetchStatus !== 'idle'}
-          channelName={channel?.name ?? 'Seu canal'}
-          durationS={durationS}
-          isShort={isShort}
-        />
-      </Section>
+      {advanced ? (
+        <Section title="Como fica no feed" description="168, 246 e 360 px: os tamanhos em que a thumb é vista, ao lado das que mais performam no nicho.">
+          <FeedPreview
+            candidates={candidates}
+            chosenId={chosenId}
+            references={references}
+            referencesSource={referencesSource}
+            referencesLoading={researchRefs.isLoading && researchRefs.fetchStatus !== 'idle'}
+            channelName={channel?.name ?? 'Seu canal'}
+            durationS={durationS}
+            isShort={isShort}
+          />
+        </Section>
+      ) : null}
     </div>
   );
 };

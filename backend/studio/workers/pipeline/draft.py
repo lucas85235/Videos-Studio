@@ -45,6 +45,9 @@ from studio.workers.pipeline.build import Builder, resolve_reused_images
 Voice = Literal["final", "local", "estimada"]
 ESTIMATE_WPM = 150
 ESTIMATE_MIN_S = 0.6
+SAVED_FILE = "timeline.json"
+SOUND_FILE = "timeline-som.json"
+"""O som de rascunho (`sound.build_sound`): a timeline com a narração local, gravada sem gerar imagem."""
 
 
 class DraftUnavailable(RuntimeError):
@@ -108,16 +111,28 @@ class _Take:
     """As palavras alinhadas (tempo relativo ao áudio da gravação)."""
 
 
-def saved_timeline(project_id: str, lang: str) -> dict[str, Any] | None:
-    """A timeline da última prévia ou do último vídeo final (com o `mix` e a `version`); None sem nenhuma."""
+def saved_timelines(project_id: str, lang: str) -> list[dict[str, Any]]:
+    """As timelines gravadas (com o `mix` e a `version`), a mais nova primeiro: a da última prévia ou vídeo final e a do
+    som de rascunho (`sound_only`)."""
     from studio.config import get_settings
 
-    path = get_settings().outputs_dir / project_id / lang / "timeline.json"
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    return data if isinstance(data, dict) and data.get("scenes") else None
+    folder = get_settings().outputs_dir / project_id / lang
+    found: list[tuple[int, dict[str, Any]]] = []
+    for name in (SAVED_FILE, SOUND_FILE):
+        path = folder / name
+        try:
+            stamp = path.stat().st_mtime_ns
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict) and data.get("scenes"):
+            found.append((stamp, data))
+    return [data for _stamp, data in sorted(found, key=lambda pair: -pair[0])]
+
+
+def saved_timeline(project_id: str, lang: str) -> dict[str, Any] | None:
+    """A timeline gravada mais nova; None sem nenhuma."""
+    return next(iter(saved_timelines(project_id, lang)), None)
 
 
 def _takes(b: Builder, seg_id: str, lang: str) -> list[_Take]:
@@ -292,7 +307,8 @@ def segments_of(doc: ProjectDoc, timeline: dict[str, Any], clips: dict[str, Narr
     return out
 
 
-def _check(doc: ProjectDoc) -> None:
+def check(doc: ProjectDoc) -> None:
+    """Levanta `DraftUnavailable` quando ainda não há o que montar (sem estilo, roteiro ou cenas)."""
     try:
         get_style(doc.style_id, doc.style_overrides)
     except StyleNotFound as exc:
@@ -303,18 +319,27 @@ def _check(doc: ProjectDoc) -> None:
         raise DraftUnavailable("O projeto ainda não tem cenas: gere as cenas na aba Cenas.")
 
 
-def build_draft(project_id: str, lang: str | None = None) -> Draft:
-    """O rascunho da timeline do projeto no idioma (padrão: o principal). Levanta `DraftUnavailable` sem roteiro ou sem
-    cenas."""
-    version = service.get_project_row(project_id)["current_version"]
+def build_draft(project_id: str, lang: str | None = None, *, version: int | None = None) -> Draft:
+    """O rascunho da timeline do projeto no idioma (padrão: o principal), na versão de agora ou em `version`. Levanta
+    `DraftUnavailable` sem roteiro ou sem cenas."""
+    version = version or service.get_project_row(project_id)["current_version"]
     doc = service.get_doc(project_id, version)
-    _check(doc)
+    check(doc)
     lang = lang or doc.primary_language
     b = Builder(project_id, mode="preview", langs=[lang], version=version)
     if b.multi_track:
         lang = b.doc.primary_language  # várias faixas de idioma no mesmo vídeo: a imagem é a do idioma principal
-    saved = saved_timeline(project_id, lang)
-    clips, pace, synced, voice, estimated = _narration(b, lang, saved)
+    # O áudio que toca é o da gravação mais nova que ainda tem a fala de agora: depois de desfazer um texto, a prévia de
+    # antes volta a valer, mesmo com um som de rascunho mais novo.
+    options = saved_timelines(project_id, lang)
+    saved = options[0] if options else None
+    found = _narration(b, lang, saved)
+    for other in options[1:] if not found[2] else []:
+        again = _narration(b, lang, other)
+        if again[2]:
+            saved, found = other, again
+            break
+    clips, pace, synced, voice, estimated = found
     images, missing = _images(b)
     news = [m.asset for s in b.doc.ordered_scenes()
             if s.kind == "image" and (m := s.visual.media) is not None and m.kind == "news" and m.asset]

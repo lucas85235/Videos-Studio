@@ -190,7 +190,10 @@ export const NextStepBanner: React.FC<{
   onRetry: () => void;
   retryBusy: boolean;
   onDismissFailure: () => void;
+  /** Modo simples: sem a trilha de etapas (as abas já são ela) e só quando há algo a fazer que a aba não mostra. */
+  simple?: boolean;
 }> = ({
+  simple = false,
   detail,
   tab,
   goTo,
@@ -355,6 +358,48 @@ export const NextStepBanner: React.FC<{
   const quota = !owned && primary && usesMedia ? quotaNote : null;
 
   const accent = showFailure ? 'border-l-red-400' : action.kind === 'done' ? 'border-l-emerald-400' : 'border-l-accent';
+
+  if (simple) {
+    // O pedido à IA mostra o próprio andamento na aba Cenas; o som de rascunho nem precisa aparecer.
+    const jobs = active.filter((j) => j.kind !== 'sound' && !(j.kind === 'scene_ai' && tab === 'scenes'));
+    // A falha do pedido à IA aparece na caixa do pedido (abas Cenas e Prévia), com o motivo.
+    const failed = showFailure && !(showFailure.kind === 'scene_ai' && (tab === 'scenes' || tab === 'preview')) ? showFailure : null;
+    if (!failed && !jobs.length && (!primary || action.kind === 'job')) return null;
+    return (
+      <section aria-labelledby="proximo-passo-titulo" className={`mb-4 rounded-xl border border-l-4 border-line bg-card px-4 py-3 ${accent}`}>
+        {failed ? (
+          <FailureBody
+            job={failed}
+            quotaNote={quotaNote}
+            retryVariant={owned || main === 'secondary' ? 'secondary' : 'primary'}
+            onRetry={onRetry}
+            retryBusy={retryBusy}
+            retryDisabled={startBusy}
+            onDismiss={onDismissFailure}
+          />
+        ) : jobs.length ? (
+          <div className="flex flex-col gap-3">
+            <h2 id="proximo-passo-titulo" className="sr-only">
+              {step.title}
+            </h2>
+            {jobs.map((job) => (
+              <JobProgress key={job.id} job={job} />
+            ))}
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+            <h2 id="proximo-passo-titulo" className="min-w-0 flex-1 basis-60 font-display text-[15px] font-semibold text-fg">
+              {step.title}
+            </h2>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {note ? <span className="text-[13px] text-amber-200">{note}</span> : quota ? <span className="text-[13px] text-amber-200">{quota}</span> : cost ? <span className="text-[13px] text-subtle">{cost}</span> : null}
+              {primary}
+            </div>
+          </div>
+        )}
+      </section>
+    );
+  }
 
   return (
     <section aria-labelledby="proximo-passo-titulo" className={`mb-6 rounded-xl border border-l-4 border-line bg-card p-4 ${accent}`}>

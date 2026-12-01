@@ -11,6 +11,8 @@ import React, { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { fileUrl, JOB_LABELS, type ProjectDetail } from "../../api";
 import { langLabel } from "../../labels";
+import { useAdvanced } from "../../shell/advanced";
+import { MoreOptions } from "../../shell/MoreOptions";
 import {
   Badge,
   Button,
@@ -94,6 +96,7 @@ export const OutputTab: React.FC<
   { detail: ProjectDetail; busy: boolean } & TabNavigation
 > = ({ detail, busy, goTo }) => {
   const { doc } = detail;
+  const advanced = useAdvanced();
   const startJob = useStartJob(doc.id);
   const confirm = useConfirm();
   const [lang, setLang] = useDeliveryLang(doc);
@@ -494,12 +497,16 @@ export const OutputTab: React.FC<
             emphasis={firstTodo === 1 && !bannerPrimary}
             onEditPackage={goTo ? () => goTo("package") : undefined}
           />
-          <AffiliateLinks detail={detail} lang={lang} />
+          {advanced ? <AffiliateLinks detail={detail} lang={lang} /> : null}
         </div>
       </div>
 
-      <PreflightPanel detail={detail} lang={lang} />
-      <MultiTrackPanel detail={detail} busy={busy} />
+      {advanced ? (
+        <>
+          <PreflightPanel detail={detail} lang={lang} />
+          <MultiTrackPanel detail={detail} busy={busy} />
+        </>
+      ) : null}
 
       {/* 3. Publicar */}
       <div id={STEP_IDS.publish} tabIndex={-1} className="focus:outline-none">
@@ -515,7 +522,7 @@ export const OutputTab: React.FC<
               : undefined
           }
         >
-          {finalWarnings.length ? (
+          {finalWarnings.length && advanced ? (
             <Notice
               tone="warn"
               title={`Avisos da renderização (${finalWarnings.length})`}
@@ -541,7 +548,7 @@ export const OutputTab: React.FC<
               </ul>
             </Notice>
           ) : null}
-          {entry?.video ? (
+          {entry?.video && advanced ? (
             <NoveltyCheck projectId={detail.project.id} channelId={doc.channel_id} />
           ) : null}
           {entry?.video ? (
@@ -630,7 +637,19 @@ export const OutputTab: React.FC<
       </div>
 
       {/* Shorts cortados deste vídeo longo */}
-      <ShortsFromLong detail={detail} />
+      {advanced ? <ShortsFromLong detail={detail} /> : null}
+
+      {advanced ? null : (
+        <MoreOptions label="Mais opções (conferências antes de publicar, idiomas, links de afiliado, cortes em Shorts)">
+          <PreflightPanel detail={detail} lang={lang} />
+          <MultiTrackPanel detail={detail} busy={busy} />
+          <AffiliateLinks detail={detail} lang={lang} />
+          {entry?.video ? (
+            <NoveltyCheck projectId={detail.project.id} channelId={doc.channel_id} />
+          ) : null}
+          <ShortsFromLong detail={detail} />
+        </MoreOptions>
+      )}
     </div>
   );
 };

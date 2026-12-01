@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import shutil
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from weakref import WeakValueDictionary
 
 from studio.config import get_settings
 from studio.db import session_scope
@@ -18,6 +21,19 @@ TOUCH_EVERY = timedelta(minutes=10)
 # Trava entre a limpeza do cache e os builds deste processo: enquanto a limpeza confere e apaga, nenhum build acha
 # (ou grava) um artefato que está saindo. Ver `core/graph/gc.py`.
 CACHE_LOCK = threading.RLock()
+
+
+class _Gate:
+    """A vez de um artefato. Some sozinha quando ninguém mais a segura."""
+
+    __slots__ = ("__weakref__", "lock")
+
+    def __init__(self) -> None:
+        self.lock = threading.RLock()
+
+
+_GATES: WeakValueDictionary[tuple[str, str, str], _Gate] = WeakValueDictionary()
+_GATES_LOCK = threading.Lock()
 
 
 def _stale(last: datetime | None, now: datetime) -> bool:
@@ -37,6 +53,18 @@ class ArtifactStore:
         path = self.settings.cache_dir / kind / input_hash[:2] / input_hash
         path.mkdir(parents=True, exist_ok=True)
         return path
+
+    @contextmanager
+    def building(self, kind: str, input_hash: str) -> Iterator[None]:
+        """A vez de fazer um artefato: dois jobs ao mesmo tempo (o som de rascunho e a prévia do mesmo vídeo) não gravam
+        o mesmo arquivo. O segundo espera e acha pronto: confira o `lookup` aqui dentro."""
+        key = (str(self.settings.data_dir), kind, input_hash)
+        with _GATES_LOCK:
+            gate = _GATES.get(key)
+            if gate is None:
+                gate = _GATES[key] = _Gate()
+        with gate.lock:
+            yield
 
     def rel(self, path: Path) -> str:
         return path.resolve().relative_to(self.settings.data_dir.resolve()).as_posix()

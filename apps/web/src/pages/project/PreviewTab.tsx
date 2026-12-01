@@ -25,6 +25,7 @@ import {
   type ProjectDetail,
 } from "../../api";
 import { langLabel } from "../../labels";
+import { useAdvanced } from "../../shell/advanced";
 import { useProviders } from "../../shell/data";
 import {
   Badge,
@@ -62,6 +63,7 @@ import {
 } from "./delivery/shared";
 import type { TabNavigation } from "./types";
 import { useStartJob } from "../ProjectPage";
+import { AskBox } from "../scenes/AskAi";
 
 type Timeline = TimelineProps & {
   mix: string;
@@ -103,6 +105,7 @@ export const PreviewTab: React.FC<
   { detail: ProjectDetail; busy: boolean } & TabNavigation
 > = ({ detail, busy, goTo }) => {
   const { doc } = detail;
+  const advanced = useAdvanced();
   const client = useQueryClient();
   const { toast } = useToast();
   const startJob = useStartJob(doc.id);
@@ -289,8 +292,12 @@ export const PreviewTab: React.FC<
 
   // Avisos da última prévia.
   const rawWarnings = detail.outputs.preview?.warnings ?? [];
-  const warnings = rawWarnings.map((w) => humanizeWarning(w, doc));
-  const musicWarnings = warnings.filter(
+  const allWarnings = rawWarnings.map((w) => humanizeWarning(w, doc));
+  // No simples, só o que o usuário precisa ouvir e decidir: a fala gravada com problema.
+  const warnings = advanced
+    ? allWarnings
+    : allWarnings.filter((w) => w.kind === "voice");
+  const musicWarnings = allWarnings.filter(
     (w) => w.kind === "other" && isMusicWarning(w.raw),
   );
   const shownWarnings = showAllWarnings ? warnings : warnings.slice(0, 3);
@@ -677,7 +684,7 @@ export const PreviewTab: React.FC<
             </div>
           )}
 
-          {t?.pace ? (
+          {t?.pace && advanced ? (
             <p className="text-xs text-subtle">
               Voz da prévia no ritmo do vídeo final ({t.pace.tempo.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}x,{" "}
               {PACE_SOURCE[t.pace.source] ?? "pela voz final"}): as cenas duram o que vão durar no vídeo.
@@ -749,7 +756,9 @@ export const PreviewTab: React.FC<
             onChange={(id) => setSide(id as SideTab)}
             tabs={[
               { id: "editar", label: "Editar", icon: Pencil },
-              { id: "edicao", label: "Cortes", icon: Scissors },
+              ...(advanced
+                ? [{ id: "edicao", label: "Cortes", icon: Scissors }]
+                : []),
               { id: "voz", label: "Voz", icon: AudioLines },
               {
                 id: "trilha",
@@ -772,6 +781,17 @@ export const PreviewTab: React.FC<
             hidden={side !== "editar"}
             className="min-h-0 overflow-y-auto p-4"
           >
+            {advanced ? null : (
+              <AskBox
+                detail={detail}
+                scene={
+                  currentScene
+                    ? { id: currentScene.id, n: currentScene.index + 1 }
+                    : null
+                }
+              />
+            )}
+            {advanced ? (
             <EditPanel
               detail={detail}
               lang={lang}
@@ -781,8 +801,9 @@ export const PreviewTab: React.FC<
               onSeekScene={seekScene}
               goTo={goTo}
             />
+            ) : null}
           </div>
-          {side === "edicao" ? (
+          {side === "edicao" && advanced ? (
             <div
               {...tabPanelProps("edicao", SIDE_PREFIX)}
               className="min-h-0 overflow-y-auto p-4"
@@ -818,7 +839,7 @@ export const PreviewTab: React.FC<
                 busy={busy}
                 warnings={musicWarnings}
               />
-              <AudioCheckPanel detail={detail} lang={lang} />
+              {advanced ? <AudioCheckPanel detail={detail} lang={lang} /> : null}
             </div>
           ) : null}
         </aside>

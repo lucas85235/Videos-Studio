@@ -11,7 +11,7 @@ import {
 // Páginas principais: cada uma abre com o título certo, sem erro na tela nem no console.
 const PAGINAS = [
   { caminho: '/', titulo: 'Projetos' },
-  { caminho: '/novo', titulo: 'Novo projeto' },
+  { caminho: '/novo', titulo: 'Novo vídeo' },
   { caminho: '/estilos', titulo: 'Estilos' },
   { caminho: '/agenda', titulo: 'Agenda' },
   { caminho: '/canais', titulo: 'Canais' },

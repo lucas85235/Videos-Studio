@@ -1,11 +1,13 @@
 /* O vídeo no meio da tela: o mesmo player da Prévia, com a timeline do documento de agora. O som é a mixagem da última
- * prévia enquanto a fala é a mesma; se a fala mudou, toca a narração trecho a trecho (no tempo certo), sem a trilha. */
+ * prévia (ou do som de rascunho) enquanto a fala é a mesma; se a fala mudou, toca a narração trecho a trecho (no tempo
+ * certo), sem a trilha. */
 import { Player, type PlayerRef } from '@remotion/player';
 import { VideoTimeline, type TimelineProps } from '@vstudio/renderer';
 import { CircleCheck, CircleX, Info, Maximize, Pause, Play, SkipBack, SkipForward, TriangleAlert, Undo2, Volume2, VolumeX, X } from 'lucide-react';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Audio, Sequence } from 'remotion';
 import { fileUrl } from '../../api';
+import { useLiveJob } from '../../shell/data';
 import { Button, IconButton } from '../../ui';
 import { clock as clockText, sceneIndexAt } from './model';
 import { useClock, useEditor } from './state';
@@ -95,6 +97,27 @@ const NoticeBar: React.FC = () => {
   );
 };
 
+/** Sem narração gravada o vídeo toca mudo: diz por quê, em cima dele, até o som de rascunho sair. */
+const MuteNote: React.FC = () => {
+  const { view, sound } = useEditor();
+  const job = useLiveJob(sound.kind === 'running' && sound.job.kind === 'sound' ? sound.job : null);
+  if (view.audio.voice !== 'estimada') return null;
+  const text = job
+    ? `Gravando a narração… ${Math.round(job.progress * 100)}%`
+    : sound.kind === 'running' || (sound.kind === 'gate' && sound.soon)
+      ? 'O som sai em instantes'
+      : 'Ainda sem som';
+  return (
+    <span
+      role="status"
+      className="pointer-events-none absolute left-1/2 top-4 z-10 inline-flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-md bg-black/75 px-2 py-1 text-xs text-fg"
+    >
+      <VolumeX size={14} aria-hidden="true" className="text-amber-200" />
+      {text}
+    </span>
+  );
+};
+
 export const Stage: React.FC = () => {
   const { view, clock } = useEditor();
   const t = view.timeline;
@@ -152,8 +175,9 @@ export const Stage: React.FC = () => {
   };
 
   return (
-    <section aria-label="Vídeo" className="ed-stage relative flex min-h-0 min-w-0 flex-col bg-black">
+    <section aria-label="Vídeo" className="ed-stage @container relative flex min-h-0 min-w-0 flex-col bg-black">
       <div ref={shell} className="relative min-h-0 flex-1 bg-black p-2">
+        <MuteNote />
         <div ref={boxRef} className="grid h-full w-full place-items-center overflow-hidden" onClick={(e) => clock.toggle(e)}>
           {size ? (
             <Player
@@ -178,7 +202,7 @@ export const Stage: React.FC = () => {
         <IconButton label={playing ? 'Pausar (espaço)' : 'Tocar (espaço)'} icon={playing ? Pause : Play} variant="secondary" onClick={(e) => clock.toggle(e)} className="w-11" />
         <IconButton label="Próxima cena" icon={SkipForward} onClick={() => jump(1)} />
         <Time />
-        <span className="rounded-md border border-line-strong px-1.5 py-0.5 text-xs tabular-nums text-muted">
+        <span className="rounded-md border border-line-strong px-1.5 py-0.5 text-xs tabular-nums text-muted @max-[430px]:hidden">
           Cena {index + 1} de {view.scenes.length}
         </span>
         <IconButton label={muted ? 'Ligar o som' : 'Tirar o som'} icon={muted ? VolumeX : Volume2} onClick={toggleMute} />

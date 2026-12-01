@@ -30,7 +30,7 @@ from studio.workers.publish.package import build_dub_package, build_package, lis
 router = APIRouter(prefix="/api/projects", tags=["projetos"])
 
 JOB_KINDS = {"script", "storyboard", "translate", "metadata", "preview", "render", "autopilot", "media_find", "package",
-             "package_thumbs"}
+             "package_thumbs", "sound"}
 
 
 class VoiceChoice(BaseModel):

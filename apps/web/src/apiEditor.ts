@@ -2,7 +2,7 @@
  * `backend/studio/workers/pipeline/editor_view.py`. A timeline vem pronta para o player, montada na hora a partir do
  * documento de agora (sem job e sem cota). Cada edição devolve a tela já atualizada. */
 import type { FxType, Prov, ShotFraming, TimelineProps } from '@vstudio/renderer';
-import { api, type BackgroundOverride, type FxEvent } from './api';
+import { api, type BackgroundOverride, type FxEvent, type Job } from './api';
 
 /** Palavra falada na cena: `i` é o índice no trecho da narração, `t`/`end` segundos no vídeo e `at` o gatilho que a acha. */
 export type EditorWord = { i: number; text: string; t: number; end: number; at: string };
@@ -114,7 +114,11 @@ export type EditorScene = {
   fx: EditorFx[];
   role: string | null;
   presenter: boolean;
+  /** Por que a cena ainda não mostra o assunto do vídeo (só texto, foto de banco, imagem de IA); null: mostra. */
+  gap: SceneGap | null;
 };
+
+export type SceneGap = 'texto' | 'banco' | 'ia';
 
 export type EditorSegment = {
   id: string;
@@ -177,6 +181,8 @@ export type EditorView = {
     voice: 'final' | 'local' | 'estimada';
     estimated: string[];
     stale: AudioStale[];
+    /** O áudio é o do som de rascunho (narração local, sem imagem): a prévia ainda não foi feita para ele. */
+    sound_only: boolean;
   };
   /** O que só a próxima prévia traz: imagens de IA por gerar e vídeo de fundo por preparar. */
   pending: { images: number; background: number };
@@ -216,10 +222,24 @@ export type MaterialPick =
   | { via: 'video'; video: string; start_s?: number }
   | { via: 'none' };
 
+/** O resultado do trabalho `scene_ai`: `before` é a versão para desfazer; `left`, as cenas que ainda não mostram o assunto. */
+export type SceneAiResult = {
+  version: number | null;
+  before: number;
+  summary: string;
+  answer?: string;
+  filled: number;
+  changed: string[];
+  notes: string[];
+  left?: number;
+};
+
 export type PlanEstimate = {
   tts_missing: { segment_id: string; lang: string; chars: number }[];
   tts_chars: number;
   tts_local: boolean;
+  /** A voz que falta não custa nada (local, de teste ou já gravada). */
+  tts_free: boolean;
   images_missing: string[];
   direction_missing: string[];
   image_provider: string | null;
@@ -254,6 +274,9 @@ export const editorApi = {
   ops: (projectId: string, ops: Record<string, unknown>[], message: string) =>
     api.post<{ version: number }>(`/api/projects/${projectId}/ops`, { ops, message }),
   checkout: (projectId: string, number: number) => api.post<{ version: number }>(`/api/projects/${projectId}/checkout`, { number }),
+  /** Pedir à IA em texto, ou (`fix`) o "Ajustar tudo": começa o trabalho, que grava uma versão só. */
+  ask: (projectId: string, body: { instruction?: string; scene_ids?: string[]; fix?: boolean }) =>
+    api.post<Job>(`/api/projects/${projectId}/scene-ai`, body),
   /** O que a próxima prévia geraria: só roda sozinha quando não gasta cota. */
   plan: (projectId: string) => api.get<PlanEstimate>(`/api/projects/${projectId}/plan?mode=preview`),
 };

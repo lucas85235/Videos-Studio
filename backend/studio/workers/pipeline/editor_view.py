@@ -20,6 +20,7 @@ from studio.core.project import service
 from studio.core.project.document import ProjectDoc, Scene
 from studio.core.project.pool import Pool, PoolItem, load_pool
 from studio.core.project.timeline_edit import PICTURE_FX, Cuts, name_words
+from studio.core.scene_gaps import gaps
 from studio.core.sources import prov_of_media, prov_of_scene
 from studio.core.styles.library import StyleNotFound, get_style
 from studio.core.styles.schema import grammar_for
@@ -212,7 +213,9 @@ def _audio(draft: Draft) -> dict[str, Any]:
     saved = draft.saved
     out: dict[str, Any] = {"mix": (saved or {}).get("mix"), "preview_version": (saved or {}).get("version"),
                            "synced": draft.synced and bool((saved or {}).get("mix")), "voice": draft.voice,
-                           "estimated": draft.estimated, "stale": []}
+                           "estimated": draft.estimated, "stale": [],
+                           # o áudio veio do som de rascunho: a prévia (as imagens) ainda não foi feita para ele
+                           "sound_only": bool((saved or {}).get("sound_only"))}
     stale: list[str] = []
     if saved is None:
         stale.append("preview")
@@ -266,6 +269,7 @@ def editor_view(draft: Draft) -> dict[str, Any]:
     row = service.get_project_row(doc.id)
     settings = row["settings"] or {}
     scenes, segments = [], []
+    weak = gaps(doc, draft.style)
     for seg in draft.segments:
         segment = doc.segment(seg.id)
         segments.append({"id": seg.id, "role": segment.role, "chapter": segment.chapter, "speaker": segment.speaker,
@@ -275,11 +279,15 @@ def editor_view(draft: Draft) -> dict[str, Any]:
         script = script_words(doc, segment, doc.scenes_of(seg.id), draft.lang)
         for k, scene_id in enumerate(seg.scene_ids):
             if scene_id in entries:
-                scenes.append(_scene_view(draft, seg, k, entries[scene_id], order[scene_id], pool,
-                                          script[k] if script and k < len(script) else None))
+                shown = _scene_view(draft, seg, k, entries[scene_id], order[scene_id], pool,
+                                    script[k] if script and k < len(script) else None)
+                # por que a cena ainda não mostra o assunto (o "Ajustar tudo" preenche); None: mostra
+                scenes.append({**shown, "gap": weak.get(scene_id)})
     last = settings.get("last_final") if draft.voice == "final" and settings.get("last_final") \
         else settings.get("last_preview")
     audio = _audio(draft)
+    used = (draft.saved or {}).get("music_used") if audio["sound_only"] else None
+    used = used or (last.get("music") if isinstance(last, dict) else None)
     grammar = grammar_for(draft.style)
     return {
         "project_id": doc.id, "title": doc.title, "channel_id": doc.channel_id, "version": draft.version,
@@ -287,8 +295,7 @@ def editor_view(draft: Draft) -> dict[str, Any]:
         "frames": tl["durationInFrames"], "duration": tl["duration"],
         "timeline": {**tl, "mix": audio["mix"]}, "scenes": scenes, "segments": segments, "audio": audio,
         "pending": _pending(draft),
-        "music": {"cues": [c.model_dump(mode="json") for c in doc.music],
-                  "used": last.get("music") if isinstance(last, dict) else None},
+        "music": {"cues": [c.model_dump(mode="json") for c in doc.music], "used": used},
         "background": _background(doc), "background_own": doc.background.model_dump(mode="json"),
         "warnings": draft.warnings,
         "style": {"id": doc.style_id, "editor": grammar.editor, "intensity": grammar.intensity,

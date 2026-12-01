@@ -14,7 +14,7 @@ import {
   TriangleAlert,
   Type,
 } from 'lucide-react';
-import React, { memo, useCallback, useId, useMemo, useState } from 'react';
+import React, { lazy, memo, Suspense, useCallback, useId, useMemo, useState } from 'react';
 import { api, ApiError, fileUrl, type ProjectDetail, type ProjectDoc, type Scene, type StoryboardIssue, type Version } from '../../api';
 import {
   CAMERA_LABELS,
@@ -28,6 +28,7 @@ import {
   TRANSITION_LABELS,
   VISUAL_LANGUAGE_LABELS,
 } from '../../labels';
+import { useAdvanced } from '../../shell/advanced';
 import { Badge, Button, Card, Empty, ErrorBox, IconButton, Input, Select, Skeleton, Spinner, Textarea, useConfirm } from '../../ui';
 import { useJobStarting, useStartJob } from '../ProjectPage';
 import { promptDrafts, sceneChanges, useKeyedStore, useKeyedValue } from './core/drafts';
@@ -58,6 +59,9 @@ import { RealMediaFinder, RealMediaPanel } from './RealMediaPanel';
 import { StoryboardReview } from './StoryboardReview';
 import { SceneVideoControl, VideoClipsPanel } from './VideoClipsPanel';
 import type { TabNavigation } from './types';
+
+// A revisão traz o Player do Remotion e o renderer: só carrega quando a aba é aberta.
+const SceneReview = lazy(() => import('../scenes/SceneReview').then((m) => ({ default: m.SceneReview })));
 
 const MOTIONS = ['', 'ken_burns_in', 'ken_burns_out', 'pan_left', 'pan_right', 'pan_up', 'pan_down', 'punch_zoom', 'zoom_to', 'drift', 'static', 'push', 'parallax'];
 const TRANSITIONS = ['', 'cut', 'flash', 'fade_black', 'glitch', 'light_leak', 'zoom_blur', 'film_burn', 'static_burst'];
@@ -675,7 +679,8 @@ const changedOnServerSince = (versions: Version[], since: number) =>
     return !Number.isNaN(t) && t > since && v.author !== 'ai' && !NON_VISUAL_VERSION.test(v.message);
   });
 
-export const ScenesTab: React.FC<{ detail: ProjectDetail; busy: boolean } & TabNavigation> = ({ detail, busy, goTo }) => {
+/** Tudo das cenas: direção de arte, avisos, acervo, fundo, vídeo IA e cartão por cartão (modo avançado). */
+const AllScenes: React.FC<{ detail: ProjectDetail; busy: boolean } & TabNavigation> = ({ detail, busy, goTo }) => {
   const { doc, style } = detail;
   const startJob = useStartJob(doc.id);
   const starting = useJobStarting(doc.id);
@@ -923,6 +928,28 @@ export const ScenesTab: React.FC<{ detail: ProjectDetail; busy: boolean } & TabN
         );
       })}
       {zoom ? <ImageDialog src={zoom.src} title={zoom.title} caption={zoom.caption} onClose={() => setZoom(null)} /> : null}
+    </div>
+  );
+};
+
+export const ScenesTab: React.FC<{ detail: ProjectDetail; busy: boolean } & TabNavigation> = (props) => {
+  const advanced = useAdvanced();
+  const [open, setOpen] = useState(false);
+  // Sem cenas ainda (ou com elas sendo criadas), a aba mostra o que fazer para ter.
+  if (advanced || !props.detail.doc.scenes.length) return <AllScenes {...props} />;
+  return (
+    <div className="flex flex-col gap-5">
+      <Suspense fallback={<Skeleton className="h-96 rounded-xl" />}>
+        <SceneReview {...props} />
+      </Suspense>
+      <details className="rounded-xl border border-line" onToggle={(e) => setOpen(e.currentTarget.open)}>
+        <summary className="cursor-pointer px-4 py-2.5 text-[13px] text-muted hover:text-fg">Opções avançadas (direção de arte, avisos, acervo, cena por cena)</summary>
+        {open ? (
+          <div className="border-t border-line p-4">
+            <AllScenes {...props} />
+          </div>
+        ) : null}
+      </details>
     </div>
   );
 };

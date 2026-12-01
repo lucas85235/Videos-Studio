@@ -20,9 +20,10 @@ export const isActive = (job: Job) => job.status === 'queued' || job.status === 
 
 /**
  * Jobs de ajuda que correm por trás sem travar o projeto: a busca de mídia oficial e notícias ("media_find") só grava
- * os achados nas sugestões que não mudaram durante a busca (relê o documento antes de gravar).
+ * os achados nas sugestões que não mudaram durante a busca (relê o documento antes de gravar), e o som de rascunho
+ * ("sound") não mexe no documento.
  */
-export const BACKGROUND_KINDS = new Set(['media_find']);
+export const BACKGROUND_KINDS = new Set(['media_find', 'sound']);
 
 /** Job em andamento que trava o projeto (aprovar, editar, gerar a prévia): os de ajuda por trás não contam. */
 export const isBlocking = (job: Job) => isActive(job) && !BACKGROUND_KINDS.has(job.kind);
@@ -34,7 +35,7 @@ export const RETRYABLE_KINDS = new Set(['script', 'storyboard', 'translate', 'me
  * Jobs que leem o documento no início e gravam o documento inteiro no fim: uma edição salva no meio
  * seria desfeita quando eles terminam.
  */
-export const DOC_WRITING_KINDS = new Set(['script', 'storyboard', 'translate', 'metadata', 'autopilot', 'package']);
+export const DOC_WRITING_KINDS = new Set(['script', 'storyboard', 'translate', 'metadata', 'autopilot', 'package', 'scene_ai']);
 
 /** Há um job em andamento que vai regravar o documento do projeto? */
 export const docJobRunning = (detail: ProjectDetail) => detail.jobs.some((j) => isActive(j) && DOC_WRITING_KINDS.has(j.kind));
@@ -66,6 +67,7 @@ const FAILURE_TITLES: Record<string, string> = {
   autopilot: 'O piloto automático falhou',
   package: 'Os títulos e as thumbs falharam',
   package_thumbs: 'As prévias das thumbs falharam',
+  scene_ai: 'O pedido à IA falhou',
   publish_youtube: 'O envio ao YouTube falhou',
 };
 
@@ -165,6 +167,7 @@ const JOB_STEP: Record<string, StepId> = {
   package_thumbs: 'package',
   script: 'script',
   storyboard: 'scenes',
+  scene_ai: 'scenes',
   translate: 'scenes',
   metadata: 'publish',
   preview: 'preview',
@@ -234,7 +237,8 @@ export const DIRECTION_MISSING_REASON = 'O estilo mudou: refaça as cenas antes 
 
 /** Falha que ainda é "a última coisa que aconteceu" no projeto (o job mais recente falhou). */
 export const latestFailure = (detail: ProjectDetail): Job | null => {
-  const latest = detail.jobs[0];
+  // O som de rascunho é ajuda de fundo: se ele falha, a própria tela do vídeo diz que está sem som.
+  const latest = detail.jobs.find((j) => j.kind !== 'sound');
   return latest && latest.status === 'failed' ? latest : null;
 };
 
@@ -362,7 +366,7 @@ export const nextStep = (
       action: { kind: 'approve_scenes' },
       title: newImages
         ? `Confira as cenas: ${exact ? '' : 'até '}${images}, ~${quotaMinutes(newImages)} min de cota`
-        : 'Confira as cenas: nenhuma imagem nova',
+        : 'Confira as cenas',
       description: toFinal
         ? 'Veja a direção de arte, os cartões e os avisos antes de gastar a cota. Ao aprovar, o app gera as imagens, monta a prévia e renderiza o vídeo final.'
         : 'Veja a direção de arte, os cartões e os avisos antes de gastar a cota. Ao aprovar, o app gera as imagens e monta a prévia.',

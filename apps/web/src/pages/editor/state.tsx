@@ -119,8 +119,9 @@ const MAX_UNDO = 100;
 /** Situação do som: a imagem da Timeline está sempre em dia; o som é o da última prévia. */
 export type SoundState =
   | { kind: 'ok' }
-  /** As cenas ainda esperam a conferência: é a aprovação delas (aba Cenas) que gera as imagens. */
-  | { kind: 'gate' }
+  /** As cenas ainda esperam a conferência: é a aprovação delas (aba Cenas) que gera as imagens. `soon`: o som de
+   * rascunho ainda vai sair. */
+  | { kind: 'gate'; soon: boolean }
   /** `known`: o custo já foi conferido. */
   | { kind: 'stale'; auto: boolean; cost: string | null; known: boolean }
   | { kind: 'running'; job: Job }
@@ -194,6 +195,8 @@ const BLOCKED = 'Um trabalho está regravando o roteiro ou as cenas: espere ele 
 const foreignReason = (primary: string) => `Só para ver: edite em ${langLabel(primary)}, e este idioma acompanha.`;
 /** Espera sem editar antes de atualizar o som sozinho. */
 const SOUND_IDLE_MS = 5000;
+/** Espera ao abrir a tela sem som, antes de gravar o de rascunho. */
+const SOUND_OPEN_MS = 600;
 /** A versão que a IA grava ainda chega um pouco depois de o painel dela fechar. */
 const ASK_GRACE_MS = 10_000;
 
@@ -245,7 +248,7 @@ export const useEditorView = (projectId: string, lang: string | null) => {
   const project = useProject(projectId);
   const doc = project.data?.doc;
   const shown = lang && doc?.languages.includes(lang) ? lang : (doc?.primary_language ?? null);
-  const token = project.data ? buildToken(project.data.outputs.preview, project.data.jobs, TIMELINE_JOB_KINDS) : '';
+  const token = project.data ? buildToken(project.data.outputs.preview, project.data.jobs, [...TIMELINE_JOB_KINDS, 'sound']) : '';
   const view = useQuery({
     queryKey: editorKey(projectId, shown ?? ''),
     queryFn: () => editorApi.get(projectId, shown as string),
@@ -308,6 +311,8 @@ export const useEditorState = (projectId: string, lang: string, setLang: (lang: 
   const blocked = foreign ? foreignReason(detail.doc.primary_language) : docJobRunning(detail) ? BLOCKED : null;
   const blockedRef = useRef(blocked);
   blockedRef.current = blocked;
+  const jobsRef = useRef(detail.jobs);
+  jobsRef.current = detail.jobs;
 
   useEffect(() => {
     const from = basis.current;
@@ -335,7 +340,9 @@ export const useEditorState = (projectId: string, lang: string, setLang: (lang: 
     lastVersion.current = view.version;
     history.head = view.version;
     if (mine.current.delete(view.version)) return;
-    history.undo = Date.now() < askedUntil.current && view.version > before ? [...history.undo.slice(1 - MAX_UNDO), before] : [];
+    // O pedido à IA leva minutos: a versão dele entra no desfazer mesmo com o painel já fechado.
+    const byAi = jobsRef.current.some((j) => j.kind === 'scene_ai' && j.result?.version === view.version);
+    history.undo = (byAi || Date.now() < askedUntil.current) && view.version > before ? [...history.undo.slice(1 - MAX_UNDO), before] : [];
     history.redo = [];
     bump((n) => n + 1);
   }, [view.version, history]);
@@ -518,11 +525,11 @@ export const useEditorState = (projectId: string, lang: string, setLang: (lang: 
   /* Som                                                               */
   /* ---------------------------------------------------------------- */
 
-  const job = detail.jobs.find((j) => isActive(j) && ['preview', 'render', 'autopilot'].includes(j.kind));
+  const job = detail.jobs.find((j) => isActive(j) && ['preview', 'render', 'autopilot', 'sound'].includes(j.kind));
   const needs = view.audio.stale.length > 0 || view.pending.images > 0 || view.pending.background > 0;
   // A tela já está certa, mas a prévia salva (a que a aba Prévia mostra e o vídeo final pede em dia) é de antes da
   // última edição daqui: refaz por baixo, sem chamar a atenção.
-  const behind = editedAt > 0 && view.audio.preview_version !== view.version;
+  const behind = editedAt > 0 && (view.audio.sound_only || view.audio.preview_version !== view.version);
   // Quanto a prévia gastaria: só roda sozinha quando não gasta cota nenhuma.
   const planQuery = {
     queryKey: ['editor-plan', projectId, view.version, needs || behind],
@@ -535,6 +542,7 @@ export const useEditorState = (projectId: string, lang: string, setLang: (lang: 
   const cost = plan.data ? costOf(plan.data) : null;
   const checkCost = async () => costOf(await client.fetchQuery(planQuery));
   const free = Boolean(plan.data) && cost === null && !(plan.data?.direction_missing.length ?? 0);
+  const voiceFree = plan.data?.tts_free === true;
 
   const [failedAt, setFailedAt] = useState<{ version: number; error: string } | null>(null);
   const lastJob = detail.jobs.filter((j) => j.kind === 'preview' && j.finished_at).sort((a, b) => (a.finished_at! < b.finished_at! ? 1 : -1))[0];
@@ -566,12 +574,28 @@ export const useEditorState = (projectId: string, lang: string, setLang: (lang: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [auto, saving, editedAt, view.version]);
 
+  // Som de rascunho: a narração local, a trilha e os efeitos, de graça e sem imagem. É o que faz a tela tocar antes de a
+  // prévia existir (cenas por aprovar), ao abrir um projeto com o som velho e quando a prévia gastaria cota.
+  const soundRan = useRef(0);
+  const autoSound =
+    view.audio.stale.length > 0 && voiceFree && (gate || !free || editedAt === 0) && soundRan.current !== view.version && !job && !startJob.isPending && !docJobRunning(detail);
+  useEffect(() => {
+    if (!autoSound || saving) return;
+    const wait = editedAt ? Math.max(0, SOUND_IDLE_MS - (Date.now() - editedAt)) : SOUND_OPEN_MS;
+    const timer = window.setTimeout(() => {
+      soundRan.current = view.version;
+      startJob.mutate({ kind: 'sound', payload: { quiet: true, lang } });
+    }, wait);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoSound, saving, editedAt, view.version, lang]);
+
   const sound: SoundState = job
     ? { kind: 'running', job }
     : !needs
       ? { kind: 'ok' }
       : gate
-        ? { kind: 'gate' }
+        ? { kind: 'gate', soon: autoSound }
       : failedAt
         ? { kind: 'failed', error: failedAt.error }
         : { kind: 'stale', auto: likely && !jobFailed && ran.current !== view.version, cost, known: Boolean(plan.data) };

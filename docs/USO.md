@@ -24,11 +24,13 @@ Onde ficam os arquivos: `%USERPROFILE%\VideosStudioData` (banco, cache, vídeos 
 
 ## 3. Primeiro vídeo (5 passos)
 
-1. **Novo projeto**: escreva um tema específico, escolha o estilo do seu nicho (o sugerido é *Curiosidades e Explicativo (Short)*; veja a lista na seção 7) e os idiomas, e deixe marcado "Gerar o roteiro agora".
-2. **Roteiro** (aba 1): leia, edite o que quiser, trave os segmentos que estão perfeitos e clique em **Aprovar e criar as cenas**. O app cria as cenas e para para você conferir na aba Cenas, antes de gastar a cota de imagens: a direção de arte do vídeo, quantas imagens são novas e quantas reaproveitam outra, os cartões de número e os avisos da revisão. Clique em **Aprovar cenas e gerar imagens** para gerar as imagens e a prévia. Para seguir direto, desmarque *Parar para eu conferir as cenas* no menu Automação (projetos criados antes dessa parada já seguem direto).
-3. **Prévia e edição** (aba 3): assista no player. A prévia é narrada pela **voz local grátis**, só para você conferir o conteúdo. Para mudar algo, escreva no chat, por exemplo "deixa a cena 5 mais clara" ou "legenda maior". Veja o que o agente propõe e quanto custa, e clique em **Aplicar**. Só o que mudou é refeito.
-4. **Renderizar vídeo** (botão no topo ou aba 4): grava a narração com a **voz do vídeo final** (a de API que você escolheu), gera o MP4 em blocos, a thumbnail e as legendas SRT.
-5. **Publicar** (aba 4): envie ao YouTube pela API oficial, ou prepare o pacote manual para TikTok, Instagram e outras redes.
+O app abre no **modo simples**: só o que serve para fazer o vídeo. Painéis técnicos, avisos da checagem e telas de gestão aparecem com **Modo avançado** ligado (no pé da barra lateral); nada some, é só esconder. As outras telas ficam em *Mais telas*.
+
+1. **Novo vídeo**: escreva sobre o que é o vídeo, escolha Curto ou Longo e o canal, e clique em **Criar vídeo**. O estilo é o do canal (ou o último que você usou); *Trocar* mostra os outros. Título de trabalho, orientações, idiomas e voz ficam em *Mais opções*.
+2. **Roteiro**: leia e edite, ou peça a mudança na caixa do topo ("conte primeiro o que aconteceu no fim"). Roteiro comprido demais ganha o botão **Encurtar**. Aprove para criar as cenas.
+3. **Cenas**: o vídeo toca de um lado (com a narração de rascunho) e as cenas ficam do outro. Se alguma ainda não mostra o assunto, **Ajustar tudo** busca imagens e vídeos e preenche; ou peça com as suas palavras. Aprove para gerar a prévia.
+4. **Prévia**: assista, peça o que faltar e aprove: o app grava a narração com a **voz do vídeo final** e gera o MP4, a capa e as legendas.
+5. **Vídeo**: baixe, envie ao YouTube pela API oficial ou prepare o pacote para as outras redes.
 
 ## 4. Modo prévia × conteúdo real
 
@@ -188,22 +190,31 @@ powershell -ExecutionPolicy Bypass -File scripts\agendar-rotinas.ps1 -Remover   
 
 ## 6. Editar o vídeo
 
+### Na revisão das cenas
+
+A aba **Cenas** mostra o vídeo e a lista de cenas lado a lado. Clique numa cena para o vídeo ir até ela; **Trocar imagem** escolhe entre o que o app achou para este vídeo e os seus vídeos, e **Editar na Timeline** abre a edição completa naquele ponto.
+
+- **Pedir à IA**: escreva o que quer ("preencha o que falta com gameplay do jogo", "a cena 5 mais clara", "tire os memes", "menos texto na tela"). O app faz na hora, numa versão só, e diz o que mudou; **Desfazer** volta. *Só na cena N* limita o pedido à cena que está no vídeo. A mesma caixa está na Timeline (**Pedir à IA**) e na Prévia. Um pedido usa o Claude: umas 10 a 25 mil unidades (tokens) do seu plano.
+- **Ajustar tudo**: aparece quando há cena que ainda não mostra o assunto (só texto, foto de banco num vídeo de jogo, imagem de IA sem motivo). Ele acha material real, a IA olha as imagens e escolhe a de cada cena. Cena travada nunca muda. Nos vídeos de games isso já roda sozinho quando as cenas são criadas.
+- **De onde vem o material**: jogo, das lojas GOG e Steam (imagens e trailers oficiais, pelo ano certo: o vídeo do Diablo de 1996 não pega o Diablo IV); pessoa, lugar e coisa, de fotos livres; e, quando isso não dá para as cenas, da arte oficial e da imprensa (busca do Claude na web, mais demorada). Material oficial entra sem som e com crédito na descrição; ele pode gerar reivindicação de Content ID.
+- **Som**: a narração de rascunho (voz local, sem cota) sai sozinha ao abrir as cenas ou a Timeline, antes de qualquer aprovação e sem gerar imagem.
+
 ### Na Timeline
 
 A aba **Timeline** do projeto (ao lado de Cenas) abre o editor em tela cheia: a mídia à esquerda, o vídeo no meio, os detalhes do que está selecionado à direita e as faixas embaixo. A imagem mostra cada edição na hora; nada gasta cota sozinho.
 
 - **Faixas**: Reações (memes), Textos, Vídeo, Fundo, Narração e Trilha. O botão **Completo** mostra também Efeitos, Legenda e Sons. A faixa colorida em cima de cada cena diz de onde vem a imagem (vídeo seu, banco, oficial, captura, IA, cartão).
-- **Navegar**: o minimapa no topo leva a qualquer ponto; **Ctrl+roda** aproxima, **F** mostra o vídeo inteiro, dois cliques numa cena aproximam nela. **Ctrl+F** busca na fala, no texto da tela e no material. O botão de avisos pula de um aviso da checagem para o próximo.
+- **Navegar**: o minimapa no topo leva a qualquer ponto; **Ctrl+roda** aproxima, **F** mostra o vídeo inteiro, dois cliques numa cena aproximam nela. **Ctrl+F** busca na fala, no texto da tela e no material. No modo avançado, o botão de avisos pula de um aviso da checagem para o próximo.
 - **Cortes**: arraste a borda entre duas cenas e ela gruda na palavra (com o teclado: foque a borda e use as setas). **S** divide a cena no cursor; **Del** apaga, e a cena vizinha cobre a fala. O começo de cada trecho da narração não se move (a cena começa com a fala). Os efeitos presos a palavras acompanham a palavra deles; só os que apontam para a imagem (marca-texto, seta, zoom no trecho) ficam para trás quando a cena muda de imagem, e a tela avisa.
 - **Trocar o material**: arraste um vídeo seu ou um item do acervo para cima da cena. Num cartão ele pergunta se troca o cartão ou fica atrás dele; numa cena com vários planos, se vale para a cena ou só para aquele plano. No vídeo seu, **Escolher o trecho** (nos detalhes) muda que pedaço aparece.
 - **Memes e sons**: arraste para a palavra em que entram. O som do meme anda e some junto com ele.
 - **Fundo**: solte um vídeo seu na faixa Fundo; nos detalhes, escolha atrás dos textos ou no vídeo todo e quanto escurecer.
 - **Textos**: clique na etiqueta e mude nos detalhes (vazio tira).
 - **Desfazer**: **Ctrl+Z** e **Ctrl+Y**, quantas vezes quiser. Cada edição é uma versão do projeto, então nada se perde. Se o projeto mudar por fora da Timeline (outra aba, um trabalho da IA), o desfazer recomeça dali, para não apagar essa mudança: as versões de antes ficam na aba Versões.
-- **Som**: a tela toca o áudio da última prévia. Quando uma edição muda o som (meme, efeito, trilha), a prévia se refaz sozinha alguns segundos depois de você parar, desde que não gaste cota; se gastaria (imagem de IA nova, por exemplo), o botão **Atualizar** diz o que gasta e espera você. Num vídeo já renderizado ela mantém a voz final. Se a fala mudou, o trecho fica com o tempo estimado até a prévia gravar.
+- **Som**: a tela toca o áudio da última prévia ou, antes de ela existir, a narração de rascunho (voz local, sem cota), que sai sozinha. Quando uma edição muda o som (meme, efeito, trilha), a prévia se refaz sozinha alguns segundos depois de você parar, desde que não gaste cota; se gastaria (imagem de IA nova, por exemplo), o botão **Atualizar** diz o que gasta e espera você. Num vídeo já renderizado ela mantém a voz final. Se a fala mudou, o trecho fica com o tempo estimado até a prévia gravar.
 - Em outro idioma a Timeline é só para ver: os cortes e os efeitos são do idioma principal, e a tradução acompanha.
 
-Avatar, vídeo IA, busca de foto e cartão de notícia continuam na aba **Cenas**; voz, pronúncia e conferência do áudio, na **Prévia**.
+Avatar, vídeo IA, busca de foto e cartão de notícia continuam na aba **Cenas** (em *Opções avançadas*); voz, pronúncia e conferência do áudio, na **Prévia**.
 
 ### Meus vídeos
 

@@ -28,10 +28,16 @@ const vigiarApi = (page: Page) => {
  * Teste com vigia de erros: qualquer erro de JavaScript na página, erro no console ou resposta 5xx da API
  * reprova o teste no fim. Assim uma página que "abre" mas quebra por baixo não passa despercebida.
  */
-export const test = base.extend<{ erros: string[] }>({
+export const test = base.extend<{ erros: string[]; avancado: boolean }>({
+  /** Modo avançado (todos os painéis e telas à vista): o padrão dos testes. `test.use({ avancado: false })` testa o simples. */
+  avancado: [true, { option: true }],
   erros: [
-    async ({ page }, use) => {
+    async ({ page, avancado }, use) => {
       const erros: string[] = [];
+      // Só a primeira vez: o teste que troca o modo na tela não pode ter a escolha desfeita ao recarregar.
+      await page.addInitScript((ligado) => {
+        if (window.localStorage.getItem('vulto.avancado') === null) window.localStorage.setItem('vulto.avancado', JSON.stringify(ligado));
+      }, avancado);
       page.on('pageerror', (e) => erros.push(`erro na página: ${e.message}`));
       page.on('console', (msg) => {
         if (msg.type() === 'error') erros.push(`console: ${msg.text()}`);

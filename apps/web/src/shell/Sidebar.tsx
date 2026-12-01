@@ -1,11 +1,13 @@
 import {
   BarChart3,
   CalendarClock,
+  ChevronDown,
   Clapperboard,
   Film,
   Gamepad2,
   Lightbulb,
   MessagesSquare,
+  MoreHorizontal,
   PanelLeftClose,
   PanelLeftOpen,
   Palette,
@@ -13,6 +15,7 @@ import {
   Radar,
   Repeat,
   Settings,
+  SlidersHorizontal,
   Sun,
   Telescope,
   Tv,
@@ -20,11 +23,12 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import React from 'react';
+import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { VultoLogo } from '../brand';
 import { IconButton, buttonClass } from '../ui';
-import { isActiveJob, useAgenda, useJobs } from './data';
+import { setAdvanced, useAdvanced } from './advanced';
+import { isActiveJob, isBoolean, readLocal, useAgenda, useJobs, writeLocal } from './data';
 import { JobsDock } from './JobsDock';
 import { StudioStatus } from './StudioStatus';
 
@@ -52,6 +56,12 @@ const LIBRARY: NavDef[] = [
   { to: '/referencias', label: 'Referências', icon: Film, match: (p) => p.startsWith('/referencias') },
   { to: '/canais', label: 'Canais', icon: Tv, match: (p) => p.startsWith('/canais') },
 ];
+/** Modo simples: o caminho do vídeo (criar, achar o projeto, postar) e o que é do canal. O resto fica em "Mais telas". */
+const SIMPLE_PATHS = ['/', '/ideias', '/agenda', '/videos', '/canais'];
+const EVERY = [...PRODUCTION, ...MANAGEMENT, ...LIBRARY];
+const SIMPLE = SIMPLE_PATHS.map((to) => EVERY.find((d) => d.to === to)!);
+const MORE = EVERY.filter((d) => !SIMPLE_PATHS.includes(d.to));
+const MORE_KEY = 'vulto.barraMais';
 const SETTINGS: NavDef = { to: '/configuracoes', label: 'Configurações', icon: Settings, match: (p) => p.startsWith('/configuracoes') };
 
 /** Dica visível à direita na barra recolhida: aparece no hover e no foco do teclado (o `title` não aparece no foco). */
@@ -172,6 +182,40 @@ export const Sidebar: React.FC<{
     />
   );
 
+  const advanced = useAdvanced();
+  const inMore = MORE.some((d) => d.match(pathname));
+  const [moreOpen, setMoreOpen] = useState(() => readLocal<boolean>(MORE_KEY, false, isBoolean));
+  const showMore = moreOpen || inMore;
+  const toggleMore = () => {
+    writeLocal(MORE_KEY, !showMore);
+    setMoreOpen(!showMore);
+  };
+  const advancedSwitch = (
+    <li>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={advanced}
+        aria-label={collapsed ? 'Modo avançado' : undefined}
+        onClick={() => setAdvanced(!advanced)}
+        title="Mostra todos os painéis, avisos e telas"
+        className={`group relative flex h-8 w-full items-center rounded-lg text-[13px] text-subtle transition-colors hover:bg-raised/60 hover:text-fg ${collapsed ? 'mx-auto w-10 justify-center' : 'gap-3 px-2.5'}`}
+      >
+        <SlidersHorizontal size={16} strokeWidth={1.75} aria-hidden="true" className={`shrink-0 ${advanced ? 'text-accent' : ''}`} />
+        {collapsed ? (
+          <CollapsedTip>Modo avançado</CollapsedTip>
+        ) : (
+          <>
+            <span className="min-w-0 flex-1 truncate text-left">Modo avançado</span>
+            <span aria-hidden="true" className={`flex h-4 w-7 shrink-0 items-center rounded-full border px-0.5 transition-colors ${advanced ? 'border-accent bg-accent/30' : 'border-line-strong'}`}>
+              <span className={`h-2.5 w-2.5 rounded-full transition-transform ${advanced ? 'translate-x-2.5 bg-accent' : 'bg-zinc-500'}`} />
+            </span>
+          </>
+        )}
+      </button>
+    </li>
+  );
+
   const creating = pathname === '/novo';
   const gap = collapsed ? 'mb-4 [@media(max-height:800px)]:mb-2' : 'mb-4';
 
@@ -209,43 +253,77 @@ export const Sidebar: React.FC<{
           to="/novo"
           onClick={onNavigate}
           aria-current={creating ? 'page' : undefined}
-          aria-label={collapsed ? 'Novo projeto' : undefined}
+          aria-label={collapsed ? 'Novo vídeo' : undefined}
           className={`${buttonClass({ variant: 'secondary' })} ${collapsed ? 'group relative h-10 w-10 p-0' : 'w-full'}`}
         >
           {/* Secundário: o âmbar cheio fica para a ação principal de cada página; o ícone âmbar mantém o atalho achável. */}
           <Plus size={16} strokeWidth={2.25} aria-hidden="true" className="text-accent" />
-          {collapsed ? <CollapsedTip>Novo projeto</CollapsedTip> : 'Novo projeto'}
+          {collapsed ? <CollapsedTip>Novo vídeo</CollapsedTip> : 'Novo vídeo'}
         </Link>
       </div>
 
       {/* py-1: o contorno de foco (2 px + 2 px de afastamento) não é cortado no topo/fundo. Recolhida, sem rolagem: as dicas saem à direita. */}
       <nav aria-label="Principal" className={`mt-4 flex min-h-0 flex-1 flex-col py-1 ${collapsed ? 'px-2' : 'overflow-y-auto px-3'}`}>
-        <section aria-labelledby={`grupo-producao-${mode}`} className={gap}>
-          <GroupTitle id={`grupo-producao-${mode}`} collapsed={collapsed}>
-            Produção
-          </GroupTitle>
-          <ul className="flex flex-col gap-0.5">{PRODUCTION.map(renderItem)}</ul>
-        </section>
-        {collapsed ? <hr className={`mx-3 border-line ${gap}`} /> : null}
-        <section aria-labelledby={`grupo-gestao-${mode}`} className={gap}>
-          <GroupTitle id={`grupo-gestao-${mode}`} collapsed={collapsed}>
-            Gestão
-          </GroupTitle>
-          <ul className="flex flex-col gap-0.5">{MANAGEMENT.map(renderItem)}</ul>
-        </section>
-        {collapsed ? <hr className={`mx-3 border-line ${gap}`} /> : null}
-        <section aria-labelledby={`grupo-biblioteca-${mode}`}>
-          <GroupTitle id={`grupo-biblioteca-${mode}`} collapsed={collapsed}>
-            Biblioteca
-          </GroupTitle>
-          <ul className="flex flex-col gap-0.5">{LIBRARY.map(renderItem)}</ul>
-        </section>
-        <ul className={`mt-auto flex flex-col gap-0.5 pt-4 ${collapsed ? '[@media(max-height:800px)]:pt-1' : ''}`}>{renderItem(SETTINGS)}</ul>
+        {advanced ? null : (
+          <section aria-label="Telas" className={gap}>
+            <ul className="flex flex-col gap-0.5">
+              {SIMPLE.map(renderItem)}
+              <li>
+                <button
+                  type="button"
+                  aria-expanded={showMore}
+                  aria-label={collapsed ? 'Mais telas' : undefined}
+                  onClick={toggleMore}
+                  className={`group relative flex h-9 w-full items-center rounded-lg text-sm font-medium text-subtle transition-colors hover:bg-raised/60 hover:text-fg ${collapsed ? 'mx-auto w-10 justify-center' : 'gap-3 px-2.5'}`}
+                >
+                  <MoreHorizontal size={18} strokeWidth={1.75} aria-hidden="true" className="shrink-0" />
+                  {collapsed ? (
+                    <CollapsedTip>Mais telas</CollapsedTip>
+                  ) : (
+                    <>
+                      <span className="min-w-0 flex-1 truncate text-left">Mais telas</span>
+                      <ChevronDown size={14} aria-hidden="true" className={`shrink-0 transition-transform ${showMore ? 'rotate-180' : ''}`} />
+                    </>
+                  )}
+                </button>
+              </li>
+              {showMore ? MORE.map(renderItem) : null}
+            </ul>
+          </section>
+        )}
+        {advanced ? (
+          <>
+            <section aria-labelledby={`grupo-producao-${mode}`} className={gap}>
+              <GroupTitle id={`grupo-producao-${mode}`} collapsed={collapsed}>
+                Produção
+              </GroupTitle>
+              <ul className="flex flex-col gap-0.5">{PRODUCTION.map(renderItem)}</ul>
+            </section>
+            {collapsed ? <hr className={`mx-3 border-line ${gap}`} /> : null}
+            <section aria-labelledby={`grupo-gestao-${mode}`} className={gap}>
+              <GroupTitle id={`grupo-gestao-${mode}`} collapsed={collapsed}>
+                Gestão
+              </GroupTitle>
+              <ul className="flex flex-col gap-0.5">{MANAGEMENT.map(renderItem)}</ul>
+            </section>
+            {collapsed ? <hr className={`mx-3 border-line ${gap}`} /> : null}
+            <section aria-labelledby={`grupo-biblioteca-${mode}`}>
+              <GroupTitle id={`grupo-biblioteca-${mode}`} collapsed={collapsed}>
+                Biblioteca
+              </GroupTitle>
+              <ul className="flex flex-col gap-0.5">{LIBRARY.map(renderItem)}</ul>
+            </section>
+          </>
+        ) : null}
+        <ul className={`mt-auto flex flex-col gap-0.5 pt-4 ${collapsed ? '[@media(max-height:800px)]:pt-1' : ''}`}>
+          {advancedSwitch}
+          {renderItem(SETTINGS)}
+        </ul>
       </nav>
 
       <div className={`flex shrink-0 flex-col gap-2 border-t border-line pb-3 pt-3 ${collapsed ? 'px-2' : 'px-3'}`}>
         <JobsDock collapsed={collapsed} onNavigate={onNavigate} />
-        <StudioStatus collapsed={collapsed} onNavigate={onNavigate} />
+        <StudioStatus collapsed={collapsed} onNavigate={onNavigate} onlyProblems={!advanced} />
       </div>
     </div>
   );

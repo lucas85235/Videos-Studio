@@ -1281,6 +1281,8 @@ export const JOB_LABELS: Record<string, string> = {
   translate: 'Tradução',
   metadata: 'Metadados',
   preview: 'Prévia',
+  sound: 'Som de rascunho',
+  scene_ai: 'Pedido à IA',
   render: 'Render final',
   autopilot: 'Piloto automático',
   publish_youtube: 'Envio ao YouTube',

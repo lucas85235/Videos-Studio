@@ -34,7 +34,12 @@ const providerLine = (label: string, r: Readiness, loading: boolean, failed: boo
 };
 
 /** Conexão com o servidor local e prontidão de voz e imagens (real × teste). Leva às Configurações. */
-export const StudioStatus: React.FC<{ collapsed?: boolean; onNavigate?: () => void }> = ({ collapsed, onNavigate }) => {
+export const StudioStatus: React.FC<{
+  collapsed?: boolean;
+  onNavigate?: () => void;
+  /** Só aparece quando algo não está pronto, e só com a linha do problema (modo simples). */
+  onlyProblems?: boolean;
+}> = ({ collapsed, onNavigate, onlyProblems = false }) => {
   const { status } = useBackendConnection();
   const providers = useProviders();
   const loading = providers.isLoading;
@@ -61,6 +66,9 @@ export const StudioStatus: React.FC<{ collapsed?: boolean; onNavigate?: () => vo
   ];
   const summary = `Estado do estúdio: ${lines.map((l) => `${l.label.toLowerCase()} ${l.value.toLowerCase()}`).join('; ')}. Abrir configurações.`;
   const worst: Tone = lines.some((l) => l.tone === 'bad') ? 'bad' : lines.some((l) => l.tone === 'warn') ? 'warn' : lines.some((l) => l.tone === 'idle') ? 'idle' : 'good';
+
+  if (onlyProblems && worst !== 'bad' && worst !== 'warn') return null;
+  const shown = onlyProblems ? lines.filter((l) => l.tone === 'bad' || l.tone === 'warn') : lines;
 
   if (collapsed) {
     return (
@@ -89,7 +97,7 @@ export const StudioStatus: React.FC<{ collapsed?: boolean; onNavigate?: () => vo
         {status === 'connecting' ? <Spinner className="h-3 w-3 text-subtle" /> : null}
       </span>
       <span className="flex flex-col gap-0.5">
-        {lines.map((line) => (
+        {shown.map((line) => (
           <span key={line.label} className="flex items-center gap-2 text-xs" title={line.title}>
             <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT[line.tone]}`} />
             <span className="w-14 shrink-0 text-subtle">{line.label}</span>
