@@ -29,7 +29,7 @@ REVIEWS = {
     "package_review": ("Escolher título e thumb de", "titulo-thumb"),
     "script_review": ("Revisar o roteiro de", "roteiro"),
     "storyboard_review": ("Conferir as cenas de", "cenas"),
-    "preview_ready": ("Assistir à prévia de", "previa"),
+    "preview_ready": ("Conferir e criar o vídeo de", "cenas"),
 }
 
 

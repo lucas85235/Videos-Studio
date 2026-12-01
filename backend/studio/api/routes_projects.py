@@ -23,7 +23,7 @@ from studio.models import Channel
 from studio.providers.registry import ChainFailed
 from studio.workers.jobs import get_runner, list_jobs
 from studio.workers.pipeline import dubbing
-from studio.workers.pipeline.authoring import glossary_issues
+from studio.workers.pipeline.authoring import glossary_issues, missing_translations
 from studio.workers.pipeline.build import DIRECTION_MISSING, plan, scenes_without_direction
 from studio.workers.publish.package import build_dub_package, build_package, list_publications
 
@@ -113,7 +113,7 @@ def _preview_blocker(project_id: str, doc: ProjectDoc) -> str | None:
         return DIRECTION_MISSING
     gates = service.get_project_row(project_id)["settings"].get("gates", {})
     if gates.get("storyboard", False) and doc.scenes and not doc.storyboard_approved:
-        return "Edição salva. Aprove as cenas para gerar as imagens e atualizar a prévia."
+        return "Edição salva. As imagens novas saem com o botão Gerar imagens, na aba Cenas."
     return None
 
 
@@ -123,6 +123,20 @@ def _rebuild(project_id: str, doc: ProjectDoc, rebuild: bool) -> dict[str, Any]:
         return {"job": None, "notice": None}
     notice = _preview_blocker(project_id, doc)
     return {"job": None if notice else get_runner().submit("preview", {}, project_id), "notice": notice}
+
+
+def _recent_jobs(project_id: str, limit: int = 20, sounds: int = 3) -> list[dict[str, Any]]:
+    """Os últimos trabalhos do projeto. O som de rascunho sai a cada edição: dos que já acabaram só ficam os mais novos,
+    para não empurrar os outros (o vídeo, as imagens, o pedido à IA) para fora da lista."""
+    out: list[dict[str, Any]] = []
+    done = 0
+    for item in list_jobs(project_id, limit=limit * 4):
+        if item["kind"] == "sound" and item["status"] not in ("queued", "running"):
+            done += 1
+            if done > sounds:
+                continue
+        out.append(item)
+    return out[:limit]
 
 
 def _outputs(project_id: str, row: dict[str, Any]) -> dict[str, Any]:
@@ -184,7 +198,7 @@ def detail(project_id: str) -> dict[str, Any]:
         "style": style_data,
         "warnings": warnings,
         "versions": service.list_versions(project_id)[:30],
-        "jobs": list_jobs(project_id, limit=20),
+        "jobs": _recent_jobs(project_id),
         "outputs": _outputs(project_id, row),
         "publications": list_publications(project_id),
         "glossary_warnings": _glossary_warnings(doc),
@@ -287,14 +301,62 @@ def approve(project_id: str, body: ApproveRequest) -> dict[str, Any]:
         service.set_status(project_id, "storyboard")
         # As cenas existem e estão aprovadas: o piloto segue para a tradução (se faltar) e a prévia.
         job = get_runner().submit("autopilot", {}, project_id) if body.continue_pipeline else None
-    elif body.stage == "preview":
-        doc.preview_approved = True
-        # Aprovar a prévia aprova as cenas que estão nela (senão o projeto voltaria para a conferência das cenas).
-        doc.storyboard_approved = doc.storyboard_approved or bool(doc.scenes)
-        version = service.commit(project_id, doc, "Prévia aprovada")
-        job = get_runner().submit("render", {}, project_id) if body.continue_pipeline else None
+    elif body.stage == "images":
+        return _draw_images(project_id, doc, body.continue_pipeline)
+    elif body.stage in ("video", "preview"):  # "preview": o nome de antes, quando a prévia era uma etapa
+        return _create_video(project_id, doc, body.continue_pipeline)
     else:
-        raise HTTPException(status_code=400, detail="etapa inválida (use package, script, storyboard ou preview)")
+        raise HTTPException(status_code=400, detail="etapa inválida (use package, script, storyboard, images ou video)")
+    return {"version": version, "job": job}
+
+
+def _draw_images(project_id: str, doc: ProjectDoc, start: bool) -> dict[str, Any]:
+    """"Gerar imagens", na aba Cenas: gera as imagens de IA que faltam nas cenas que estão na tela (a voz do vídeo final
+    não é gravada aqui). Enquanto elas saem dá para continuar editando: o piloto, que grava o documento e por isso trava
+    a edição, só entra quando há tradução por fazer ou quando o projeto não para antes do vídeo."""
+    if not doc.scenes:
+        raise HTTPException(status_code=400, detail="não há cenas para gerar imagens")
+    if scenes_without_direction(doc):
+        raise HTTPException(status_code=409, detail=DIRECTION_MISSING)
+    row = service.get_project_row(project_id)
+    version = row["current_version"]
+    if not doc.storyboard_approved:
+        doc.storyboard_approved = True
+        version = service.commit(project_id, doc, "Cenas aprovadas")
+        service.set_status(project_id, "storyboard")
+    job = None
+    if start:
+        to_final = not row["settings"].get("gates", {}).get("preview", True)
+        kind = "autopilot" if to_final or any(missing_translations(doc)) else "preview"
+        job = get_runner().submit(kind, {}, project_id)
+    return {"version": version, "job": job}
+
+
+def _create_video(project_id: str, doc: ProjectDoc, start: bool) -> dict[str, Any]:
+    """"Criar vídeo", na aba Cenas: grava a narração com a voz do vídeo final e monta o MP4. Aprova as cenas que estão
+    na tela. Com imagem de IA por gerar, recusa: a voz (que pode ser paga) só é gasta com o que o usuário já viu."""
+    if not doc.scenes:
+        raise HTTPException(status_code=400, detail="não há cenas para virar vídeo")
+    row = service.get_project_row(project_id)
+    missing = 0
+    if start:
+        todo = plan(project_id, mode="preview")
+        if todo["direction_missing"]:
+            raise HTTPException(status_code=409, detail=DIRECTION_MISSING)
+        missing = len(todo["images_missing"])
+        if missing and row["settings"].get("gates", {}).get("preview", True):
+            what = "Falta 1 imagem de IA" if missing == 1 else f"Faltam {missing} imagens de IA"
+            raise HTTPException(status_code=409, detail=f"{what}: gere e confira na aba Cenas antes de criar o vídeo.")
+    version = row["current_version"]
+    if not (doc.preview_approved and doc.storyboard_approved):
+        doc.preview_approved = doc.storyboard_approved = True
+        version = service.commit(project_id, doc, "Vídeo aprovado")
+    job = None
+    if start:
+        # Com tradução por fazer, ou imagem por gerar (sem a parada), o piloto faz isso antes e segue até o vídeo.
+        pending = bool(missing) or any(missing_translations(doc))
+        job = (get_runner().submit("autopilot", {"finish": True}, project_id) if pending
+               else get_runner().submit("render", {}, project_id))
     return {"version": version, "job": job}
 
 
@@ -312,7 +374,7 @@ def timeline(project_id: str, lang: str | None = None) -> dict[str, Any]:
     lang = lang or doc.primary_language
     path = get_settings().outputs_dir / project_id / lang / "timeline.json"
     if not path.exists():
-        raise HTTPException(status_code=404, detail="gere a prévia primeiro")
+        raise HTTPException(status_code=404, detail="as imagens e o rascunho ainda não foram gerados")
     return json.loads(path.read_text(encoding="utf-8"))
 
 

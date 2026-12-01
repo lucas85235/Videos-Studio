@@ -186,13 +186,13 @@ test.describe('vídeo de fundo', () => {
     await expect(padrao).toContainText('canal: no vídeo todo');
     await expect(painel.getByText('Usando os vídeos do canal: corrida.mp4, fase-2.mp4')).toBeVisible();
 
-    // Trocar o modo grava o fundo do projeto inteiro, sem refazer a prévia.
+    // Trocar o modo grava o fundo do projeto inteiro, sem gerar imagem nenhuma.
     const cartoes = modo.getByRole('button', { name: 'Atrás dos cartões' });
     await cartoes.click();
     await expect(cartoes).toHaveAttribute('aria-pressed', 'true');
     await expect.poll(() => pedidos.salvos).toEqual([{ mode: 'cards', files: [], dim: null, busca: '?rebuild=false' }]);
     await expect(painel.getByText('Só nas cenas sem imagem, no lugar do fundo liso.')).toBeVisible();
-    await expect(painel.getByText('Gere a prévia para ver o fundo.')).toBeVisible();
+    await expect(painel.getByText('O fundo aparece no vídeo das cenas em instantes.')).toBeVisible();
 
     // Escurecer grava ao soltar; "usar o do canal" volta ao valor do canal.
     const escurecer = painel.getByRole('slider', { name: 'Escurecer o vídeo' });

@@ -50,9 +50,9 @@ def run_final_check(project_id: str, lang: str | None = None, progress: Progress
     items += measure.loudness_items(volume, float(ctx.style.audio.loudness_lufs))
     pauses: list[dict[str, Any]] = []
     if ctx.timeline_stale:
-        # O timeline.json é o da prévia: cenas e respiros não batem com este MP4.
+        # O timeline.json é o do rascunho: cenas e respiros não batem com este MP4.
         items.append(measure.item("timeline_skipped", "aviso", "Voz × música e textos perto do corte não conferidos",
-                                  "a timeline salva é a da prévia, não a deste vídeo final: renderize de novo."))
+                                  "a timeline salva é a do rascunho, não a deste vídeo: crie o vídeo de novo."))
     else:
         step(0.35, "Voz e música nos respiros")
         pauses, music_items = measure.voice_vs_music(video, ctx.timeline)

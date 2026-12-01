@@ -352,6 +352,18 @@ def branch_outputs_dir(outputs_dir: Path, project_id: str, branch: str | None) -
     return base / "ramos" / branch if branch and branch != service.MAIN_BRANCH else base
 
 
+W_VOICE, W_CACHED, W_IMAGE, W_ALIGN, W_MIX, W_CHUNK, W_FINAL, W_THUMB = 2, 0.2, 4, 0.5, 2, 10, 2, 1
+"""Quanto cada parte do build pesa na barra de andamento (o que demora é gravar, gerar imagem e renderizar os blocos; o
+que já está no cache quase não anda)."""
+
+
+def music_key(doc: ProjectDoc, style: StyleSpec) -> str:
+    """O que decide a escolha das faixas (volume não conta): mudou, o que tocou antes não vale mais."""
+    cues = [c.model_dump(mode="json", exclude={"volume_db"}) for c in doc.music]
+    spec = style.audio.music
+    return hash_obj({"cues": cues, "source": spec.source, "mood": spec.mood})[:16]
+
+
 class Builder:
     _lean: bool | None = None
     pending_media: tuple[str, ...] | list[str] = ()
@@ -436,10 +448,20 @@ class Builder:
         if self.sink.cancelled():
             raise BuildCancelled("cancelado pelo usuário")
 
-    def _tick(self, message: str) -> None:
+    def _tick(self, message: str, weight: float = 1) -> None:
         with self._progress_lock:
-            self._done += 1
-            fraction = min(0.999, self._done / max(1, self._total))
+            self._done += weight
+            fraction = self._fraction()
+        self.sink.progress(fraction, message)
+
+    def _fraction(self) -> float:
+        """Quanto já foi (com a trava segura): nunca volta, e só o fim do job mostra 100%."""
+        self._shown = max(getattr(self, "_shown", 0.0), min(0.99, self._done / max(1, self._total)))
+        return self._shown
+
+    def _say(self, message: str) -> None:
+        with self._progress_lock:
+            fraction = self._fraction()
         self.sink.progress(fraction, message)
 
     def _better_available(self, chain: list[str], used: str | None) -> bool:
@@ -1239,7 +1261,7 @@ class Builder:
     def _download_depth_model(self) -> None:
         """Baixa o modelo de profundidade mostrando o andamento no passo atual; cancelar o build interrompe."""
         with self._progress_lock:
-            fraction = min(0.999, self._done / max(1, self._total))
+            fraction = self._fraction()
         total_mb = depth_mod.MODEL_MB
         self.sink.progress(fraction, f"Baixando o modelo de profundidade (0/{total_mb} MB)")
         shown = [0]
@@ -1355,7 +1377,7 @@ class Builder:
                     log.warning("LUT não aplicado em %s: %s", rel, exc)
                     self.warnings.append(f"LUT de cor não aplicado em uma imagem: {exc}")
         if todo:
-            self._tick("Cor (LUT) aplicada")
+            self._tick("Cor (LUT) aplicada", 0)
         self.lut_graded = done
         return {sid: done.get(rel, rel) if rel else rel for sid, rel in images.items()}
 
@@ -1385,8 +1407,9 @@ class Builder:
         mood = cue.mood or music_spec.mood
         bucket = float(int(duration // 5 + 1) * 5)
         volume = cue.volume_db if cue.volume_db is not None else music_spec.volume_db
-        if music_spec.source == "library" or cue.track or music_library.has_mood(mood):
-            found = self._library_music(mood, bucket, cue.track)
+        if not self._heard_generated(cue) and (
+                music_spec.source == "library" or cue.track or music_library.has_mood(mood)):
+            found = self._library_music(mood, bucket, cue.track, cue_id=cue.id)
             if found:
                 return found[0], {**found[1], "volume_db": volume}
         # v2: a trilha sai sem os fades longos (o mix faz a entrada e a saída contra o vídeo real).
@@ -1450,9 +1473,11 @@ class Builder:
             # `loop` só puxa a biblioteca quando ela tem faixas: com o estilo procedural e a biblioteca vazia, a
             # faixa segue procedural sem o aviso de "biblioteca vazia" (o usuário não pediu biblioteca). Com o estilo
             # procedural, faixa do clima na biblioteca (sua ou livre) vale mais que a procedural.
-            if (music_spec.source == "library" or cue.track or (cue.loop and has_library)
+            if not self._heard_generated(cue) and (
+                    music_spec.source == "library" or cue.track or (cue.loop and has_library)
                     or music_library.has_mood(mood, library)):
-                lib = self._library_music(mood, 0.0, cue.track, seed=seed, prepare=False, prefer_used=i == 0)
+                lib = self._library_music(mood, 0.0, cue.track, seed=seed, prepare=False, prefer_used=i == 0,
+                                          cue_id=cue.id)
             if lib:
                 key, info = lib
                 bed.update({"src": info["src"], "key": key, "source": "library", "track": info["track"],
@@ -1500,8 +1525,25 @@ class Builder:
             self.stats.hit("music", False)
         return h, {**output, "volume_db": base_volume}
 
+    @cached_property
+    def music_key(self) -> str:
+        return music_key(self.doc, self.style)
+
+    @cached_property
+    def heard_music(self) -> dict[str, str | None]:
+        """A faixa que tocou por último em cada trilha (`music_library.heard`): o vídeo final usa a que o usuário ouviu
+        nas cenas, e o rascunho refeito não troca de música só porque entrou faixa nova na biblioteca. Ramo A/B: nada."""
+        if getattr(self, "branch", None):
+            return {}
+        return music_library.heard(service.get_project_row(self.project_id)["settings"], self.music_key)
+
+    def _heard_generated(self, cue: Any) -> bool:
+        """No vídeo final: nesta trilha o usuário ouviu a música gerada pelo app."""
+        return self.mode == "final" and not cue.track and self.heard_music.get(cue.id, "") is None
+
     def _library_music(self, mood: str, bucket: float, pinned: str | None, *, seed: int | None = None,
-                       prepare: bool = True, prefer_used: bool = True) -> tuple[str, dict[str, Any]] | None:
+                       prepare: bool = True, prefer_used: bool = True, cue_id: str | None = None
+                       ) -> tuple[str, dict[str, Any]] | None:
         """Trilha da biblioteca do usuário (library/music), ajustada à duração. None = biblioteca vazia.
 
         Com `prepare=False` (camas de várias faixas), só escolhe a faixa: devolve o hash do arquivo e `src` (absoluto)."""
@@ -1515,8 +1557,13 @@ class Builder:
         avoid = [] if pinned_found else music_library.recent_tracks(self.project_id)
         prefer = (music_library.used_track(service.get_project_row(self.project_id)["settings"])
                   if avoid and prefer_used else None)
-        track = music_library.pick_track(tracks, mood, seed, pinned, avoid=avoid, prefer=prefer)
-        if track is not None and track.path in avoid:
+        last = self.heard_music.get(cue_id) if cue_id and not pinned else None
+        # O vídeo final toca a faixa que o usuário ouviu (mesmo que outro vídeo do canal a tenha usado no meio).
+        track = next((t for t in tracks if t.path == last), None) if last and self.mode == "final" else None
+        kept = track is not None
+        if track is None:
+            track = music_library.pick_track(tracks, mood, seed, pinned, avoid=avoid, prefer=last or prefer)
+        if track is not None and not kept and track.path in avoid:
             self.warnings.append(
                 f"Todas as faixas do clima '{track.mood}' tocaram nos últimos vídeos do canal; repeti a que tocou há "
                 f"mais tempo ({track.path}). Coloque mais músicas desse clima em {music_library.music_root()}."
@@ -1637,37 +1684,46 @@ class Builder:
                             "extra": "lib_id" in e or "gain_db" in e})
         return planned
 
-    def fetch_free_music(self) -> None:
-        """Antes da trilha: online, os climas das faixas ativas que não têm nenhuma faixa nova na biblioteca (nenhuma,
-        ou todas tocadas nos últimos vídeos do canal) ganham músicas livres (CC0 e CC BY, `music_search.ensure_mood`).
-        Uma vez por clima no build; faixa fixada não busca nada. Offline (e nos testes), nada."""
-        music_spec = self.style.audio.music
-        if music_spec.source == "none" or self.settings.offline:
-            return
-        moods = [audio_mod.mood_key(c.mood or music_spec.mood) for c in self.doc.music if c.enabled and not c.track]
-        todo = [m for m in dict.fromkeys(moods) if m not in self.free_music_checked]
+    def stale_moods(self) -> list[str]:
+        """Os climas das faixas ativas sem nenhuma faixa nova na biblioteca (nenhuma, ou todas tocadas nos últimos
+        vídeos do canal). Faixa fixada não conta, nem, no vídeo final, a trilha que o usuário já ouviu."""
+        spec = self.style.audio.music
+        if spec.source == "none" or self.settings.offline:
+            return []
+        known = self.heard_music if self.mode == "final" else {}
+        moods = [audio_mod.mood_key(c.mood or spec.mood) for c in self.doc.music
+                 if c.enabled and not c.track and c.id not in known]
+        if not moods:
+            return []
+        avoid = music_library.recent_tracks(self.project_id)
+        fresh = {t.mood for t in music_library.list_tracks() if t.path not in avoid}
+        return [m for m in dict.fromkeys(moods) if m not in fresh]
+
+    def fetch_free_music(self) -> int:
+        """Antes da trilha: online, os climas sem faixa nova na biblioteca (`stale_moods`) ganham músicas livres (CC0 e
+        CC BY, `music_search.ensure_mood`). Uma vez por clima no build. Offline (e nos testes), nada. Devolve quantas
+        faixas entraram."""
+        todo = [m for m in self.stale_moods() if m not in self.free_music_checked]
         if not todo:
-            return
+            return 0
         self.free_music_checked.update(todo)
+        added = 0
         try:
             from studio.media import music_search
 
             avoid = music_library.recent_tracks(self.project_id)
-            library = music_library.list_tracks()
             for mood in todo:
-                if any(t.mood == mood and t.path not in avoid for t in library):
-                    continue  # já há faixa nova do clima
                 self._check()
-                with self._progress_lock:
-                    fraction = min(0.999, self._done / max(1, self._total))
-                self.sink.progress(fraction, f"Buscando músicas livres do clima '{mood}'")
+                self._say(f"Buscando músicas livres do clima '{mood}'")
                 got = music_search.ensure_mood(mood, avoid=avoid)
+                added += got
                 if got:
                     log.info("build %s: %d música(s) livre(s) do clima %s na biblioteca", self.project_id, got, mood)
         except BuildCancelled:
             raise
         except Exception as exc:  # noqa: BLE001 - sem rede ou fonte fora do ar: segue com o que a biblioteca tem
             log.warning("busca de músicas livres falhou no build: %s", exc)
+        return added
 
     def mix(self, lang: str, timeline: dict[str, Any], tts_hashes: dict[str, str], *, wav: bool = False) -> str:
         total = timeline["duration"]
@@ -1679,7 +1735,7 @@ class Builder:
             single = [{"cue_id": first_cue, "track": music[1].get("track"), "mood": music[1].get("mood"),
                        "start_s": 0.0, "dur_s": total, "loop": None}]
             self.music_used = {"source": music[1].get("source", "procedural"), "track": music[1].get("track"),
-                               "mood": music[1].get("mood"), "beds": beds or single}
+                               "mood": music[1].get("mood"), "beds": beds or single, "key": self.music_key}
             # Crédito das faixas com licença (música livre CC BY/CC0, ou faixa do usuário com o `.json` ao lado): vai
             # para a descrição (`publish/credits.py`), mesmo que a faixa saia da biblioteca depois.
             credits = music_library.track_credits(b.get("track") for b in self.music_used["beds"])
@@ -1773,9 +1829,26 @@ class Builder:
         self.stats.hit("mix", False)
         return rel
 
+    def _images_to_draw(self, scenes: list[Scene]) -> set[str]:
+        """As cenas cuja imagem de IA ainda não está no cache (para a barra de andamento)."""
+        out: set[str] = set()
+        for scene in scenes:
+            if scene.visual.asset or not scene_needs_image(scene):
+                continue
+            inputs = self.image_inputs(scene)
+            if inputs is not None and not self.cached_image(inputs, scene)[1]:
+                out.add(scene.id)
+        return out
+
+    def _chunk_guess(self) -> int:
+        """Quantos blocos o vídeo deve ter, antes de a timeline existir."""
+        return max(1, len(self.doc.scenes) // 6)
+
     def render_chunks(self, lang: str, timeline: dict[str, Any], on_chunk: Callable[[str], None]) -> list[Path]:
         version = renderer_version()
         chunks = chunk_timeline(timeline, version)
+        with self._progress_lock:  # agora se sabe quantos blocos são: a barra acerta a conta
+            self._total += (len(chunks) - self._chunk_guess()) * W_CHUNK
         paths: list[Path] = []
         client = None
         for index, chunk in enumerate(chunks, 1):
@@ -1952,9 +2025,14 @@ class Builder:
         scenes = doc.ordered_scenes()
         n_seg = len(doc.segments) * len(self.langs)
         bg_all = self.background is not None and self.background.mode == "all"
-        n_img = 0 if bg_all else sum(1 for s in scenes if scene_needs_image(s))
-        approx_chunks = max(1, len(scenes) // 6) * len(self.langs)
-        self._total = n_seg * 2 + n_img + len(self.langs) * 2 + (approx_chunks + len(self.langs) * 2 if self.mode == "final" else 0)
+        # Só o que falta gravar ou gerar demora: o que já está no disco (mídia real, imagem fixada, cache) não pesa.
+        drawn = set() if bg_all else self._images_to_draw(scenes)
+        record = {(seg_id, lang) for seg_id, lang, _chars in self.narrations_to_record()}
+        self._total = (len(record) * W_VOICE + (n_seg - len(record)) * W_CACHED + n_seg * W_ALIGN
+                       + len(drawn) * W_IMAGE + len(self.langs) * W_MIX)
+        if self.mode == "final":
+            videos_n = 1 if self.multi_track else len(self.langs)
+            self._total += videos_n * (self._chunk_guess() * W_CHUNK + W_FINAL + W_THUMB)
         self.sink.progress(0.0, "Gerando narração e imagens")
 
         tts_out: dict[tuple[str, str], tuple[str, dict[str, Any]]] = {}
@@ -1985,11 +2063,11 @@ class Builder:
                     continue
                 if kind == "tts":
                     tts_out[(ident, lang)] = value
-                    self._tick(f"Narração pronta ({len(tts_out)}/{n_seg})")
+                    self._tick(f"Narração pronta ({len(tts_out)}/{n_seg})", W_VOICE if (ident, lang) in record else W_CACHED)
                 else:
                     images[ident] = value
-                    if value is not None:
-                        self._tick("Imagem pronta")
+                    if ident in drawn:
+                        self._tick("Imagem pronta", W_IMAGE)
                 if self.sink.cancelled():
                     for f in futures:
                         f.cancel()
@@ -2047,7 +2125,7 @@ class Builder:
                     out = {**out, "path": path, "duration": duration}
                 narration[seg.id] = NarrationClip(segment_id=seg.id, path=out["path"], duration=out["duration"], words=words)
                 hashes[seg.id] = h
-                self._tick("Alinhamento das palavras")
+                self._tick("Alinhamento das palavras", W_ALIGN)
             timeline = self.timeline(lang, narration, timeline_images, layers, videos)
             if pace:
                 timeline["pace"] = pace
@@ -2056,9 +2134,8 @@ class Builder:
             text_regions.annotate_timeline(timeline, self.store.abs)
             self.warnings += timeline.pop("warnings", [])  # ex.: manchete do cartão de notícia sem tempo de leitura
             mix_rel = self.mix(lang, timeline, hashes)
-            self._tick("Áudio mixado")
+            self._tick("Áudio mixado", W_MIX)
             entry = self._write_outputs(lang, timeline, mix_rel, timeline_to_srt(timeline))
-            self._tick("Prévia pronta")
             if self.mode == "final":
                 self._render_final(lang, timeline, mix_rel, images, entry)
             results[lang] = entry
@@ -2231,19 +2308,19 @@ class Builder:
                       entry: dict[str, Any]) -> None:
         """Renderiza os blocos, monta o MP4 e a thumbnail do idioma (modo "final")."""
         out_dir = self.outputs_dir(lang)
-        chunk_paths = self.render_chunks(lang, timeline, lambda msg: self._tick(msg))
+        chunk_paths = self.render_chunks(lang, timeline, lambda msg: self._tick(msg, W_CHUNK))
         final_rel = self.final_video(lang, timeline, chunk_paths, mix_rel)
         slug = "".join(ch if ch.isalnum() else "-" for ch in self.doc.title.lower())[:60].strip("-") or "video"
         target = out_dir / f"{slug}.mp4"
         shutil.copyfile(self.store.abs(final_rel), target)
         entry["video"] = self.store.rel(target)
-        self._tick("Vídeo final montado")
+        self._tick("Vídeo final montado", W_FINAL)
         thumb_rel = self.thumbnail(lang, images)
         if thumb_rel:
             thumb_target = out_dir / "thumbnail.jpg"
             shutil.copyfile(self.store.abs(thumb_rel), thumb_target)
             entry["thumbnail"] = self.store.rel(thumb_target)
-        self._tick("Thumbnail pronta")
+        self._tick("Thumbnail pronta", W_THUMB)
 
     # ---------------------------------------------------------------------------------------
     # Modo B: várias faixas de idioma no mesmo vídeo (README §7.3)
@@ -2299,7 +2376,7 @@ class Builder:
             words = self.alignment(seg.id, primary, h, out)
             clips[seg.id] = NarrationClip(segment_id=seg.id, path=out["path"], duration=fits[seg.id].slot, words=words)
             hashes[seg.id] = h
-            self._tick("Alinhamento das palavras")
+            self._tick("Alinhamento das palavras", W_ALIGN)
         timeline = self.timeline(primary, clips, images, layers, videos)
         self._lut_news_photos(timeline)
         text_regions.annotate_timeline(timeline, self.store.abs)
@@ -2312,9 +2389,8 @@ class Builder:
         ]
         final = self.mode == "final"
         mix_rel = self.mix(primary, timeline, hashes)
-        self._tick("Áudio mixado")
+        self._tick("Áudio mixado", W_MIX)
         results: dict[str, Any] = {primary: self._write_outputs(primary, timeline, mix_rel, dubbing.narration_srt(placed))}
-        self._tick("Prévia pronta")
 
         # Outros idiomas: a narração (acelerada quando precisa) nos mesmos inícios de segmento.
         for lang in others:
@@ -2332,10 +2408,10 @@ class Builder:
                                   "duration": round(float(out["duration"]) / tempo, 3)})
                 dub_hashes[seg.id] = dh
                 placed.append((starts[seg.id], starts[seg.id] + fit.slot + gap, dubbing.scale_words(words, tempo)))
-                self._tick("Alinhamento das palavras")
+                self._tick("Alinhamento das palavras", W_ALIGN)
             dub_timeline = {**timeline, "lang": lang, "narration": narration}
             dub_mix = self.mix(lang, dub_timeline, dub_hashes, wav=final)
-            self._tick("Faixa de idioma mixada")
+            self._tick("Faixa de idioma mixada", W_MIX)
             entry = self._write_outputs(lang, dub_timeline, dub_mix, dubbing.narration_srt(placed))
             entry["dub_of"] = primary
             entry["max_tempo"] = max((fits[sid].tempos.get(lang, 1.0) for sid in seg_ids), default=1.0)

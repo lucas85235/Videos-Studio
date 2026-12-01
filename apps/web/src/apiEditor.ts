@@ -137,7 +137,7 @@ export type EditorSegment = {
   peaks: number[];
 };
 
-/** Por que a prévia precisa ser refeita para o som ficar certo (a imagem já está). */
+/** Por que o som precisa ser refeito (a imagem já está certa). */
 export type AudioStale = 'preview' | 'voice' | 'sfx' | 'drops' | 'music';
 
 export type EditorTimeline = TimelineProps & {
@@ -181,10 +181,10 @@ export type EditorView = {
     voice: 'final' | 'local' | 'estimada';
     estimated: string[];
     stale: AudioStale[];
-    /** O áudio é o do som de rascunho (narração local, sem imagem): a prévia ainda não foi feita para ele. */
+    /** O áudio é o do som de rascunho (narração local, sem imagem): o build com imagens ainda não foi feito para ele. */
     sound_only: boolean;
   };
-  /** O que só a próxima prévia traz: imagens de IA por gerar e vídeo de fundo por preparar. */
+  /** O que ainda falta: imagens de IA por gerar (gastam cota) e vídeo de fundo por preparar (grátis). */
   pending: { images: number; background: number };
   music: { cues: MusicCue[]; used: Record<string, unknown> | null };
   /** O vídeo de fundo que vale (projeto e canal). */
@@ -277,7 +277,7 @@ export const editorApi = {
   /** Pedir à IA em texto, ou (`fix`) o "Ajustar tudo": começa o trabalho, que grava uma versão só. */
   ask: (projectId: string, body: { instruction?: string; scene_ids?: string[]; fix?: boolean }) =>
     api.post<Job>(`/api/projects/${projectId}/scene-ai`, body),
-  /** O que a próxima prévia geraria: só roda sozinha quando não gasta cota. */
+  /** O que a atualização geraria: só roda sozinha quando não gasta cota. */
   plan: (projectId: string) => api.get<PlanEstimate>(`/api/projects/${projectId}/plan?mode=preview`),
 };
 

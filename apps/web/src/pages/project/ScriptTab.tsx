@@ -585,8 +585,8 @@ export const ScriptTab: React.FC<{ detail: ProjectDetail; busy: boolean } & TabN
   const afterApprove = stopAtScenes
     ? 'cria as cenas e para para você conferir antes de gerar as imagens'
     : toFinal
-      ? 'cria as cenas, narra, monta a prévia e renderiza o vídeo'
-      : 'cria as cenas, narra e monta a prévia';
+      ? 'cria as cenas, gera as imagens e faz o vídeo'
+      : 'cria as cenas, gera as imagens e para para você conferir';
   const approveCost = stopAtScenes ? 'Usa o Claude.' : 'Usa o Claude e a cota de voz e de imagens.';
   const saveBlocked = writing ? WRITING_BLOCKED : docBusy ? SAVE_BLOCKED : null;
   const lockBlocked = !style ? STYLE_MISSING_REASON : docBusy ? DOC_BUSY_REASON : lock.isPending ? 'Aguarde: salvando a trava de outro trecho.' : null;
@@ -599,7 +599,7 @@ export const ScriptTab: React.FC<{ detail: ProjectDetail; busy: boolean } & TabN
           Roteiro aprovado
         </Badge>
         {/* O próximo passo é da faixa no topo da página: aqui só o efeito de mexer no texto. */}
-        {doc.scenes.length ? <p className="text-[13px] text-muted">Se mudar o texto, gere a prévia de novo para ouvir.</p> : null}
+        {doc.scenes.length ? <p className="text-[13px] text-muted">Se mudar o texto, a narração de rascunho sai de novo na aba Cenas.</p> : null}
       </div>
     );
   } else if (changed) {
@@ -632,14 +632,14 @@ export const ScriptTab: React.FC<{ detail: ProjectDetail; busy: boolean } & TabN
             if (!approving) approve.mutate();
           }}
         >
-          {stopAtScenes ? 'Aprovar e criar as cenas' : toFinal ? 'Aprovar e gerar o vídeo' : 'Aprovar e gerar a prévia'}
+          {stopAtScenes || !toFinal ? 'Aprovar e criar as cenas' : 'Aprovar e gerar o vídeo'}
         </Button>
         <p className="text-[13px] leading-snug text-subtle">
           {stopAtScenes
             ? 'Cria as cenas e para para você conferir antes de gerar as imagens.'
             : toFinal
-              ? 'Cria as cenas, narra, monta a prévia e renderiza o vídeo final.'
-              : 'Cria as cenas, narra e monta a prévia.'}{' '}
+              ? 'Cria as cenas, gera as imagens e faz o vídeo final.'
+              : 'Cria as cenas, gera as imagens e para para você conferir.'}{' '}
           {approveCost}
         </p>
       </div>
@@ -907,7 +907,7 @@ export const ScriptTab: React.FC<{ detail: ProjectDetail; busy: boolean } & TabN
             <p className="text-[13px] tabular-nums text-subtle">{words} palavras</p>
             {built?.duration ? (
               <div className="flex items-baseline justify-between gap-2 border-t border-line pt-2 text-sm">
-                <span className="text-muted">{builtIsFinal ? 'Duração do vídeo gerado' : 'Duração da prévia gerada'}</span>
+                <span className="text-muted">{builtIsFinal ? 'Duração do vídeo gerado' : 'Duração do rascunho'}</span>
                 <span className="tabular-nums text-fg">{formatDuration(built.duration)}</span>
               </div>
             ) : null}

@@ -1,4 +1,4 @@
-// Painel "Editar" da prévia: instrução em texto → proposta do agente → aplicar.
+// Painel "Ver a proposta antes de aplicar" (Timeline): instrução em texto → proposta do agente → aplicar.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Check, Play, Sparkles, X } from "lucide-react";
 import React from "react";
@@ -84,7 +84,7 @@ export const EditPanel: React.FC<{
   currentScene: CurrentScene;
   /** Cena na tela agora, lida do player na hora (o estado pode estar um quadro atrás). */
   getCurrentScene: () => CurrentScene;
-  /** Índice (0..n-1) da cena na prévia, ou -1. */
+  /** Índice (0..n-1) da cena no vídeo, ou -1. */
   sceneIndex: (id: string) => number;
   onSeekScene: (index: number) => void;
   goTo?: (tab: ProjectTab) => void;
@@ -117,7 +117,7 @@ export const EditPanel: React.FC<{
   const applyBlock = active.length
     ? otherJob
       ? `Aguarde: ${JOB_LABELS[otherJob.kind] ?? "uma tarefa"} em andamento.`
-      : "Aguarde a prévia atual terminar para aplicar."
+      : "Aguarde as imagens e o rascunho terminarem para aplicar."
     : null;
 
   const propose = useMutation({
@@ -130,7 +130,7 @@ export const EditPanel: React.FC<{
     // Grava no rascunho do projeto: a proposta (paga) não se perde se o painel sair da tela no meio.
     onSuccess: (data) => patchDraft(projectId, { proposal: data }),
   });
-  // Cenas esperando a conferência: a edição fica salva, mas a prévia (que gera as imagens) espera a aprovação.
+  // Cenas esperando a conferência: a edição fica salva, mas as imagens novas esperam o usuário.
   const scenesPending = awaitingScenes(detail);
   const apply = useMutation({
     mutationFn: (vars: { proposal: EditProposal; rebuild: boolean }) =>
@@ -148,12 +148,12 @@ export const EditPanel: React.FC<{
             instruction: "",
             onlyCurrent: false,
           });
-          // O servidor diz por que não atualizou a prévia (cenas por aprovar, estilo trocado).
+          // O servidor diz por que não gerou as imagens (cenas por conferir, estilo trocado).
           toast({
             tone: "good",
             title: "Edição aplicada",
             description: result.job
-              ? "A prévia está sendo atualizada com a mudança."
+              ? "As imagens e o rascunho estão sendo atualizados."
               : (result.notice ?? "A mudança foi salva numa versão nova."),
           });
           // O botão "Aplicar" sumiu com a proposta: o foco volta para a instrução.
@@ -187,7 +187,7 @@ export const EditPanel: React.FC<{
   // Troca de estilo em cenas dirigidas: a direção de arte some e as imagens só saem depois de refazer as cenas.
   const lostDirection = (est?.direction_missing?.length ?? 0) > 0;
   const rebuild = !scenesPending && !lostDirection;
-  // A narração da prévia sai da voz local: só a voz de API gasta cota.
+  // A narração do rascunho sai da voz local: só a voz de API gasta cota.
   const spendsQuota = Boolean(
     rebuild &&
       est &&
@@ -424,7 +424,7 @@ export const EditPanel: React.FC<{
                 busy={apply.isPending}
                 onClick={() => apply.mutate({ proposal, rebuild })}
               >
-                {rebuild ? "Aplicar e atualizar prévia" : "Aplicar"}
+                {rebuild ? "Aplicar e atualizar o rascunho" : "Aplicar"}
               </Button>
               <Button
                 variant="ghost"
@@ -443,12 +443,12 @@ export const EditPanel: React.FC<{
                 (lostDirection
                   ? "Aplicar troca o estilo e não gera imagens. Depois, refaça as cenas na aba Cenas: as imagens saem com a direção de arte nova."
                   : scenesPending
-                    ? "Aplicar salva a mudança numa versão nova. As imagens e a prévia só são feitas quando você aprovar as cenas (aba Cenas)."
+                    ? "Aplicar salva a mudança numa versão nova. As imagens novas saem com o botão Gerar imagens (aba Cenas)."
                     : spendsQuota
                       ? est?.tts_local || !est?.tts_chars
-                        ? "Aplicar gera as imagens que faltam (gasta cota do provedor de imagem) e atualiza a prévia."
+                        ? "Aplicar gera as imagens que faltam (gasta cota do provedor de imagem) e atualiza o rascunho."
                         : "Aplicar gera a narração e as imagens que faltam: gasta cota dos provedores de voz e imagem."
-                      : "Aplicar cria uma versão nova e atualiza a prévia.")}
+                      : "Aplicar cria uma versão nova e atualiza o rascunho.")}
             </p>
           </div>
         </section>

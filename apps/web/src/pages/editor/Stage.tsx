@@ -1,6 +1,6 @@
-/* O vídeo no meio da tela: o mesmo player da Prévia, com a timeline do documento de agora. O som é a mixagem da última
- * prévia (ou do som de rascunho) enquanto a fala é a mesma; se a fala mudou, toca a narração trecho a trecho (no tempo
- * certo), sem a trilha. */
+/* O vídeo no meio da tela (na Timeline e nas cenas), com a timeline do documento de agora. O som é a mixagem do rascunho
+ * (ou do último build) enquanto a fala é a mesma; se a fala mudou, toca a narração trecho a trecho (no tempo certo), sem a
+ * trilha. */
 import { Player, type PlayerRef } from '@remotion/player';
 import { VideoTimeline, type TimelineProps } from '@vstudio/renderer';
 import { CircleCheck, CircleX, Info, Maximize, Pause, Play, SkipBack, SkipForward, TriangleAlert, Undo2, Volume2, VolumeX, X } from 'lucide-react';

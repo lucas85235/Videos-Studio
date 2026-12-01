@@ -119,7 +119,7 @@ export type EditMetricsSource = 'final' | 'preview' | 'estimate';
 export type EditMetrics = {
   project_id: string;
   lang: string;
-  /** Timeline medida: a do vídeo final, a da última prévia ou a estimada pelo roteiro. */
+  /** Timeline medida: a do vídeo final, a do último rascunho ou a estimada pelo roteiro. */
   source: EditMetricsSource;
   source_label: string;
   /** Frase pronta para a tela ("Medido no vídeo final", "Estimado pelo roteiro"; diz quando o projeto mudou). */

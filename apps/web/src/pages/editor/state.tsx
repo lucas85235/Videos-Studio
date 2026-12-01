@@ -116,7 +116,7 @@ const MAX_UNDO = 100;
 /* Contexto                                                            */
 /* ------------------------------------------------------------------ */
 
-/** Situação do som: a imagem da Timeline está sempre em dia; o som é o da última prévia. */
+/** Situação do som: a imagem da Timeline está sempre em dia; o som é o do último rascunho ou build. */
 export type SoundState =
   | { kind: 'ok' }
   /** As cenas ainda esperam a conferência: é a aprovação delas (aba Cenas) que gera as imagens. `soon`: o som de
@@ -164,7 +164,7 @@ export type Editor = {
   canRedo: boolean;
   sound: SoundState;
   refreshSound: () => void;
-  /** O que a atualização da prévia gastaria; null: nada. */
+  /** O que a atualização gastaria; null: nada. */
   checkCost: () => Promise<string | null>;
   /** O painel "Pedir à IA" está aberto. */
   asking: boolean;
@@ -235,7 +235,7 @@ const droppedText = (dropped: string[]): { title: string; text: string } | null 
 const costOf = (p: PlanEstimate): string | null => {
   const parts: string[] = [];
   if (p.images_missing.length) parts.push(plural(p.images_missing.length, 'imagem nova', 'imagens novas'));
-  // A voz local (a da prévia) é grátis; o idioma sem voz local grava com a voz do estilo.
+  // A voz local (a do rascunho) é grátis; o idioma sem voz local grava com a voz do estilo.
   if (p.tts_missing.length && !p.tts_local) parts.push(plural(p.tts_missing.length, 'trecho com a voz paga', 'trechos com a voz paga'));
   return parts.length ? `gasta cota: ${parts.join(' e ')}` : null;
 };
@@ -259,7 +259,7 @@ export const useEditorView = (projectId: string, lang: string | null) => {
     refetchOnMount: 'always',
     refetchOnWindowFocus: false,
   });
-  // Prévia ou render novos, ou versão nova gravada por fora (outra aba, um job): monta a tela de novo.
+  // Build ou som novos, ou versão nova gravada por fora (outra aba, um job): monta a tela de novo.
   const { refetch } = view;
   const seen = useRef(token);
   const current = project.data?.project.current_version;
@@ -527,78 +527,71 @@ export const useEditorState = (projectId: string, lang: string, setLang: (lang: 
 
   const job = detail.jobs.find((j) => isActive(j) && ['preview', 'render', 'autopilot', 'sound'].includes(j.kind));
   const needs = view.audio.stale.length > 0 || view.pending.images > 0 || view.pending.background > 0;
-  // A tela já está certa, mas a prévia salva (a que a aba Prévia mostra e o vídeo final pede em dia) é de antes da
-  // última edição daqui: refaz por baixo, sem chamar a atenção.
-  const behind = editedAt > 0 && (view.audio.sound_only || view.audio.preview_version !== view.version);
-  // Quanto a prévia gastaria: só roda sozinha quando não gasta cota nenhuma.
+  // Quanto falta gerar e o que custa: sozinho só sai o que não gasta nada.
   const planQuery = {
-    queryKey: ['editor-plan', projectId, view.version, needs || behind],
+    queryKey: ['editor-plan', projectId, view.version, needs],
     queryFn: () => editorApi.plan(projectId),
     staleTime: 30_000,
     retry: false,
   };
-  const plan = useQuery({ ...planQuery, enabled: (needs || behind) && !job });
+  const plan = useQuery({ ...planQuery, enabled: needs && !job });
   const keepVoice = view.audio.voice === 'final';
   const cost = plan.data ? costOf(plan.data) : null;
   const checkCost = async () => costOf(await client.fetchQuery(planQuery));
-  const free = Boolean(plan.data) && cost === null && !(plan.data?.direction_missing.length ?? 0);
-  const voiceFree = plan.data?.tts_free === true;
+  // Num vídeo já pronto o som continua com a voz final gravada: nada é gravado de novo.
+  const voiceFree = plan.data?.tts_free === true || (keepVoice && !view.audio.estimated.length);
 
+  // Som de rascunho: a narração (local e grátis, ou a final já gravada), a trilha e os efeitos, sem imagem. É o que faz a
+  // tela tocar antes de qualquer aprovação e depois de cada edição. O vídeo de fundo (que também não gasta nada) vem junto.
   const [failedAt, setFailedAt] = useState<{ version: number; error: string } | null>(null);
-  const lastJob = detail.jobs.filter((j) => j.kind === 'preview' && j.finished_at).sort((a, b) => (a.finished_at! < b.finished_at! ? 1 : -1))[0];
-  const refreshSound = useCallback(() => {
-    setFailedAt(null);
+  const staleSound = view.audio.stale.length > 0 && voiceFree;
+  const startSound = (payload: Record<string, unknown>) =>
     startJob.mutate(
-      // `quiet`: o aviso "Prévia pronta" a cada edição só atrapalharia (o andamento aparece na barra de cima).
-      { kind: 'preview', payload: { quiet: true, ...(keepVoice ? { keep_voice: true } : {}) } },
+      // `quiet`: o aviso de pronto a cada edição só atrapalharia (o andamento aparece na própria tela).
+      { kind: 'sound', payload: { quiet: true, lang, ...(keepVoice ? { keep_voice: true } : {}), ...payload } },
       { onError: (error) => setFailedAt({ version: viewRef.current.version, error: error instanceof Error ? error.message : String(error) }) },
     );
-  }, [keepVoice, startJob]);
+  const refreshSound = () => {
+    setFailedAt(null);
+    // As imagens de IA (e a voz que não é grátis) só saem com o usuário pedindo: o chamador já mostrou o custo.
+    if (view.pending.images > 0 || (view.audio.stale.length > 0 && !voiceFree))
+      startJob.mutate(
+        { kind: 'preview', payload: { quiet: true, ...(keepVoice ? { keep_voice: true } : {}) } },
+        { onError: (error) => setFailedAt({ version: viewRef.current.version, error: error instanceof Error ? error.message : String(error) }) },
+      );
+    else startSound(view.audio.stale.length > 0 ? {} : { extras: true });
+  };
 
-  const jobFailed = lastJob?.status === 'failed' ? lastJob : null;
-  // Depois de uma edição daqui, se a prévia não gasta cota (o plano ainda carregando conta como provável).
-  const likely = needs && editedAt > 0 && (free || plan.isFetching);
   const gate = awaitingScenes(detail);
-  // Uma vez por versão: se a prévia terminou e ainda falta algo, repetir não resolve (fica o botão Atualizar).
-  const ran = useRef(0);
-  const auto = ran.current !== view.version && (needs || behind) && free && !gate && editedAt > 0 && !job && !startJob.isPending && !failedAt && !(jobFailed && Date.parse(jobFailed.finished_at ?? '') > editedAt);
-  useEffect(() => {
-    if (!auto || saving) return;
-    const wait = Math.max(0, SOUND_IDLE_MS - (Date.now() - editedAt));
-    const timer = window.setTimeout(() => {
-      ran.current = view.version;
-      refreshSound();
-    }, wait);
-    return () => window.clearTimeout(timer);
-    // `refreshSound` muda a cada render do startJob: o que importa é a edição e se pode.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [auto, saving, editedAt, view.version]);
-
-  // Som de rascunho: a narração local, a trilha e os efeitos, de graça e sem imagem. É o que faz a tela tocar antes de a
-  // prévia existir (cenas por aprovar), ao abrir um projeto com o som velho e quando a prévia gastaria cota.
+  const lastJob = detail.jobs.filter((j) => (j.kind === 'sound' || j.kind === 'preview') && j.finished_at).sort((a, b) => (a.finished_at! < b.finished_at! ? 1 : -1))[0];
+  const jobFailed = lastJob?.status === 'failed' && Date.parse(lastJob.finished_at ?? '') > editedAt ? lastJob : null;
+  // Uma vez por versão: se ele terminou e ainda falta algo, repetir não resolve (fica o botão Atualizar).
   const soundRan = useRef(0);
-  const autoSound =
-    view.audio.stale.length > 0 && voiceFree && (gate || !free || editedAt === 0) && soundRan.current !== view.version && !job && !startJob.isPending && !docJobRunning(detail);
+  const todo = staleSound || view.pending.background > 0;
+  const autoSound = todo && soundRan.current !== view.version && !job && !startJob.isPending && !failedAt && !(jobFailed && editedAt > 0) && !docJobRunning(detail);
   useEffect(() => {
     if (!autoSound || saving) return;
     const wait = editedAt ? Math.max(0, SOUND_IDLE_MS - (Date.now() - editedAt)) : SOUND_OPEN_MS;
     const timer = window.setTimeout(() => {
       soundRan.current = view.version;
-      startJob.mutate({ kind: 'sound', payload: { quiet: true, lang } });
+      startSound(staleSound ? {} : { extras: true });
     }, wait);
     return () => window.clearTimeout(timer);
+    // `startSound` muda a cada render: o que importa é a edição e se pode.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoSound, saving, editedAt, view.version, lang]);
+  }, [autoSound, staleSound, saving, editedAt, view.version, lang]);
+  // Depois de uma edição daqui (o plano ainda carregando conta como provável).
+  const likely = needs && editedAt > 0 && soundRan.current !== view.version && !jobFailed && (todo || (view.audio.stale.length > 0 && plan.isFetching));
 
   const sound: SoundState = job
     ? { kind: 'running', job }
     : !needs
       ? { kind: 'ok' }
-      : gate
-        ? { kind: 'gate', soon: autoSound }
       : failedAt
         ? { kind: 'failed', error: failedAt.error }
-        : { kind: 'stale', auto: likely && !jobFailed && ran.current !== view.version, cost, known: Boolean(plan.data) };
+        : gate
+          ? { kind: 'gate', soon: autoSound }
+          : { kind: 'stale', auto: autoSound || likely, cost, known: Boolean(plan.data) };
 
   return {
     projectId,

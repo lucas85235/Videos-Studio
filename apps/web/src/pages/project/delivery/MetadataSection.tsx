@@ -122,7 +122,7 @@ const Counter: React.FC<{
 type Props = {
   detail: ProjectDetail;
   lang: string;
-  /** Há prévia ou vídeo final com capítulos para a descrição. */
+  /** Há rascunho ou vídeo final com capítulos para a descrição. */
   hasChapterSource: boolean;
   /** Pede a geração (quem chama confirma antes de substituir o texto). */
   onGenerate: () => void;
@@ -379,7 +379,7 @@ export const MetadataSection: React.FC<Props> = ({
           hint={
             hasChapterSource
               ? undefined
-              : "Gere a prévia antes para os capítulos entrarem na descrição."
+              : "Crie o vídeo antes para os capítulos entrarem na descrição."
           }
         >
           <Textarea

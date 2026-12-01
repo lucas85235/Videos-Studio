@@ -56,7 +56,7 @@ Princípios:
 - **Cadeia de provedores com fallback**: cada etapa tem uma ordem configurável (ex.: imagens: Codex do seu plano → API barata → local). Quando um provedor esgota a cota ou falha, o próximo assume sozinho (§8).
 - **Custo zero por padrão**: YouTube pela API oficial gratuita, TikTok e Instagram pelo plano grátis do Buffer, voz pelo Gemini TTS gratuito ou por modelos locais e imagens pelo seu ChatGPT Plus. Serviço pago só entra se um teste mostrar que vale a pena (§15).
 - **Feito para um notebook**: o agendamento acontece **do lado da plataforma**, então o notebook pode estar desligado na hora de publicar. Os jobs pesados de GPU rodam um por vez (§8.6).
-- **Humano no circuito**: portões de aprovação (roteiro, prévia, publicação), exigência prática da política de "conteúdo inautêntico" do YouTube (§16).
+- **Humano no circuito**: portões de aprovação (roteiro, cenas, publicação), exigência prática da política de "conteúdo inautêntico" do YouTube (§16).
 - **Nada se refaz à toa**: artefatos versionados, cacheados por hash e com custo registrado.
 
 ---
@@ -137,7 +137,7 @@ Prioridade: **P0** = MVP · **P1** = primeira versão completa · **P2** = evolu
 - **P0** Render 9:16 e 16:9 em 1080p, **por blocos**, para permitir re-render parcial (§6.5).
 - **P0** Legendas karaokê queimadas, com fontes para todos os alfabetos (latino, cirílico, árabe/RTL, CJK, devanágari).
 - **P1** **Edição por instrução de IA** com escopo e regeneração mínima (§6).
-- **P1** Prévia no navegador, histórico de versões (desfazer, A/B, travar partes aprovadas).
+- **P1** Rascunho no navegador, histórico de versões (desfazer, A/B, travar partes aprovadas).
 - **P1** Intro/outro, marca d'água, barra de progresso, CTA animado.
 - **P2** **Repurposing**: Shorts/Reels gerados a partir de trechos de um longo.
 - **P2** Exportar o projeto para editor externo (FCPXML/EDL para DaVinci/Premiere).
@@ -148,7 +148,7 @@ Prioridade: **P0** = MVP · **P1** = primeira versão completa · **P2** = evolu
 - **P1** Legendas SRT enviadas como closed caption em cada idioma.
 
 ### 3.8 Revisão e qualidade
-- **P0** Portões de aprovação: roteiro → prévia → publicação.
+- **P0** Portões de aprovação: roteiro → cenas → publicação.
 - **P1** Checklist automático antes de publicar: duração (Shorts ≤ 3 min), loudness, sincronia, tela preta, flags de IA por plataforma, licenças de assets, sincronia de cada faixa de idioma e limites de cada rede.
 
 ### 3.9 Publicação e redes
@@ -185,7 +185,7 @@ flowchart LR
     G --> I[Render por blocos]
     E --> I
     H --> I
-    I --> P{Prévia}
+    I --> P{Revisão nas cenas}
     P -->|índice cara de IA / Reeditar| Q
     P -->|instrução de IA| X[Agente de edição]
     X -->|patch| C & F & G & H
@@ -596,7 +596,7 @@ O YouTube aceita faixas de áudio dubladas no mesmo vídeo, somando views e insc
    - ElevenLabs só como referência (o plano de US$ 6 por um mês basta para o teste).
 
    Critério: ficar a até ~0,5 ponto (escala de 1 a 5) da referência, menos de 5% de trechos falhos depois de retry e um vídeo de 15 min em menos de ~1 h.
-2. **Prévia com a voz local (Kokoro) e voz final só na renderização** (14/11/2026): a prévia não gasta cota de voz, e o vídeo final nunca cai para uma voz de teste (sem a voz final disponível, a renderização para e avisa). Cadeia da voz final até o teste dizer outra coisa: **Gemini Flash TTS → Flash-Lite → Chirp 3 HD → Qwen3-TTS local**. Usar **um único** projeto do Google para a cota grátis: criar vários projetos para multiplicar a cota viola os termos do Google.
+2. **Rascunho com a voz local (Kokoro) e voz final só na renderização** (14/11/2026): o rascunho não gasta cota de voz, e o vídeo final nunca cai para uma voz de teste (sem a voz final disponível, a renderização para e avisa). Cadeia da voz final até o teste dizer outra coisa: **Gemini Flash TTS → Flash-Lite → Chirp 3 HD → Qwen3-TTS local**. Usar **um único** projeto do Google para a cota grátis: criar vários projetos para multiplicar a cota viola os termos do Google.
 3. Reservar ~25% da cota diária para as regenerações apontadas pelo QA do Whisper.
 4. Regras do pipeline: trechos curtos (até ~700 caracteres, porque os modelos degradam com textos longos), mesmo prompt de clonagem em todos os trechos, QA por ASR (taxa de erro e duração esperada) e normalização de números e estrangeirismos.
 5. Usar só os modelos Gemini 3.8 em diante: os TTS 2.5 e 3.1 preview podem ser desligados a partir de 18/12/2026.

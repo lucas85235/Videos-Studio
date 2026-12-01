@@ -1,9 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { CircleCheck, FileText, GitBranch, History, LayoutGrid, MonitorPlay, Sparkles, Undo2, X, type LucideIcon } from 'lucide-react';
+import { CircleCheck, FileText, GitBranch, History, LayoutGrid, Sparkles, Undo2, X, type LucideIcon } from 'lucide-react';
 import React from 'react';
 import { api, type ProjectDetail, type Version } from '../../api';
 import { Badge, Button, ErrorBox, IconButton, Section, useConfirm } from '../../ui';
-import { useJobStarting, useStartJob } from '../ProjectPage';
 import { AbBranches } from './AbBranches';
 import { isOrphanScriptDraft, restoreNotices, scriptDrafts, useKeyedStore, useKeyedValue, useUnsavedCount } from './core/drafts';
 import { freshness, humanizeVersionMessage, versionMilestone, type MilestoneKind } from './core/model';
@@ -47,12 +46,10 @@ export const VersionsTab: React.FC<{ detail: ProjectDetail; busy?: boolean } & T
   const client = useQueryClient();
   const confirm = useConfirm();
   const projectId = detail.doc.id;
-  const startJob = useStartJob(projectId);
-  const starting = useJobStarting(projectId);
   const unsaved = useUnsavedCount(projectId);
   const scriptBucket = useKeyedStore(scriptDrafts, projectId);
   const notice = useKeyedValue(restoreNotices, projectId, 'last');
-  // O aviso some sozinho quando uma prévia nova termina depois da restauração.
+  // O aviso some sozinho quando um build novo termina depois da restauração.
   const restored = notice && notice.at > freshness(detail).lastPreviewAt ? notice : null;
   const checkout = useMutation({
     mutationFn: (number: number) => api.post<{ version: number }>(`/api/projects/${projectId}/checkout`, { number }),
@@ -77,8 +74,7 @@ export const VersionsTab: React.FC<{ detail: ProjectDetail; busy?: boolean } & T
       title: `Voltar para a versão ${v.number}?`,
       description: (
         <>
-          Cria a v{next} com o conteúdo da v{v.number} (“{humanizeVersionMessage(v.message)}”). A versão atual continua no histórico.{draftsNote} Depois, gere a
-          prévia de novo para ver o resultado.
+          Cria a v{next} com o conteúdo da v{v.number} (“{humanizeVersionMessage(v.message)}”). A versão atual continua no histórico.{draftsNote}
         </>
       ),
       confirmLabel: `Voltar para a v${v.number}`,
@@ -104,7 +100,7 @@ export const VersionsTab: React.FC<{ detail: ProjectDetail; busy?: boolean } & T
               Versão {restored.from} restaurada{restored.to ? ` como v${restored.to}` : ''}.
             </div>
             <p className="text-[13px] text-muted">
-              A prévia e o vídeo ainda mostram o resultado anterior. Gere a prévia de novo para ver esta versão (usa a cota de voz e de imagens só no que mudou).
+              As cenas já mostram esta versão. O vídeo pronto ainda é o anterior: crie de novo na aba Cenas quando quiser.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -112,29 +108,17 @@ export const VersionsTab: React.FC<{ detail: ProjectDetail; busy?: boolean } & T
               <Button
                 size="sm"
                 variant="primary"
-                icon={MonitorPlay}
-                busy={startJob.isPending}
-                disabled={(busy || starting) && !startJob.isPending}
-                title={busy ? 'Aguarde o trabalho em andamento terminar.' : undefined}
+                icon={LayoutGrid}
                 onClick={() => {
-                  if (starting) return;
-                  startJob.mutate(
-                    { kind: 'preview' },
-                    {
-                      onSuccess: () => {
-                        closeNotice();
-                        goTo?.('preview');
-                      },
-                    },
-                  );
+                  closeNotice();
+                  goTo?.('scenes');
                 }}
               >
-                Gerar prévia
+                Ver as cenas
               </Button>
             ) : null}
             <IconButton size="sm" label="Fechar aviso" icon={X} onClick={closeNotice} />
           </div>
-          <ErrorBox error={startJob.error} title="Não foi possível gerar a prévia" className="basis-full" />
         </div>
       ) : null}
 

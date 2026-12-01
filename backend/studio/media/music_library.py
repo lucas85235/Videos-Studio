@@ -197,10 +197,14 @@ def repeat_window(channel_settings: dict[str, Any] | None) -> int:
         return DEFAULT_REPEAT_WINDOW
 
 
+BUILDS = ("last_final", "last_preview", "last_sound")
+"""Onde o projeto guarda o que tocou: o vídeo final, o rascunho com as imagens e o som de rascunho (só áudio)."""
+
+
 def _used(project_settings: dict[str, Any] | None) -> tuple[str, str | None] | None:
-    """(faixa da biblioteca, quando foi renderizada) do último build (vídeo final antes da prévia)."""
+    """(faixa da biblioteca, quando foi montada) do último build (o vídeo final antes dos rascunhos)."""
     settings = project_settings or {}
-    for key in ("last_final", "last_preview"):
+    for key in BUILDS:
         build = settings.get(key) or {}
         music = build.get("music") or {}
         if music.get("source") == "library" and music.get("track"):
@@ -209,9 +213,23 @@ def _used(project_settings: dict[str, Any] | None) -> tuple[str, str | None] | N
 
 
 def used_track(project_settings: dict[str, Any] | None) -> str | None:
-    """Faixa da biblioteca que o projeto usou no último build (vídeo final antes da prévia)."""
+    """Faixa da biblioteca que o projeto usou no último build (o vídeo final antes dos rascunhos)."""
     used = _used(project_settings)
     return used[0] if used else None
+
+
+def heard(project_settings: dict[str, Any] | None, key: str) -> dict[str, str | None]:
+    """O que tocou por último no projeto, por trilha (`cue_id`): o caminho da faixa, ou None para a trilha gerada pelo
+    app. Vazio se as trilhas ou a música do estilo mudaram desde lá (`key`: `Builder.music_key`)."""
+    settings = project_settings or {}
+    builds = [b for name in BUILDS if isinstance(b := settings.get(name), dict) and isinstance(b.get("music"), dict)]
+    if not builds:
+        return {}
+    old = datetime.min.replace(tzinfo=UTC)
+    music = max(builds, key=lambda b: _when(b.get("built_at"), old))["music"]
+    if music.get("key") != key:
+        return {}
+    return {str(bed["cue_id"]): bed.get("track") for bed in music.get("beds") or [] if bed.get("cue_id")}
 
 
 def _when(raw: str | None, fallback: datetime) -> datetime:

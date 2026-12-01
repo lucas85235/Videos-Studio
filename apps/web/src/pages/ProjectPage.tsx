@@ -7,8 +7,8 @@ import {
   Film,
   History,
   ImageIcon,
+  Images,
   LayoutGrid,
-  MonitorPlay,
   MoreHorizontal,
   Palette,
   Pencil,
@@ -20,7 +20,7 @@ import {
   X,
   Check,
 } from 'lucide-react';
-import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, ApiError, type Job, type ProjectDetail } from '../api';
 import { usePageTitle } from '../documentTitle';
@@ -60,7 +60,6 @@ import {
 import { useDismissedFailures } from './project/core/dismissedFailures';
 import {
   awaitingPackage,
-  awaitingScenes,
   defaultTab,
   DOC_BUSY_REASON,
   docJobRunning,
@@ -76,11 +75,8 @@ import { OutputTab } from './project/OutputTab';
 import { PackageTab } from './project/package/PackageTab';
 import { ScenesTab } from './project/ScenesTab';
 import { ScriptTab } from './project/ScriptTab';
-import { PROJECT_TAB_SLUGS, type ProjectTab } from './project/types';
+import { OLD_TAB_SLUGS, PROJECT_TAB_SLUGS, type ProjectTab } from './project/types';
 import { VersionsTab } from './project/VersionsTab';
-
-// A prévia traz o Player do Remotion e o renderer: só carrega quando a aba é aberta.
-const PreviewTab = lazy(() => import('./project/PreviewTab').then((m) => ({ default: m.PreviewTab })));
 
 export const useProject = (projectId: string) =>
   useQuery({ queryKey: ['project', projectId], queryFn: () => api.get<ProjectDetail>(`/api/projects/${projectId}`) });
@@ -102,11 +98,14 @@ export const useStartJob = (projectId: string) => {
 export const useJobStarting = (projectId: string) => useIsMutating({ mutationKey: startJobKey(projectId) }) > 0;
 
 /** Chave das aprovações (banner e abas usam a mesma, para não aprovar duas vezes). */
-export type ApproveStage = 'script' | 'storyboard' | 'preview';
+export type ApproveStage = 'script' | 'storyboard' | 'video';
 export const approveKey = (projectId: string, stage: ApproveStage) => ['approve', projectId, stage];
 export const useApproving = (projectId: string, stage: ApproveStage) => useIsMutating({ mutationKey: approveKey(projectId, stage) }) > 0;
 
-const TAB_BY_SLUG = Object.fromEntries(Object.entries(PROJECT_TAB_SLUGS).map(([tab, slug]) => [slug, tab as ProjectTab])) as Record<string, ProjectTab>;
+const TAB_BY_SLUG: Record<string, ProjectTab> = {
+  ...OLD_TAB_SLUGS,
+  ...Object.fromEntries(Object.entries(PROJECT_TAB_SLUGS).map(([tab, slug]) => [slug, tab as ProjectTab])),
+};
 
 const tabFromSlug = (slug: string | null): ProjectTab | undefined =>
   slug && Object.prototype.hasOwnProperty.call(TAB_BY_SLUG, slug) ? TAB_BY_SLUG[slug] : undefined;
@@ -231,7 +230,6 @@ export const ProjectPage: React.FC = () => {
   const scriptBucket = useKeyedStore(scriptDrafts, projectId);
   const restoreNotice = useKeyedValue(restoreNotices, projectId, 'last');
   const approvingScript = useApproving(projectId, 'script');
-  const approvingPreview = useApproving(projectId, 'preview');
   const starting = useJobStarting(projectId);
 
   // Rascunhos de cenas que deixaram de existir (cenas refeitas, versão restaurada, junção pelo agente) saem com aviso.
@@ -265,15 +263,6 @@ export const ProjectPage: React.FC = () => {
     mutationKey: approveKey(projectId, 'script'),
     mutationFn: () => api.post(`/api/projects/${projectId}/approve`, { stage: 'script', continue_pipeline: true }),
     onSuccess: invalidate,
-  });
-  const approvePreview = useMutation({
-    mutationKey: approveKey(projectId, 'preview'),
-    mutationFn: () => api.post(`/api/projects/${projectId}/approve`, { stage: 'preview', continue_pipeline: true }),
-    // Espera o refetch: até o job de render aparecer, o botão continua ocupado (um 2º clique faria um 2º render).
-    onSuccess: async () => {
-      await invalidate();
-      toast({ tone: 'good', title: 'Prévia aprovada', description: 'O vídeo final está sendo renderizado.' });
-    },
   });
   const rename = useMutation({
     mutationFn: ({ title, detail }: { title: string; detail: ProjectDetail }) =>
@@ -342,7 +331,7 @@ export const ProjectPage: React.FC = () => {
   const docBusy = docJobRunning(data);
   // Só os rascunhos de trechos que existem bloqueiam a aprovação; os órfãos ficam listados na aba Roteiro.
   const liveScriptDrafts = Object.keys(scriptBucket).filter((key) => !isOrphanScriptDraft(doc, key)).length;
-  const { finalFresh, previewApprovedFresh, lastPreviewAt } = freshness(data);
+  const { finalFresh, lastPreviewAt } = freshness(data);
   const restoreActive = Boolean(restoreNotice && restoreNotice.at > lastPreviewAt);
   const g = row.settings.gates ?? {};
   const pendingGates = gates.isPending ? (gates.variables ?? {}) : {};
@@ -353,8 +342,6 @@ export const ProjectPage: React.FC = () => {
     preview: pendingGates.preview ?? g.preview ?? true,
   };
   const failure = latestFailure(data);
-  // Cenas esperando a conferência: os atalhos do menu ainda geram a prévia, mas avisam que pulam a conferência.
-  const scenesPending = awaitingScenes(data);
   const showFailure = failure && !dismissed.includes(failure.id) ? failure : null;
 
   const tab: ProjectTab = urlTab ?? (pinnedTab?.id === projectId ? pinnedTab.tab : defaultTab(data));
@@ -369,7 +356,7 @@ export const ProjectPage: React.FC = () => {
     );
   const goTo = (next: ProjectTab) => {
     setTab(next);
-    // 'start': ao trocar de aba pela faixa, o conteúdo novo (ex.: o player da prévia) sobe para o topo da tela.
+    // 'start': ao trocar de aba pela faixa, o conteúdo novo (ex.: o player das cenas) sobe para o topo da tela.
     window.requestAnimationFrame(() => tabsRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
   };
 
@@ -435,7 +422,7 @@ export const ProjectPage: React.FC = () => {
     markSeen(failure.id);
   };
 
-  // Duração: a do vídeo/prévia, se existir; senão a estimada pelo roteiro.
+  // Duração: a do vídeo ou do rascunho, se existir; senão a estimada pelo roteiro.
   const built = data.outputs.final?.langs?.[doc.primary_language] ?? data.outputs.preview?.langs?.[doc.primary_language];
   const estimate = estimateSeconds(
     style,
@@ -443,7 +430,9 @@ export const ProjectPage: React.FC = () => {
     doc.segments.map((s) => s.text[doc.primary_language] ?? ''),
   );
   const fmt = style?.format ? formatLabel(style.format) : null;
-  const status = statusMeta(row.status, { packageGate: row.settings.gates?.package === true });
+  const saved = statusMeta(row.status, { packageGate: row.settings.gates?.package === true });
+  // O vídeo pronto que ficou para trás de uma edição: o estado salvo não sabe disso (nada foi refeito ainda).
+  const status = row.status === 'rendered' && doc.scenes.length && !finalFresh && data.outputs.final ? { ...saved, label: 'Mudou depois do vídeo', tone: 'warn' as const } : saved;
 
   const duration = built?.duration ?? estimate;
   // No simples, uma linha só: o estado, o estilo e quanto dura (sem selos de idioma e de formato).
@@ -494,7 +483,7 @@ export const ProjectPage: React.FC = () => {
       {built?.duration ? (
         <span
           className="inline-flex items-center gap-1 tabular-nums"
-          title={data.outputs.final?.langs?.[doc.primary_language] ? 'Duração do vídeo gerado' : 'Duração da prévia gerada'}
+          title={data.outputs.final?.langs?.[doc.primary_language] ? 'Duração do vídeo gerado' : 'Duração do rascunho'}
         >
           <Clock size={14} aria-hidden="true" />
           {formatDuration(built.duration)}
@@ -529,28 +518,19 @@ export const ProjectPage: React.FC = () => {
         <Popover label="Mais ações" icon={MoreHorizontal} iconOnly variant="ghost" align={where === 'row' ? 'left' : 'right'} panelClassName="w-72 p-1.5">
           {(close) => (
             <div className="flex flex-col">
-              <PopoverItem
-                icon={MonitorPlay}
-                label={data.outputs.preview ? 'Gerar a prévia de novo' : 'Gerar prévia'}
-                hint={`${scenesPending ? 'Sem passar pela conferência das cenas. ' : ''}Usa a cota de voz e de imagens no que mudou.`}
-                disabled={busy || starting || !doc.scenes.length}
-                disabledReason={busy || starting ? 'Aguarde o trabalho em andamento terminar.' : 'Crie as cenas primeiro.'}
-                onClick={() => {
-                  close();
-                  start('preview');
-                }}
-              />
-              <PopoverItem
-                icon={Film}
-                label={data.outputs.final ? 'Renderizar de novo' : 'Renderizar vídeo final'}
-                hint={`${scenesPending ? 'Sem passar pela conferência das cenas. ' : previewApprovedFresh ? '' : 'Sem passar pela aprovação da prévia. '}Pode usar a cota de voz e de imagens.`}
-                disabled={busy || starting || !doc.scenes.length}
-                disabledReason={busy || starting ? 'Aguarde o trabalho em andamento terminar.' : 'Crie as cenas primeiro.'}
-                onClick={() => {
-                  close();
-                  start('render');
-                }}
-              />
+              {advanced ? (
+                <PopoverItem
+                  icon={Images}
+                  label="Refazer as imagens e o rascunho"
+                  hint="Gera só o que falta ou mudou. Usa a cota de imagens (a narração é a local, grátis)."
+                  disabled={busy || starting || !doc.scenes.length}
+                  disabledReason={busy || starting ? 'Aguarde o trabalho em andamento terminar.' : 'Crie as cenas primeiro.'}
+                  onClick={() => {
+                    close();
+                    start('preview');
+                  }}
+                />
+              ) : null}
               <PopoverItem
                 icon={UserRound}
                 label="Personagens"
@@ -624,18 +604,6 @@ export const ProjectPage: React.FC = () => {
     },
     // Tela cheia própria (`/projetos/:id/timeline`): o clique sai desta página.
     { id: 'timeline', label: 'Timeline', icon: SquareChartGantt, disabled: !doc.scenes.length, manual: true },
-    {
-      id: 'preview',
-      label: advanced ? tabLabel('Prévia e edição', 'Prévia') : 'Prévia',
-      icon: MonitorPlay,
-      badge:
-        data.outputs.preview && doc.scenes.length && !previewApprovedFresh && !finalFresh ? (
-          <span className="inline-flex items-center">
-            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-accent" />
-            <span className="sr-only">(aguardando sua revisão)</span>
-          </span>
-        ) : null,
-    },
     {
       id: 'output',
       label: advanced ? tabLabel('Vídeo e publicação', 'Vídeo') : 'Vídeo',
@@ -713,10 +681,6 @@ export const ProjectPage: React.FC = () => {
           if (!approvingScript) approveScript.mutate();
         }}
         approveScriptBusy={approvingScript}
-        approvePreview={() => {
-          if (!approvingPreview) approvePreview.mutate();
-        }}
-        approvePreviewBusy={approvingPreview}
         failure={showFailure}
         onRetry={() => {
           if (showFailure) void retryFailure(showFailure);
@@ -725,15 +689,14 @@ export const ProjectPage: React.FC = () => {
         onDismissFailure={dismissFailure}
       />
 
-      {startJob.error || approveScript.error || approvePreview.error || remove.error ? (
+      {startJob.error || approveScript.error || remove.error ? (
         <ErrorBox
           className="mb-6"
-          error={startJob.error ?? approveScript.error ?? approvePreview.error ?? remove.error}
+          error={startJob.error ?? approveScript.error ?? remove.error}
           title={remove.error ? 'Não foi possível apagar o projeto' : 'Não foi possível iniciar'}
           onClose={() => {
             startJob.reset();
             approveScript.reset();
-            approvePreview.reset();
             remove.reset();
           }}
         />
@@ -769,11 +732,6 @@ export const ProjectPage: React.FC = () => {
         {tab === 'package' ? <PackageTab detail={data} busy={busy} goTo={goTo} /> : null}
         {tab === 'script' ? <ScriptTab detail={data} busy={busy} goTo={goTo} /> : null}
         {tab === 'scenes' ? <ScenesTab detail={data} busy={busy} goTo={goTo} /> : null}
-        {tab === 'preview' ? (
-          <Suspense fallback={<Loading label="Carregando o player…" />}>
-            <PreviewTab detail={data} busy={busy} goTo={goTo} />
-          </Suspense>
-        ) : null}
         {tab === 'output' ? <OutputTab detail={data} busy={busy} goTo={goTo} /> : null}
         {tab === 'versions' ? <VersionsTab detail={data} busy={busy} goTo={goTo} /> : null}
       </div>

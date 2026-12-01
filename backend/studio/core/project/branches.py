@@ -432,7 +432,7 @@ def _adopt_outputs(project_id: str, result: dict[str, Any], old_version: int, ve
                    copied: dict[str, str]) -> dict[str, Any]:
     """Copia a timeline, as legendas, o vídeo e a thumbnail do ramo para a pasta da principal.
 
-    A rota da timeline, a aba Prévia e a conferência antes de publicar leem `outputs/<projeto>/<idioma>`; a timeline
+    A rota da timeline, a tela do vídeo e a conferência antes de publicar leem `outputs/<projeto>/<idioma>`; a timeline
     copiada passa a dizer a versão nova da principal. `copied` guarda o que já foi copiado (prévia e vídeo final
     dividem a mesma timeline). Devolve o resultado com os caminhos novos.
     """

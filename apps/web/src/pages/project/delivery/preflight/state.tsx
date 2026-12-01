@@ -30,7 +30,7 @@ export const lastFinalCheckJob = (detail: ProjectDetail, lang: string) =>
   );
 
 /**
- * Último job concluído que muda o resultado da conferência: render (vídeo novo no mesmo caminho), prévia (regrava a
+ * Último job concluído que muda o resultado da conferência: render (vídeo novo no mesmo caminho), rascunho (regrava a
  * timeline e as legendas), checagem de fatos, conferência de áudio e miniaturas.
  */
 export const lastInputJob = (detail: ProjectDetail) =>

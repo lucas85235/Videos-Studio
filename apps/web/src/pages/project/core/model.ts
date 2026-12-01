@@ -11,6 +11,7 @@ import {
   type SceneCard,
   type StoryboardReview,
   type StyleSpec,
+  type Version,
 } from '../../../api';
 import { langLabel } from '../../../labels';
 import type { StepState } from '../../../ui';
@@ -25,7 +26,7 @@ export const isActive = (job: Job) => job.status === 'queued' || job.status === 
  */
 export const BACKGROUND_KINDS = new Set(['media_find', 'sound']);
 
-/** Job em andamento que trava o projeto (aprovar, editar, gerar a prévia): os de ajuda por trás não contam. */
+/** Job em andamento que trava o projeto (aprovar, editar, gerar imagens): os de ajuda por trás não contam. */
 export const isBlocking = (job: Job) => isActive(job) && !BACKGROUND_KINDS.has(job.kind);
 
 /** Tipos de job que o endpoint /api/projects/{id}/jobs aceita (dá para tentar de novo pela página). */
@@ -56,15 +57,15 @@ export const JOB_TEXT: Record<string, string> = {
   package_thumbs: 'Prévias das thumbs',
 };
 
-/** Título da falha de um job, com artigo ("A prévia falhou"). */
+/** Título da falha de um job, com artigo ("O roteiro falhou"). */
 const FAILURE_TITLES: Record<string, string> = {
   script: 'O roteiro falhou',
   storyboard: 'A criação das cenas falhou',
   translate: 'A tradução falhou',
   metadata: 'O título e a descrição falharam',
-  preview: 'A prévia falhou',
+  preview: 'As imagens e o rascunho falharam',
   render: 'O vídeo final falhou',
-  autopilot: 'O piloto automático falhou',
+  autopilot: 'A criação do vídeo falhou',
   package: 'Os títulos e as thumbs falharam',
   package_thumbs: 'As prévias das thumbs falharam',
   scene_ai: 'O pedido à IA falhou',
@@ -83,14 +84,14 @@ export const errorFirstLine = (job: Job) => (job.error || job.message || '').spl
 export const jobCost = (kind: string): string | null => {
   if (['script', 'storyboard', 'translate', 'metadata', 'package'].includes(kind)) return 'Usa o Claude.';
   if (kind === 'package_thumbs') return 'Grátis: monta as thumbs no computador (sem cota de imagens).';
-  if (kind === 'preview') return 'Usa a cota de imagens (a narração da prévia sai da voz local, grátis).';
+  if (kind === 'preview') return 'Usa a cota de imagens (a narração de rascunho sai da voz local, grátis).';
   if (kind === 'render') return 'Grava a narração com a voz do vídeo final: usa a cota ou os créditos dela.';
   if (kind === 'autopilot') return 'Usa o Claude, a cota de imagens e a da voz do vídeo final.';
   return null;
 };
 
 /* ------------------------------------------------------------------ */
-/* Validade da prévia aprovada e do vídeo final                        */
+/* Validade do vídeo final                                             */
 /* ------------------------------------------------------------------ */
 
 const jobSteps = (job: Job): string[] => {
@@ -106,57 +107,75 @@ const finishedAt = (job: Job) => {
 const lastDoneAt = (detail: ProjectDetail, pred: (job: Job) => boolean) =>
   detail.jobs.filter((j) => j.status === 'done' && pred(j)).reduce((max, j) => Math.max(max, finishedAt(j)), 0);
 
-export type Freshness = {
-  /** Quando terminou a prévia mais recente (ms; 0 se ela não está na lista de jobs). */
-  lastPreviewAt: number;
-  /** Quando terminou o vídeo final mais recente (ms; 0 se ele não está na lista de jobs). */
-  lastFinalAt: number;
-  /** Existe vídeo final e ele é mais novo que a última prévia (o servidor nunca apaga o vídeo antigo). */
-  finalFresh: boolean;
-  /** A aprovação vale para a prévia atual (veio depois da última prévia, ou o vídeo final está em dia). */
-  previewApprovedFresh: boolean;
+/**
+ * Versões que não mudam a imagem nem o som do vídeo: aprovações, título, descrição, título e thumb, travas, sugestão de
+ * mídia real e motivo da imagem de IA ("Prévia aprovada" é o nome de antes de "Vídeo aprovado").
+ */
+const NON_VISUAL_VERSION =
+  /^(Vídeo aprovado|Prévia aprovada|Roteiro aprovado|Cenas aprovadas|Título editado|Briefing editado|Título e descrição editados|Metadados \(|Pacote|Prévias das thumbs|Trecho (des)?travado|Segmento (des)?travado)|: (des)?travada$|: sugestão de mídia real (dispensada|editada)$|: motivo da IA (editado|removido)$/;
+
+export const isVisualVersion = (v: Version) => !NON_VISUAL_VERSION.test(v.message);
+
+/** Versão da linha principal (A)? As dos ramos A/B ("b", "c"...) não mudam o vídeo da principal. */
+export const isMainVersion = (v: Version) => !v.branch || v.branch === 'main';
+
+/** Há versão que muda imagem ou som criada depois deste momento? */
+export const visualChangeSince = (detail: ProjectDetail, since: number) =>
+  Number.isFinite(since) && detail.versions.some((v) => isMainVersion(v) && isVisualVersion(v) && Date.parse(v.created_at ?? '') > since);
+
+/** O vídeo final existe, mas é de antes de alguma mudança de imagem ou som. */
+export const isFinalStale = (detail: ProjectDetail): boolean => {
+  const final = detail.outputs.final;
+  if (!final) return false;
+  if (typeof final.version === 'number') {
+    const built = final.version;
+    if (detail.versions.some((v) => v.number > built && isMainVersion(v) && isVisualVersion(v))) return true;
+    // A lista vem cortada (últimas versões): se ela não alcança a do vídeo, pode faltar mudança no meio.
+    const oldest = detail.versions.reduce((m, v) => Math.min(m, v.number), Infinity);
+    return detail.project.current_version > built && oldest > built + 1;
+  }
+  // Vídeo de antes de o resultado guardar a versão: vale a hora do último render.
+  const last = lastDoneAt(detail, (j) => j.kind === 'render' || (j.kind === 'autopilot' && jobSteps(j).includes('render')));
+  return last > 0 && visualChangeSince(detail, last);
 };
 
-/**
- * O servidor não limpa `preview_approved` nem o último vídeo final quando o roteiro é refeito ou uma prévia nova
- * é gerada: a validade sai dos horários dos jobs e das versões.
- */
-export const freshness = (detail: ProjectDetail): Freshness => {
-  const { doc, outputs } = detail;
-  const hasScenes = doc.scenes.length > 0;
-  const lastPreviewAt = lastDoneAt(detail, (j) => j.kind === 'preview' || (j.kind === 'autopilot' && jobSteps(j).includes('preview')));
-  const lastFinalAt = lastDoneAt(detail, (j) => j.kind === 'render' || (j.kind === 'autopilot' && jobSteps(j).includes('render')));
-  const finalFresh = hasScenes && Boolean(outputs.final) && (!lastPreviewAt || lastFinalAt >= lastPreviewAt);
-  const approval = detail.versions.find((v) => (!v.branch || v.branch === 'main') && v.message.startsWith('Prévia aprovada'));
-  const approvedAt = approval?.created_at ? Date.parse(approval.created_at) : 0;
-  const approvalAfterPreview = !lastPreviewAt || (!Number.isNaN(approvedAt) && approvedAt >= lastPreviewAt);
-  const previewApprovedFresh = hasScenes && Boolean(outputs.preview) && doc.preview_approved && (finalFresh || approvalAfterPreview);
-  return { lastPreviewAt, lastFinalAt, finalFresh, previewApprovedFresh };
+export type Freshness = {
+  /** Quando terminou o último build com imagens (ms; 0 se ele não está na lista de jobs). */
+  lastPreviewAt: number;
+  /** Existe vídeo final e nada que ele mostra mudou depois (o servidor nunca apaga o vídeo antigo). */
+  finalFresh: boolean;
 };
+
+export const freshness = (detail: ProjectDetail): Freshness => ({
+  lastPreviewAt: lastDoneAt(detail, (j) => j.kind === 'preview' || (j.kind === 'autopilot' && jobSteps(j).includes('preview'))),
+  finalFresh: detail.doc.scenes.length > 0 && Boolean(detail.outputs.final) && !isFinalStale(detail),
+});
+
+/** O vídeo final está sendo feito agora (o render, ou o piloto que segue até ele). */
+export const renderJobOf = (detail: ProjectDetail): Job | null =>
+  detail.jobs.find((j) => isActive(j) && (j.kind === 'render' || (j.kind === 'autopilot' && j.payload?.finish === true))) ?? null;
 
 /* ------------------------------------------------------------------ */
 /* Etapas e próximo passo                                              */
 /* ------------------------------------------------------------------ */
 
-export type StepId = 'package' | 'script' | 'scenes' | 'preview' | 'video' | 'publish';
+export type StepId = 'package' | 'script' | 'scenes' | 'video' | 'publish';
 
 /** Ordem das chaves = ordem das etapas (a lista de projetos lê `Object.keys`). */
 export const STEP_LABELS: Record<StepId, string> = {
   package: 'Título e thumb',
   script: 'Roteiro',
   scenes: 'Cenas',
-  preview: 'Prévia',
   video: 'Vídeo',
   publish: 'Publicação',
 };
 
-const STEP_ORDER: StepId[] = ['package', 'script', 'scenes', 'preview', 'video', 'publish'];
+const STEP_ORDER: StepId[] = ['package', 'script', 'scenes', 'video', 'publish'];
 
 export const STEP_TAB: Record<StepId, ProjectTab> = {
   package: 'package',
   script: 'script',
   scenes: 'scenes',
-  preview: 'preview',
   video: 'output',
   publish: 'output',
 };
@@ -170,7 +189,7 @@ const JOB_STEP: Record<string, StepId> = {
   scene_ai: 'scenes',
   translate: 'scenes',
   metadata: 'publish',
-  preview: 'preview',
+  preview: 'scenes',
   render: 'video',
   publish_youtube: 'publish',
 };
@@ -182,10 +201,8 @@ export type NextAction =
   | { kind: 'generate_script' }
   | { kind: 'approve_script' }
   | { kind: 'continue' }
-  | { kind: 'approve_scenes' }
-  | { kind: 'preview' }
-  | { kind: 'approve_preview' }
-  | { kind: 'render' }
+  /** Conferir as cenas, gerar as imagens que faltam e criar o vídeo: tudo na aba Cenas. */
+  | { kind: 'scenes' }
   | { kind: 'publish' }
   | { kind: 'done' };
 
@@ -200,8 +217,9 @@ export type NextStep = {
 };
 
 /**
- * Paradas do piloto automático. Projeto sem a chave: roteiro e prévia valem true; as cenas e o pacote valem false
- * (essas paradas são novas e só vêm ligadas nos projetos criados depois delas; o pacote nunca no Short nem em série).
+ * Paradas do piloto automático. Projeto sem a chave: o roteiro e a do vídeo (`preview`: antes de gravar a voz final)
+ * valem true; a das cenas (antes de gerar as imagens) e a do pacote valem false (são novas e só vêm ligadas nos projetos
+ * criados depois delas; o pacote nunca no Short nem em série).
  */
 export const gatesOf = (detail: ProjectDetail) => {
   const g = detail.project.settings.gates ?? {};
@@ -217,7 +235,7 @@ export const awaitingPackage = (detail: ProjectDetail) =>
 
 /**
  * As cenas esperam a conferência do usuário antes das imagens: há cenas, a parada está ligada e elas não foram
- * aprovadas. Vale também com uma prévia antiga (cenas refeitas ou estilo trocado depois dela): o piloto automático
+ * aprovadas. Vale também com um build antigo (cenas refeitas ou estilo trocado depois dele): o piloto automático
  * para nas cenas do mesmo jeito.
  */
 export const awaitingScenes = (detail: ProjectDetail) =>
@@ -250,7 +268,7 @@ export const nextStep = (
   detail: ProjectDetail,
   opts: {
     showFailure?: boolean;
-    /** Imagens que a próxima prévia gera de fato (com o cache, GET /plan); sem ela, o título diz "até N". */
+    /** Imagens que faltam gerar de fato (com o cache, GET /plan); sem ela, o título diz "até N". */
     plannedImages?: number;
   } = {},
 ): NextStep => {
@@ -258,21 +276,17 @@ export const nextStep = (
   const gates = gatesOf(detail);
   const hasScript = doc.segments.length > 0;
   const hasScenes = doc.scenes.length > 0;
-  const preview = hasScenes && Boolean(outputs.preview);
-  const { finalFresh, previewApprovedFresh } = freshness(detail);
-  const sceneCheck = awaitingScenes(detail);
-  // Cenas esperando conferência: as etapas seguintes voltam a ficar por fazer (a prévia e o vídeo vão mudar).
-  const scenesOk = hasScenes && !sceneCheck;
+  const { finalFresh } = freshness(detail);
 
   const packageWait = awaitingPackage(detail);
   const done: Record<StepId, boolean> = {
     // Sem a parada (projeto antigo, Short, série): a etapa é opcional e não segura a trilha.
     package: !packageWait,
     script: hasScript && (doc.script_approved || hasScenes || !gates.script),
-    scenes: scenesOk,
-    preview: scenesOk && preview && (previewApprovedFresh || finalFresh),
-    video: scenesOk && finalFresh,
-    publish: scenesOk && finalFresh && publications.length > 0,
+    // As cenas acabam quando o usuário manda criar o vídeo; mudou alguma coisa depois, a etapa volta.
+    scenes: hasScenes && (finalFresh || renderJobOf(detail) !== null),
+    video: finalFresh,
+    publish: finalFresh && publications.length > 0,
   };
   const current = STEP_ORDER.find((id) => !done[id]) ?? 'publish';
 
@@ -291,19 +305,17 @@ export const nextStep = (
   const pipelineNote = stopAtScenes
     ? 'Cria as cenas e para para você conferir antes de gerar as imagens.'
     : toFinal
-      ? 'Cria as cenas, narra, monta a prévia e renderiza o vídeo final.'
-      : 'Cria as cenas, narra e monta a prévia.';
-  // A prévia narra com a voz local (grátis); a voz do vídeo final só é gravada ao renderizar.
+      ? 'Cria as cenas, gera as imagens e faz o vídeo final.'
+      : 'Cria as cenas, gera as imagens e para para você conferir.';
+  // O rascunho narra com a voz local (grátis); a voz do vídeo final só é gravada quando o usuário cria o vídeo.
   const localPreview = detail.style?.voice.preview?.local ?? true;
   const pipelineCost = stopAtScenes
     ? 'Usa o Claude.'
     : toFinal
       ? 'Usa o Claude, a cota de imagens e a da voz do vídeo final.'
       : localPreview
-        ? 'Usa o Claude e a cota de imagens (a narração da prévia é local, grátis).'
+        ? 'Usa o Claude e a cota de imagens (a narração de rascunho é local, grátis).'
         : 'Usa o Claude e a cota de voz e de imagens.';
-  const mediaCost = localPreview ? 'Usa a cota de imagens (a narração da prévia é local, grátis).' : 'Usa a cota de voz e de imagens.';
-  const renderCost = 'Usa a cota ou os créditos da voz do vídeo final.';
 
   const base = { current, steps };
   if (detail.jobs.some(isBlocking)) {
@@ -346,7 +358,7 @@ export const nextStep = (
     };
   }
   if (!hasScenes) {
-    const next = stopAtScenes ? 'cenas' : toFinal ? 'cenas, prévia e vídeo final' : 'cenas e prévia';
+    const next = stopAtScenes ? 'cenas' : toFinal ? 'cenas e vídeo final' : 'cenas e imagens';
     return {
       ...base,
       action: { kind: 'continue' },
@@ -355,52 +367,23 @@ export const nextStep = (
       cost: pipelineCost,
     };
   }
-  if (sceneCheck) {
+  if (!finalFresh) {
     // Com a conta do build, o número é exato; sem ela, o documento só dá o máximo (não sabe o que já está no cache).
     const exact = opts.plannedImages !== undefined;
-    const newImages = exact ? opts.plannedImages! : sceneCounts(doc).newImages;
-    const images = newImages === 1 ? '1 imagem nova' : `${newImages} imagens novas`;
-    // Sem `cost`: fora da aba Cenas o botão só leva até lá; a cota já vai no título.
+    const newImages = exact ? opts.plannedImages! : awaitingScenes(detail) ? sceneCounts(doc).newImages : 0;
+    const images = newImages === 1 ? '1 imagem' : `${newImages} imagens`;
+    // Sem `cost`: fora da aba Cenas o botão só leva até lá; o que gasta está ao lado do botão que gasta.
     return {
       ...base,
-      action: { kind: 'approve_scenes' },
+      action: { kind: 'scenes' },
       title: newImages
-        ? `Confira as cenas: ${exact ? '' : 'até '}${images}, ~${quotaMinutes(newImages)} min de cota`
-        : 'Confira as cenas',
-      description: toFinal
-        ? 'Veja a direção de arte, os cartões e os avisos antes de gastar a cota. Ao aprovar, o app gera as imagens, monta a prévia e renderiza o vídeo final.'
-        : 'Veja a direção de arte, os cartões e os avisos antes de gastar a cota. Ao aprovar, o app gera as imagens e monta a prévia.',
-    };
-  }
-  if (!preview) {
-    return {
-      ...base,
-      action: { kind: 'preview' },
-      title: 'Gere a prévia',
-      description: localPreview
-        ? 'Narra o roteiro com a voz local e gera as imagens que faltam, para você conferir o conteúdo.'
-        : 'Narra o roteiro e gera as imagens que faltam.',
-      cost: mediaCost,
-    };
-  }
-  if (!finalFresh && !previewApprovedFresh) {
-    return {
-      ...base,
-      action: { kind: 'approve_preview' },
-      title: outputs.final ? 'Prévia nova: assista e aprove' : 'Assista à prévia e aprove',
-      description: outputs.final
-        ? 'O vídeo final que existe é de antes desta prévia. Ao aprovar, o app grava a narração com a voz do vídeo final e gera de novo o MP4, a thumbnail e as legendas.'
-        : 'Ao aprovar, o app grava a narração com a voz do vídeo final e gera o MP4, a thumbnail e as legendas.',
-      cost: renderCost,
-    };
-  }
-  if (!finalFresh) {
-    return {
-      ...base,
-      action: { kind: 'render' },
-      title: 'Prévia aprovada: falta renderizar o vídeo final',
-      description: 'Grava a narração com a voz do vídeo final e gera o MP4, a thumbnail e as legendas.',
-      cost: renderCost,
+        ? `Confira as cenas e gere ${exact ? '' : 'até '}${images} (~${quotaMinutes(newImages)} min)`
+        : outputs.final
+          ? 'O vídeo mudou: confira as cenas e crie de novo'
+          : 'Confira as cenas e crie o vídeo',
+      description: newImages
+        ? 'Assista com a narração de rascunho e troque o que quiser. As imagens de IA são geradas antes da voz do vídeo final, para você ver tudo primeiro.'
+        : 'Assista com a narração de rascunho, troque o que quiser e escolha a voz. Ao criar o vídeo, o app grava a narração e gera o MP4, a thumbnail e as legendas.',
     };
   }
   if (!publications.length) {
@@ -409,14 +392,12 @@ export const nextStep = (
   return { ...base, action: { kind: 'done' }, title: 'Vídeo publicado ou agendado', description: 'Acompanhe as datas na Agenda.' };
 };
 
-/** Aba que abre quando a URL não diz qual (ex.: projeto com prévia pronta abre na prévia). */
+/** Aba que abre quando a URL não diz qual (ex.: projeto com o vídeo pronto abre no vídeo). */
 export const defaultTab = (detail: ProjectDetail): ProjectTab => {
-  const { doc, outputs } = detail;
+  const { doc } = detail;
   if (awaitingPackage(detail)) return 'package';
   if (!doc.segments.length || (!doc.script_approved && !doc.scenes.length)) return 'script';
-  if (!doc.scenes.length || awaitingScenes(detail)) return 'scenes';
-  if (freshness(detail).finalFresh) return 'output';
-  if (outputs.preview) return 'preview';
+  if (doc.scenes.length && (freshness(detail).finalFresh || renderJobOf(detail))) return 'output';
   return 'scenes';
 };
 
@@ -517,7 +498,7 @@ const translatableValue = (text: string) => /\p{L}/u.test(text) || /\d[.,]\d/.te
 
 /**
  * Cenas com texto de tela (sobreposição ou cartão) no idioma principal que ainda falta em `lang`: o piloto traduz só
- * esses textos antes da prévia (como `missing_screen_texts` em authoring.py).
+ * esses textos antes do vídeo (como `missing_screen_texts` em authoring.py).
  */
 export const screenTextsMissing = (doc: ProjectDoc, lang: string): number => {
   const source = doc.primary_language;
@@ -647,7 +628,7 @@ export const checkDuration = (style: StyleSpec | null, seconds: number): Duratio
   const d = style?.format?.duration;
   if (!d || !d.target_s) return null;
   const ratio = seconds / d.target_s;
-  // Passar da meta é um aviso (âmbar), não um bloqueio: nada impede gerar a prévia ou o vídeo.
+  // Passar da meta é um aviso (âmbar), não um bloqueio: nada impede criar o vídeo.
   if (d.max_s != null && seconds > d.max_s) {
     return {
       tone: 'accent',
@@ -715,7 +696,7 @@ export type Milestone = { kind: MilestoneKind; tone: 'good' | 'info'; label: str
 /** Marco de uma versão (a tela mostra só o ícone e a cor; o rótulo vai para leitores de tela e para o title). */
 export const versionMilestone = (message: string, author?: string): Milestone => {
   if (message.startsWith('Roteiro aprovado')) return { kind: 'approval', tone: 'good', label: 'Aprovação' };
-  if (message.startsWith('Prévia aprovada')) return { kind: 'approval', tone: 'good', label: 'Aprovação' };
+  if (message.startsWith('Vídeo aprovado') || message.startsWith('Prévia aprovada')) return { kind: 'approval', tone: 'good', label: 'Aprovação' };
   if (message.startsWith('Cenas aprovadas')) return { kind: 'approval', tone: 'good', label: 'Aprovação' };
   if (message.startsWith('Roteiro gerado')) return { kind: 'script', tone: 'info', label: 'Roteiro novo' };
   if (message.startsWith('Storyboard gerado') || message.startsWith('Cenas planejadas')) return { kind: 'scenes', tone: 'info', label: 'Cenas novas' };

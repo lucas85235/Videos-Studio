@@ -147,7 +147,7 @@ def prepare(bg: BackgroundVideo, project_id: str, seed: str, need_s: float, *, w
         key = hashlib.sha256(json.dumps(params, sort_keys=True).encode()).hexdigest()[:16]
         out_rel = f"uploads/{project_id}/clips/bg-{key}.mp4"
         if ready_only and not (data_dir / out_rel).is_file():
-            warnings.append(f"O vídeo de fundo {name} aparece depois de atualizar a prévia.")
+            warnings.append(f"O vídeo de fundo {name} {PREPARING}.")
             continue
         try:
             make_proxy(src, offset, window, data_dir / out_rel, width=width, height=height, fps=fps, loop=loop)
@@ -159,6 +159,9 @@ def prepare(bg: BackgroundVideo, project_id: str, seed: str, need_s: float, *, w
         covered += window
     return proxies, warnings
 
+
+PREPARING = "ainda está sendo preparado"
+"""Fim do aviso do rascunho quando o proxy do arquivo ainda não existe (quem conta os avisos procura por ele)."""
 
 POSTER_AT = 0.4
 """Onde sai o quadro da capa no proxy (fração da duração): longe da abertura do gameplay (menu, tela de carregamento)."""

@@ -463,7 +463,7 @@ export const BackgroundTrack = memo(function BackgroundTrack({ ix, pps, span, se
             data-selected={sel?.type === 'background' || undefined}
             style={{ ...box(r.t, r.end - r.t, pps), top: 5, background: PROV.own.color, opacity: runs.length ? 1 : 0.55 }}
             aria-label={`Vídeo de fundo: ${label}`}
-            title={runs.length ? `Vídeo de fundo: ${label}` : 'O vídeo de fundo aparece depois de atualizar a prévia'}
+            title={runs.length ? `Vídeo de fundo: ${label}` : 'O vídeo de fundo aparece quando terminar de ser preparado'}
             onClick={(e) => {
               e.stopPropagation();
               onSelect({ type: 'background' });
@@ -594,7 +594,7 @@ export const SoundTrack = memo(function SoundTrack({ ix, pps, span, sel, onSelec
   );
 });
 
-/** Nome da trilha que tocou na última prévia (arquivo da pasta, clima ou gerada). */
+/** Nome da trilha que tocou por último (arquivo da pasta, clima ou gerada). */
 export const musicName = (view: EditorView): string => {
   const used = view.music.used as { title?: string; track?: string; name?: string; mood?: string; source?: string } | null;
   const cue = view.music.cues.find((c) => c.enabled) ?? view.music.cues[0];

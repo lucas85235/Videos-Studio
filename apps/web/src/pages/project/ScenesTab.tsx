@@ -6,7 +6,6 @@ import {
   LayoutTemplate,
   Lock,
   LockOpen,
-  MonitorPlay,
   RefreshCw,
   Repeat2,
   RotateCcw,
@@ -15,7 +14,7 @@ import {
   Type,
 } from 'lucide-react';
 import React, { lazy, memo, Suspense, useCallback, useId, useMemo, useState } from 'react';
-import { api, ApiError, fileUrl, type ProjectDetail, type ProjectDoc, type Scene, type StoryboardIssue, type Version } from '../../api';
+import { api, ApiError, fileUrl, type ProjectDetail, type ProjectDoc, type Scene, type StoryboardIssue } from '../../api';
 import {
   CAMERA_LABELS,
   CHART_LABELS,
@@ -29,14 +28,13 @@ import {
   VISUAL_LANGUAGE_LABELS,
 } from '../../labels';
 import { useAdvanced } from '../../shell/advanced';
+import { MoreOptions } from '../../shell/MoreOptions';
 import { Badge, Button, Card, Empty, ErrorBox, IconButton, Input, Select, Skeleton, Spinner, Textarea, useConfirm } from '../../ui';
 import { useJobStarting, useStartJob } from '../ProjectPage';
 import { promptDrafts, sceneChanges, useKeyedStore, useKeyedValue } from './core/drafts';
 import { ImageDialog } from './core/ImageDialog';
 import { shownMedia } from './core/media';
-import { tabOwnsAction } from './core/NextStep';
 import {
-  awaitingScenes,
   CARD_KINDS,
   DOC_BUSY_REASON,
   docJobRunning,
@@ -62,6 +60,7 @@ import type { TabNavigation } from './types';
 
 // A revisão traz o Player do Remotion e o renderer: só carrega quando a aba é aberta.
 const SceneReview = lazy(() => import('../scenes/SceneReview').then((m) => ({ default: m.SceneReview })));
+const SceneTools = lazy(() => import('../scenes/SceneTools').then((m) => ({ default: m.SceneTools })));
 
 const MOTIONS = ['', 'ken_burns_in', 'ken_burns_out', 'pan_left', 'pan_right', 'pan_up', 'pan_down', 'punch_zoom', 'zoom_to', 'drift', 'static', 'push', 'parallax'];
 const TRANSITIONS = ['', 'cut', 'flash', 'fade_black', 'glitch', 'light_leak', 'zoom_blur', 'film_burn', 'static_burst'];
@@ -69,10 +68,6 @@ const KINDS = ['image', 'stat', 'compare', 'chart', 'map', 'text', 'title', 'cou
 const AUTO = 'Automática';
 const BUILD_KINDS = new Set(['preview', 'autopilot', 'render']);
 const BUSY_REASON = 'Aguarde o trabalho em andamento terminar.';
-
-/** Versões que não mudam o que a prévia mostra (aprovações, título, briefing, travas, sugestão de mídia real, motivo da IA). */
-const NON_VISUAL_VERSION =
-  /^(Prévia aprovada|Roteiro aprovado|Cenas aprovadas|Título editado|Briefing editado|Trecho (des)?travado|Segmento (des)?travado)|: (des)?travada$|: sugestão de mídia real (dispensada|editada)$|: motivo da IA (editado|removido)$/;
 
 /** Id do cartão da cena na página (os avisos da curadoria e o "Reaproveita a imagem da cena N" levam até ele). */
 const sceneDomId = (sceneId: string) => `cena-${sceneId}`;
@@ -127,7 +122,7 @@ const SceneThumb: React.FC<{
   loading: boolean;
   /** Número da cena dona da imagem (cena que reaproveita); undefined quando a cena tem imagem própria. */
   reuseNumber: number | null | undefined;
-  /** Arquivo da mídia real que a cena mostra (dela ou da cena reaproveitada): aparece na hora, sem esperar a prévia. */
+  /** Arquivo da mídia real que a cena mostra (dela ou da cena reaproveitada): aparece na hora. */
   mediaAsset: string | null;
   onOpen: (src: string) => void;
 }> = ({ scene, index, src, primaryLang, short, loading, reuseNumber, mediaAsset, onOpen }) => {
@@ -192,7 +187,7 @@ const SceneThumb: React.FC<{
     );
   }
   return (
-    // Só o ícone: a barra do topo da aba já diz que as imagens aparecem depois da prévia (não repete em cada cena).
+    // Só o ícone: o botão de gerar as imagens já diz o que falta (não repete em cada cena).
     <div role="img" aria-label="Sem imagem ainda" title="Sem imagem ainda" className={`${box} flex items-center justify-center p-2`}>
       <ImageOff size={18} aria-hidden="true" className="text-subtle" />
     </div>
@@ -545,8 +540,8 @@ const SceneCardImpl: React.FC<SceneCardProps> = ({
         ) : canRegenerate ? (
           <p className="text-xs text-subtle">
             {scene.visual.language
-              ? 'Imagem nova (prompt salvo ou "Outra imagem", que também troca o plano) é gerada na próxima prévia e usa a cota de imagens.'
-              : 'Imagem nova (prompt salvo ou "Outra imagem") é gerada na próxima prévia e usa a cota de imagens.'}
+              ? 'Imagem nova (prompt salvo ou "Outra imagem", que também troca o plano) sai com o botão Gerar imagens e usa a cota.'
+              : 'Imagem nova (prompt salvo ou "Outra imagem") sai com o botão Gerar imagens e usa a cota.'}
           </p>
         ) : null}
       </div>
@@ -663,21 +658,13 @@ const AiReasonField: React.FC<{ value: string; disabled: boolean; onSave: (text:
   );
 };
 
-/** Quando terminou (ou começou) a última prévia/render concluída, em ms. */
+/** Quando começou o último build concluído, em ms. */
 const lastBuildOf = (detail: ProjectDetail) =>
   detail.jobs
     .filter((j) => j.status === 'done' && BUILD_KINDS.has(j.kind))
     .map((j) => Date.parse(j.started_at ?? j.created_at ?? ''))
     .filter((t) => !Number.isNaN(t))
     .reduce((a, b) => Math.max(a, b), 0);
-
-/** Houve mudança no servidor (outra aba, agente da prévia, versão restaurada) depois do início da última prévia? */
-const changedOnServerSince = (versions: Version[], since: number) =>
-  since > 0 &&
-  versions.some((v) => {
-    const t = v.created_at ? Date.parse(v.created_at) : NaN;
-    return !Number.isNaN(t) && t > since && v.author !== 'ai' && !NON_VISUAL_VERSION.test(v.message);
-  });
 
 /** Tudo das cenas: direção de arte, avisos, acervo, fundo, vídeo IA e cartão por cartão (modo avançado). */
 const AllScenes: React.FC<{ detail: ProjectDetail; busy: boolean } & TabNavigation> = ({ detail, busy, goTo }) => {
@@ -689,7 +676,7 @@ const AllScenes: React.FC<{ detail: ProjectDetail; busy: boolean } & TabNavigati
   const lastBuild = lastBuildOf(detail);
   const hasPreview = Boolean(detail.outputs.preview);
   const timeline = useQuery({
-    // O caminho do timeline.json é sempre o mesmo: a hora da última prévia entra na chave para buscar as imagens novas.
+    // O caminho do timeline.json é sempre o mesmo: a hora do último build entra na chave para buscar as imagens novas.
     queryKey: ['timeline', doc.id, doc.primary_language, detail.outputs.preview?.langs?.[doc.primary_language]?.timeline, lastBuild],
     queryFn: () => api.get<TimelineLite>(`/api/projects/${doc.id}/timeline?lang=${doc.primary_language}`),
     enabled: hasPreview,
@@ -810,24 +797,11 @@ const AllScenes: React.FC<{ detail: ProjectDetail; busy: boolean } & TabNavigati
   const byId = new Map((timeline.data?.scenes ?? []).map((s) => [s.id, s]));
   const fps = timeline.data?.fps ?? 30;
 
-  // Cenas alteradas (nesta sessão) depois do início da última prévia/render concluída.
+  // Cenas alteradas (nesta sessão) depois do início do último build concluído.
   const changedIds = new Set(Object.entries(changes).filter(([, t]) => t > lastBuild).map(([id]) => id));
-  const changedCount = doc.scenes.filter((s) => changedIds.has(s.id)).length;
-  // Versões dos ramos A/B não mudam a prévia da principal.
-  const serverChanged = changedOnServerSince(
-    detail.versions.filter((v) => !v.branch || v.branch === 'main'),
-    lastBuild,
-  );
   const timelineMissing = timeline.error instanceof ApiError && timeline.error.status === 404;
-  const noPreview = !hasPreview || timelineMissing;
   const timelineError = timeline.error && !timelineMissing ? timeline.error : null;
   const timelineLoading = hasPreview && timeline.isLoading;
-  const previewRunning = activeJobs.some((j) => BUILD_KINDS.has(j.kind));
-  // Cenas que a última prévia não tem (cenas refeitas pelo Claude, cuja versão é da IA e não conta em serverChanged).
-  const newScenes = timeline.data && !timelineMissing ? doc.scenes.filter((s) => !byId.has(s.id)).length : 0;
-  // Cenas esperando a conferência: a aprovação (no painel acima) é que gera as imagens, não o "Gerar prévia".
-  const awaiting = awaitingScenes(detail);
-  const showBuild = !awaiting && !previewRunning && !timelineLoading && (noPreview || changedCount > 0 || newScenes > 0 || serverChanged);
   const blockedReason = !style ? STYLE_MISSING_REASON : docJobRunning(detail) ? DOC_BUSY_REASON : null;
 
   let counter = 0;
@@ -838,50 +812,7 @@ const AllScenes: React.FC<{ detail: ProjectDetail; busy: boolean } & TabNavigati
       <BackgroundPanel detail={detail} disabled={Boolean(blockedReason) || busy} />
       <VideoClipsPanel projectId={doc.id} disabled={Boolean(blockedReason) || busy} onShowScene={showScene} />
       <RealMediaFinder detail={detail} busy={busy} blockedReason={blockedReason} />
-      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-card/95 px-3 py-2.5 backdrop-blur-md">
-        <MonitorPlay size={16} aria-hidden="true" className="shrink-0 text-muted" />
-        <div className="min-w-0 flex-1 text-sm" role="status">
-          {previewRunning ? (
-            <span className="text-fg">Gerando a prévia… as imagens novas aparecem quando terminar.</span>
-          ) : awaiting ? (
-            <span className="text-fg">As imagens novas são geradas quando você aprovar as cenas.</span>
-          ) : timelineLoading ? (
-            <Skeleton className="h-5 w-64 max-w-full" />
-          ) : noPreview ? (
-            <span className="text-fg">As imagens aparecem depois da primeira prévia.</span>
-          ) : changedCount ? (
-            <span className="text-fg">
-              {changedCount === 1 ? '1 cena alterada' : `${changedCount} cenas alteradas`} desde a última prévia.
-            </span>
-          ) : newScenes ? (
-            <span className="text-fg">{newScenes === 1 ? '1 cena nova' : `${newScenes} cenas novas`} ainda sem prévia.</span>
-          ) : serverChanged ? (
-            <span className="text-fg">Há mudanças desde a última prévia.</span>
-          ) : (
-            <span className="text-muted">Mudanças aqui só refazem a cena alterada na próxima prévia.</span>
-          )}
-          {showBuild ? <span className="block text-[13px] text-subtle">A prévia usa a cota de voz e de imagens só no que mudou.</span> : null}
-        </div>
-        {showBuild ? (
-          <Button
-            size="sm"
-            // Âmbar só quando a prévia é o próximo passo do projeto: a aba Cenas é dona da ação e a faixa
-            // "Próximo passo" omite o botão dela (tabOwnsAction), então este é o único primário da tela.
-            variant={tabOwnsAction(action, 'scenes') ? 'primary' : 'secondary'}
-            icon={MonitorPlay}
-            busy={startJob.isPending}
-            disabled={(busy || starting) && !startJob.isPending}
-            title={busy ? BUSY_REASON : undefined}
-            onClick={() => {
-              if (!starting) startJob.mutate({ kind: 'preview' });
-            }}
-          >
-            {noPreview ? 'Gerar prévia' : 'Atualizar a prévia'}
-          </Button>
-        ) : null}
-        <ErrorBox error={timelineError} title="Não foi possível carregar as imagens da prévia" onRetry={() => void timeline.refetch()} className="basis-full" />
-        <ErrorBox error={startJob.error} title="Não foi possível gerar a prévia" className="basis-full" />
-      </div>
+      <ErrorBox error={timelineError} title="Não foi possível carregar as imagens das cenas" onRetry={() => void timeline.refetch()} />
 
       {doc.segments.map((seg, sIndex) => {
         const scenes = doc.scenes.filter((s) => s.segment_id === seg.id).sort((a, b) => a.part - b.part);
@@ -905,7 +836,7 @@ const AllScenes: React.FC<{ detail: ProjectDetail; busy: boolean } & TabNavigati
                     key={scene.id}
                     scene={scene}
                     index={counter}
-                    src={t?.src ?? null}
+                    src={t?.src ?? scene.visual.asset ?? null}
                     seconds={t ? t.durationInFrames / fps : null}
                     projectId={doc.id}
                     primaryLang={doc.primary_language}
@@ -934,22 +865,24 @@ const AllScenes: React.FC<{ detail: ProjectDetail; busy: boolean } & TabNavigati
 
 export const ScenesTab: React.FC<{ detail: ProjectDetail; busy: boolean } & TabNavigation> = (props) => {
   const advanced = useAdvanced();
-  const [open, setOpen] = useState(false);
   // Sem cenas ainda (ou com elas sendo criadas), a aba mostra o que fazer para ter.
-  if (advanced || !props.detail.doc.scenes.length) return <AllScenes {...props} />;
-  return (
-    <div className="flex flex-col gap-5">
-      <Suspense fallback={<Skeleton className="h-96 rounded-xl" />}>
-        <SceneReview {...props} />
-      </Suspense>
-      <details className="rounded-xl border border-line" onToggle={(e) => setOpen(e.currentTarget.open)}>
-        <summary className="cursor-pointer px-4 py-2.5 text-[13px] text-muted hover:text-fg">Opções avançadas (direção de arte, avisos, acervo, cena por cena)</summary>
-        {open ? (
-          <div className="border-t border-line p-4">
-            <AllScenes {...props} />
-          </div>
+  if (!props.detail.doc.scenes.length) return <AllScenes {...props} />;
+  const more = (ready: boolean, lang: string) => {
+    const all = (
+      <div className="flex flex-col gap-6">
+        {ready ? (
+          <Suspense fallback={<Skeleton className="h-40 rounded-xl" />}>
+            <SceneTools {...props} lang={lang} />
+          </Suspense>
         ) : null}
-      </details>
-    </div>
+        <AllScenes {...props} />
+      </div>
+    );
+    return advanced ? all : <MoreOptions label="Opções avançadas (cortes, áudio, direção de arte, avisos, acervo, cena por cena)">{all}</MoreOptions>;
+  };
+  return (
+    <Suspense fallback={<Skeleton className="h-96 rounded-xl" />}>
+      <SceneReview {...props} more={more} />
+    </Suspense>
   );
 };

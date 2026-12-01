@@ -1,5 +1,5 @@
 // Índice "cara de IA" do projeto (ADR 0004 §3.10 e §6): nota, detalhamento por componente, faixa da timeline colorida
-// por nível de fonte (onde está a IA no tempo) e os itens `perfil.*`. Só o componente: a montagem na Prévia e na
+// por nível de fonte (onde está a IA no tempo) e os itens `perfil.*`. Só o componente: a montagem nas cenas e na
 // revisão do storyboard fica com o item `ui-edicao`, que liga os botões (Reeditar e Trocar IA por real).
 import { useQuery } from "@tanstack/react-query";
 import { Gauge, ImageOff, Wand2 } from "lucide-react";
@@ -209,7 +209,7 @@ export const EditScoreView: React.FC<{
   );
 };
 
-/** Busca as métricas do projeto e mostra o índice. `refreshKey` muda quando a timeline muda (prévia, reedição). */
+/** Busca as métricas do projeto e mostra o índice. `refreshKey` muda quando a timeline muda (build, reedição). */
 export const EditScore: React.FC<{
   projectId: string;
   lang: string;

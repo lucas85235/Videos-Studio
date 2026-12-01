@@ -127,10 +127,7 @@ const VideoPanel: React.FC = () => {
       ) : null}
       <Fold title="Outras opções do vídeo">
         <Link className="text-muted underline underline-offset-2 hover:text-fg" to={`/projetos/${projectId}?aba=cenas`}>
-          Refazer as cenas, acervo e fontes (aba Cenas)
-        </Link>
-        <Link className="text-muted underline underline-offset-2 hover:text-fg" to={`/projetos/${projectId}?aba=previa`}>
-          Voz, pronúncia e checagem do áudio (aba Prévia)
+          Voz, trilha, refazer as cenas, acervo e checagem do áudio (aba Cenas)
         </Link>
         <Link className="text-muted underline underline-offset-2 hover:text-fg" to={`/projetos/${projectId}?aba=versoes`}>
           Histórico de versões
@@ -447,7 +444,7 @@ const ScenePanel: React.FC<{ scene: EditorScene; shot: number | undefined }> = (
             value={scene.material.prompt}
             rows={6}
             disabled={disabled}
-            hint="Mudar o prompt pede uma imagem nova: gasta cota quando a prévia for atualizada."
+            hint="Mudar o prompt pede uma imagem nova: gasta cota quando você gerar as imagens."
             action={(draft, changed, reset) =>
               changed ? (
                 <div className="flex gap-1.5">
@@ -655,7 +652,7 @@ const SegmentPanel: React.FC<{ id: string }> = ({ id }) => {
         disabled={disabled}
         hint={
           local
-            ? 'Só este trecho é regravado. A voz da prévia é local e grátis; a voz final usa a cota na hora de gerar o vídeo.'
+            ? 'Só este trecho é regravado. A voz do rascunho é local e grátis; a voz final usa a cota na hora de criar o vídeo.'
             : 'Só este trecho é regravado, com a voz do estilo (usa a cota).'
         }
         action={(draft, changed, reset) =>
@@ -717,7 +714,7 @@ const MusicPanel: React.FC = () => {
         hint="Para ouvir antes, use a aba Áudio da biblioteca."
       />
       <Slider label="Volume" value={volume} min={-40} max={-8} step={1} disabled={disabled || !on} format={(v) => `${Math.round(v)} dB`} onCommit={(v) => set({ volume_db: Math.round(v) }, `Volume da trilha: ${Math.round(v)} dB`)} />
-      {view.music.cues.length > 1 ? <p className="text-xs text-subtle">Este vídeo troca de faixa: as outras ficam na aba Prévia, em Trilha.</p> : null}
+      {view.music.cues.length > 1 ? <p className="text-xs text-subtle">Este vídeo troca de faixa: as outras ficam na aba Cenas, nas opções avançadas (Trilha).</p> : null}
       {view.timeline.music_drops?.length ? <p className="text-xs text-subtle">{plural(view.timeline.music_drops.length, 'silêncio', 'silêncios')} antes de revelações: são os vãos escuros da faixa.</p> : null}
     </>
   );
@@ -738,7 +735,7 @@ const BackgroundPanel: React.FC = () => {
         {bg.files.map((f) => f.split('/').pop()).join(' → ')}
         <br />
         <span className="text-subtle">
-          Toca mudo, {shown ? `em ${plural(shown, 'cena', 'cenas')}` : 'e aparece depois de atualizar a prévia'}.
+          Toca mudo, {shown ? `em ${plural(shown, 'cena', 'cenas')}` : 'e aparece quando terminar de ser preparado'}.
         </span>
       </p>
       <Row label="Onde aparece">

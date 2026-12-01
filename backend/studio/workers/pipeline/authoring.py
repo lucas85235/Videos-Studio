@@ -2241,6 +2241,14 @@ def needs_translation(doc: ProjectDoc, lang: str) -> bool:
     return any(not seg.text_for(lang).strip() for seg in doc.segments) or bool(missing_screen_texts(doc, lang))
 
 
+def missing_translations(doc: ProjectDoc) -> tuple[list[str], list[str]]:
+    """Os idiomas em que falta a narração (tradução completa) e os em que só faltam textos de tela (cartões de cenas
+    refeitas depois da tradução: a narração e a voz ficam)."""
+    others = [lang for lang in doc.languages if lang != doc.primary_language]
+    full = [lang for lang in others if any(not seg.text_for(lang).strip() for seg in doc.segments)]
+    return full, [lang for lang in others if lang not in full and needs_translation(doc, lang)]
+
+
 def _style_or_none(doc: ProjectDoc) -> StyleSpec | None:
     """Estilo do projeto, ou None se ele não existe mais (a tradução segue sem orçamento de duração)."""
     try:

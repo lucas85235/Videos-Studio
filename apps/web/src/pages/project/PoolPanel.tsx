@@ -170,7 +170,7 @@ export const PoolPanel: React.FC<{ detail: ProjectDetail; disabled?: boolean; on
       toast({
         tone: result.warnings.length ? 'warn' : 'good',
         title: `${poolId} na cena ${numbers.get(sceneId) ?? ''}`,
-        description: result.warnings.join(' ') || 'Gere a prévia de novo para ver.',
+        description: result.warnings.join(' ') || undefined,
       });
       onShowScene(sceneId);
     },

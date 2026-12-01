@@ -10,7 +10,7 @@ import { Sidebar } from './shell/Sidebar';
 import { Empty, ErrorBox, IconButton, Loading, buttonClass } from './ui';
 import { useBackendEvents } from './useEvents';
 
-// Cada página vira um pedaço separado do bundle (o Player do Remotion só carrega na prévia).
+// Cada página vira um pedaço separado do bundle (o Player do Remotion só carrega nas cenas e na Timeline).
 const ProjectsPage = lazy(() => import('./pages/Projects').then((m) => ({ default: m.ProjectsPage })));
 const NewProjectPage = lazy(() => import('./pages/NewProject').then((m) => ({ default: m.NewProjectPage })));
 const ProjectPage = lazy(() => import('./pages/ProjectPage').then((m) => ({ default: m.ProjectPage })));

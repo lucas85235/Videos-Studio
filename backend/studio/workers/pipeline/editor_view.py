@@ -25,9 +25,10 @@ from studio.core.sources import prov_of_media, prov_of_scene
 from studio.core.styles.library import StyleNotFound, get_style
 from studio.core.styles.schema import grammar_for
 from studio.core.timeline import digit_captions, script_words
-from studio.media import own_videos
+from studio.media import background_video, own_videos
 from studio.media.ffmpeg import decode_mono, read_wav
 from studio.providers.base import Word
+from studio.workers.pipeline.build import music_key
 from studio.workers.pipeline.draft import Draft, DraftSegment
 
 PEAKS_PER_S = 20
@@ -243,9 +244,24 @@ def _audio(draft: Draft) -> dict[str, Any]:
     return out
 
 
+def _other_music(draft: Draft, audio: dict[str, Any], last: Any, done: bool) -> bool:
+    """O vídeo final escolheria outra trilha, e não a que toca no rascunho: ele saiu com outras faixas, ou de antes de o
+    app guardar a escolha (`Builder.heard_music`). O som se refaz, de graça, e a faixa que sair é a do vídeo. Num vídeo
+    pronto (`done`) toca a trilha dele, que o próximo mantém."""
+    saved = draft.saved or {}
+    music = draft.style.audio.music
+    if done or not audio["mix"] or music.source == "none" or not any(c.enabled for c in draft.doc.music):
+        return False
+    if audio["sound_only"]:
+        used = saved.get("music_used", {})  # sem a chave: som de antes de a escolha ser guardada
+    else:
+        used = last.get("music") if isinstance(last, dict) else None
+    return used is not None and used.get("key") != music_key(draft.doc, draft.style)
+
+
 def _pending(draft: Draft) -> dict[str, int]:
-    """O que o rascunho ainda não tem e só a prévia traz: imagens de IA por gerar e o vídeo de fundo por preparar."""
-    background = sum(1 for w in draft.warnings if "aparece depois de atualizar a prévia" in w)
+    """O que o rascunho ainda não tem: imagens de IA por gerar (gastam cota) e o vídeo de fundo por preparar (grátis)."""
+    background = sum(1 for w in draft.warnings if background_video.PREPARING in w)
     return {"images": len(draft.missing), "background": background}
 
 
@@ -283,9 +299,11 @@ def editor_view(draft: Draft) -> dict[str, Any]:
                                     script[k] if script and k < len(script) else None)
                 # por que a cena ainda não mostra o assunto (o "Ajustar tudo" preenche); None: mostra
                 scenes.append({**shown, "gap": weak.get(scene_id)})
-    last = settings.get("last_final") if draft.voice == "final" and settings.get("last_final") \
-        else settings.get("last_preview")
+    done = draft.voice == "final" and bool(settings.get("last_final"))
+    last = settings.get("last_final" if done else "last_preview")
     audio = _audio(draft)
+    if "music" not in audio["stale"] and _other_music(draft, audio, last, done):
+        audio["stale"].append("music")
     used = (draft.saved or {}).get("music_used") if audio["sound_only"] else None
     used = used or (last.get("music") if isinstance(last, dict) else None)
     grammar = grammar_for(draft.style)

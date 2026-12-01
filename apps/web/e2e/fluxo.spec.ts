@@ -1,9 +1,9 @@
 import { expect, test, tituloDaPagina } from './apoio';
 
-// Fluxo principal de ponta a ponta, como o usuário faz: criar o projeto, revisar e aprovar o roteiro, conferir e
-// aprovar as cenas e chegar à prévia. Offline, o roteiro e as cenas vêm do provedor simulado, a voz é um tom de
-// teste e as imagens são procedurais, então nada sai do computador e nenhuma cota é gasta.
-test('criar projeto → roteiro → cenas → prévia', async ({ page }) => {
+// Fluxo principal de ponta a ponta, como o usuário faz: criar o projeto, revisar e aprovar o roteiro, conferir as cenas,
+// gerar as imagens e chegar ao botão que cria o vídeo. Offline, o roteiro e as cenas vêm do provedor simulado, a voz é
+// um tom de teste e as imagens são procedurais, então nada sai do computador e nenhuma cota é gasta.
+test('criar projeto → roteiro → cenas → imagens → criar vídeo', async ({ page }) => {
   test.setTimeout(240_000);
   const tema = 'O farol que ficou aceso sem faroleiro';
 
@@ -33,19 +33,22 @@ test('criar projeto → roteiro → cenas → prévia', async ({ page }) => {
   await conferir.click();
   await expect(page).toHaveURL(/aba=cenas/);
   await expect(page.getByRole('tab', { name: /Cenas/ })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByText('Cena 1', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Trecho 1', exact: true }).getByText('Cena 1', { exact: true })).toBeVisible();
 
-  // Aprovar as cenas gera as imagens e monta a prévia.
-  await page.getByRole('button', { name: 'Aprovar cenas e gerar imagens' }).click();
-  await expect(page.getByText('Prévia para aprovar')).toBeVisible({ timeout: 180_000 });
+  // A prévia não é mais uma etapa: as cenas tocam o vídeo, e o link antigo cai nelas.
+  await expect(page.getByRole('tab', { name: /Prévia/ })).toHaveCount(0);
+  await page.goto(page.url().replace('aba=cenas', 'aba=previa'));
+  await expect(page.getByRole('tab', { name: /Cenas/ })).toHaveAttribute('aria-selected', 'true');
 
-  await page.getByRole('tab', { name: /Prévia/ }).click();
-  await expect(page).toHaveURL(/aba=previa/);
-  await expect(page.getByText('Voz e imagens de teste')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Aprovar e renderizar' })).toBeVisible();
-  await expect(page.getByText(/Cena 1\/\d+/)).toBeVisible();
-  // O histórico registra cada etapa. As "Últimas versões" mostram 5: o pacote de título e thumb (gerado e travado
-  // sozinho no Short, antes do roteiro) empurra o "Projeto criado" para o "Ver todas".
+  // As imagens vêm antes da voz: só com elas prontas o botão cria o vídeo.
+  await expect(page.getByRole('button', { name: 'Criar vídeo' })).toHaveCount(0);
+  await page.getByRole('button', { name: /^Gerar \d+ image/ }).click();
+  await expect(page.getByText('Pronto para criar o vídeo')).toBeVisible({ timeout: 180_000 });
+  await expect(page.getByRole('button', { name: 'Criar vídeo' })).toBeEnabled({ timeout: 30_000 });
+  await expect(page.getByRole('button', { name: /^Gerar \d+ image/ })).toHaveCount(0);
+
+  // O histórico registra cada etapa.
+  await page.getByRole('tab', { name: /Versões/ }).click();
   await expect(page.getByText(/^Pacote aprovado: /).first()).toBeVisible();
   for (const etapa of ['Roteiro gerado', 'Roteiro aprovado', 'Cenas aprovadas']) {
     await expect(page.getByText(etapa, { exact: true }).first()).toBeVisible();

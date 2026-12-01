@@ -92,7 +92,7 @@ def test_approve_storyboard_continues_to_preview(monkeypatch):
         empty = client.post(f"/api/projects/{project_id}/approve", json={"stage": "storyboard"})
         assert empty.status_code == 400 and empty.json()["detail"] == "não há cenas para aprovar"
         bad = client.post(f"/api/projects/{project_id}/approve", json={"stage": "cenas"})
-        assert bad.status_code == 400 and "script, storyboard ou preview" in bad.json()["detail"]
+        assert bad.status_code == 400 and "storyboard, images ou video" in bad.json()["detail"]
 
         _inline("script", project_id)
         # aprovar o roteiro roda as cenas e para no portão, antes de qualquer imagem
@@ -137,7 +137,7 @@ def test_edits_wait_for_scene_check_and_style_switch_waits_for_new_scenes(monkey
         # cenas esperando a conferência: a edição fica salva e a prévia não roda (não gasta imagens)
         applied = client.post(f"/api/projects/{project_id}/edit/apply", json={"ops": look, "summary": "mais claro"})
         assert applied.status_code == 200, applied.text
-        assert applied.json()["job"] is None and "Aprove as cenas" in applied.json()["notice"]
+        assert applied.json()["job"] is None and "Gerar imagens" in applied.json()["notice"]
         ops = client.post(f"/api/projects/{project_id}/ops", json={"ops": look, "rebuild": True}).json()
         assert ops["job"] is None and ops["notice"] and not runner.jobs
         # cenas aprovadas: a edição atualiza a prévia
@@ -185,6 +185,122 @@ def test_scene_gate_on_old_project_and_preview_approval_keep_scenes_approved(mon
         assert approved.status_code == 200
         doc = client.get(f"/api/projects/{project_id}").json()["doc"]
         assert doc["preview_approved"] is True and doc["storyboard_approved"] is True
+
+
+def _scenes_ready(client, title: str = "Farol") -> str:
+    created = client.post("/api/projects", json={"title": title, "style_id": "misterios-short", "topic": "o farol"})
+    project_id = created.json()["project"]["id"]
+    _inline("script", project_id)
+    _inline("storyboard", project_id)
+    return project_id
+
+
+class _Queue:
+    """Guarda o que a rota mandou fazer, sem rodar."""
+
+    def __init__(self) -> None:
+        self.jobs: list[tuple] = []
+
+    def submit(self, kind, payload=None, project_id=None, **_kw):
+        self.jobs.append((kind, payload or {}))
+        return {"id": f"job_{len(self.jobs)}", "kind": kind, "project_id": project_id}
+
+
+def test_create_video_waits_for_the_images_then_renders(monkeypatch):
+    from studio.api import routes_projects
+
+    queue = _Queue()
+    monkeypatch.setattr(routes_projects, "get_runner", lambda: queue)
+    with _client() as client:
+        empty = client.post("/api/projects", json={"title": "Vazio", "style_id": "misterios-short"})
+        refused = client.post(f"/api/projects/{empty.json()['project']['id']}/approve", json={"stage": "video"})
+        assert refused.status_code == 400 and "não há cenas" in refused.json()["detail"]
+
+        pid = _scenes_ready(client)
+        n = len(client.get(f"/api/projects/{pid}/plan?mode=preview").json()["images_missing"])
+        assert n > 1
+        # imagem de IA por gerar: a voz (que pode ser paga) não é gasta com cena que o usuário ainda não viu
+        refused = client.post(f"/api/projects/{pid}/approve", json={"stage": "video"})
+        assert refused.status_code == 409 and f"Faltam {n} imagens de IA" in refused.json()["detail"]
+        doc = client.get(f"/api/projects/{pid}").json()["doc"]
+        assert not queue.jobs and not doc["preview_approved"] and not doc["storyboard_approved"]
+
+        _inline("preview", pid)
+        done = client.post(f"/api/projects/{pid}/approve", json={"stage": "video"})
+        assert done.status_code == 200, done.text
+        assert queue.jobs == [("render", {})] and done.json()["job"]["kind"] == "render"
+        detail = client.get(f"/api/projects/{pid}").json()
+        assert detail["doc"]["preview_approved"] and detail["doc"]["storyboard_approved"]
+        assert detail["versions"][0]["message"] == "Vídeo aprovado"
+        # criar de novo não grava versão à toa
+        again = client.post(f"/api/projects/{pid}/approve", json={"stage": "video"})
+        assert again.json()["version"] == done.json()["version"] == detail["project"]["current_version"]
+        assert len(queue.jobs) == 2
+
+
+def test_drawing_the_images_approves_the_scenes_and_leaves_the_editing_free(monkeypatch):
+    from studio.api import routes_projects
+    from studio.workers.pipeline.build import DIRECTION_MISSING
+
+    queue = _Queue()
+    monkeypatch.setattr(routes_projects, "get_runner", lambda: queue)
+    with _client() as client:
+        empty = client.post("/api/projects", json={"title": "Vazio", "style_id": "misterios-short"}).json()["project"]["id"]
+        assert client.post(f"/api/projects/{empty}/approve", json={"stage": "images"}).status_code == 400
+
+        pid = _scenes_ready(client)
+        done = client.post(f"/api/projects/{pid}/approve", json={"stage": "images"})
+        assert done.status_code == 200, done.text
+        # só as imagens e o rascunho: o piloto grava o documento e travaria a edição enquanto elas saem
+        assert queue.jobs == [("preview", {})]
+        detail = client.get(f"/api/projects/{pid}").json()
+        assert detail["doc"]["storyboard_approved"] and not detail["doc"]["preview_approved"]
+        assert detail["versions"][0]["message"] == "Cenas aprovadas" and detail["project"]["status"] == "storyboard"
+        # uma imagem trocada depois: gera de novo sem gravar versão à toa
+        again = client.post(f"/api/projects/{pid}/approve", json={"stage": "images"})
+        assert again.json()["version"] == detail["project"]["current_version"] and len(queue.jobs) == 2
+
+        # sem a parada antes do vídeo, o piloto segue; com tradução por fazer, ele traduz antes
+        client.patch(f"/api/projects/{pid}/settings", json={"gates": {"preview": False}})
+        client.post(f"/api/projects/{pid}/approve", json={"stage": "images"})
+        assert queue.jobs[-1] == ("autopilot", {})
+        client.patch(f"/api/projects/{pid}/settings", json={"gates": {"preview": True}})
+        doc = client.get(f"/api/projects/{pid}").json()["doc"]
+        client.put(f"/api/projects/{pid}/doc", json={"doc": {**doc, "languages": ["pt-BR", "en-US"]}, "message": "idiomas"})
+        client.post(f"/api/projects/{pid}/approve", json={"stage": "images"})
+        assert queue.jobs[-1] == ("autopilot", {})
+
+        client.post(f"/api/projects/{pid}/ops",
+                    json={"ops": [{"op": "set_style_id", "style_id": "games-cultura-pop-short"}]})
+        refused = client.post(f"/api/projects/{pid}/approve", json={"stage": "images"})
+        assert refused.status_code == 409 and refused.json()["detail"] == DIRECTION_MISSING
+
+
+def test_create_video_without_the_stop_makes_the_images_on_the_way(monkeypatch):
+    from studio.api import routes_projects
+
+    queue = _Queue()
+    monkeypatch.setattr(routes_projects, "get_runner", lambda: queue)
+    with _client() as client:
+        pid = _scenes_ready(client)
+        client.patch(f"/api/projects/{pid}/settings", json={"gates": {"preview": False}})
+        done = client.post(f"/api/projects/{pid}/approve", json={"stage": "video"})
+        assert done.status_code == 200, done.text
+        assert queue.jobs == [("autopilot", {"finish": True})]
+
+
+def test_create_video_after_a_style_switch_waits_for_new_scenes(monkeypatch):
+    from studio.api import routes_projects
+    from studio.workers.pipeline.build import DIRECTION_MISSING
+
+    queue = _Queue()
+    monkeypatch.setattr(routes_projects, "get_runner", lambda: queue)
+    with _client() as client:
+        pid = _scenes_ready(client)
+        client.post(f"/api/projects/{pid}/ops",
+                    json={"ops": [{"op": "set_style_id", "style_id": "games-cultura-pop-short"}]})
+        refused = client.post(f"/api/projects/{pid}/approve", json={"stage": "video"})
+        assert refused.status_code == 409 and refused.json()["detail"] == DIRECTION_MISSING and not queue.jobs
 
 
 def test_providers_and_files_security(isolated_settings):

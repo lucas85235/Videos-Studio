@@ -1812,8 +1812,8 @@ const StyleEditor: React.FC<{ styleId: string }> = ({ styleId }) => {
                   ) : null}
                   <Fields disabled={preset}>
                     <Checkbox
-                      label="Prévia com a voz local grátis"
-                      description="A prévia narra com uma voz que roda no seu computador, sem cota, para você conferir o conteúdo. A voz acima só é gravada ao renderizar o vídeo final."
+                      label="Rascunho com a voz local grátis"
+                      description="O rascunho (cenas e Timeline) narra com uma voz que roda no seu computador, sem cota, para você conferir o conteúdo. A voz acima só é gravada quando você cria o vídeo."
                       checked={style.voice.preview?.local ?? true}
                       disabled={preset}
                       onChange={(on) =>

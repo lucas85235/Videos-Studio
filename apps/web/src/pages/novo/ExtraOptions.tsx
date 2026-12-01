@@ -140,7 +140,7 @@ export const ExtraOptions: React.FC<{
           {p.style ? (
             <FieldGroup
               legend="Voz do vídeo final"
-              hint="Só é gravada no vídeo final; a prévia usa uma voz local grátis. Ouça no ▶ e clique no nome para escolher."
+              hint="Só é gravada quando você cria o vídeo; nas cenas, o rascunho usa uma voz local grátis. Ouça no ▶ e clique no nome para escolher."
             >
               <p className="text-[13px] text-muted">
                 {p.voice ? (p.voiceFromChannel ? 'Padrão do canal' : 'Escolhida') : 'Padrão do estilo'}

@@ -16,14 +16,14 @@ export type ProjectListItem = {
 };
 
 /**
- * As etapas de um vídeo (título e thumb, roteiro, cenas, prévia, vídeo, publicação), na ordem em que acontecem. Mesma tabela da página do projeto
+ * As etapas de um vídeo (título e thumb, roteiro, cenas, vídeo, publicação), na ordem em que acontecem. Mesma tabela da página do projeto
  * (STEP_LABELS de core/model.ts), para a lista e o projeto nunca darem etapas diferentes.
  */
 export const PIPELINE_STEP_IDS = Object.keys(STEP_LABELS) as StepId[];
 export const PIPELINE_STEPS = PIPELINE_STEP_IDS.map((id) => STEP_LABELS[id]);
 
 type StatusMeta = {
-  /** Nome da etapa no selo (mesmo vocabulário das abas: Roteiro, Cenas, Prévia, Vídeo). */
+  /** Nome da etapa no selo (mesmo vocabulário das abas: Roteiro, Cenas, Vídeo). */
   label: string;
   tone: BadgeTone;
   /** Índice em PIPELINE_STEPS da etapa em que o vídeo está (a primeira que falta, como em nextStep). */
@@ -36,8 +36,8 @@ type StatusMeta = {
 
 const stepIndex = (id: StepId) => PIPELINE_STEP_IDS.indexOf(id);
 
-// A etapa é a primeira ainda não concluída, como em nextStep (core/model.ts):
-// "Cenas prontas" quer dizer Roteiro e Cenas concluídos, então a etapa atual é a Prévia.
+// A etapa é a primeira ainda não concluída, como em nextStep (core/model.ts): as cenas só acabam quando o usuário manda
+// criar o vídeo.
 const STATUS_META: Record<string, StatusMeta> = {
   draft: { label: 'Rascunho', tone: 'neutral', step: stepIndex('script'), next: 'Gerar o roteiro', waiting: false },
   // Parado na escolha do título e da thumb (parada do pacote, ligada só no projeto longo novo).
@@ -49,10 +49,11 @@ const STATUS_META: Record<string, StatusMeta> = {
     waiting: true,
   },
   script_review: { label: 'Roteiro para revisar', tone: 'warn', step: stepIndex('script'), next: 'Revisar e aprovar o roteiro', waiting: true },
-  storyboard: { label: 'Cenas prontas', tone: 'info', step: stepIndex('preview'), next: 'Conferir as cenas e gerar a prévia', waiting: false },
-  // Parado na conferência das cenas (a parada vem ligada nos projetos novos): nada anda até o usuário aprovar.
-  storyboard_review: { label: 'Cenas para conferir', tone: 'warn', step: stepIndex('scenes'), next: 'Conferir e aprovar as cenas', waiting: true },
-  preview_ready: { label: 'Prévia para aprovar', tone: 'warn', step: stepIndex('preview'), next: 'Assistir à prévia e aprovar o vídeo', waiting: true },
+  storyboard: { label: 'Cenas prontas', tone: 'info', step: stepIndex('scenes'), next: 'Conferir as cenas e gerar as imagens', waiting: false },
+  // Parado na conferência das cenas (a parada vem ligada nos projetos novos): nada anda até o usuário seguir.
+  storyboard_review: { label: 'Cenas para conferir', tone: 'warn', step: stepIndex('scenes'), next: 'Conferir as cenas e criar o vídeo', waiting: true },
+  // As imagens e o rascunho saíram: só falta o usuário mandar criar o vídeo.
+  preview_ready: { label: 'Pronto para criar o vídeo', tone: 'warn', step: stepIndex('scenes'), next: 'Conferir as cenas e criar o vídeo', waiting: true },
   rendered: { label: 'Vídeo pronto', tone: 'good', step: stepIndex('publish'), next: 'Vídeo pronto: baixar, publicar ou agendar', waiting: false },
 };
 
@@ -76,7 +77,7 @@ const JOB_STEP: Record<string, StepId> = {
   storyboard: 'scenes',
   translate: 'scenes',
   metadata: 'publish',
-  preview: 'preview',
+  preview: 'scenes',
   render: 'video',
   publish_youtube: 'publish',
 };

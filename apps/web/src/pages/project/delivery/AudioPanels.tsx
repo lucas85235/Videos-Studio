@@ -1,4 +1,4 @@
-// Painéis "Voz" (prévia e vídeo final) e "Trilha" da prévia.
+// Painéis de voz (do rascunho e do vídeo final) e de trilha.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AudioLines, Music } from "lucide-react";
 import React, { useState } from "react";
@@ -8,6 +8,7 @@ import {
   type BuildPlan,
   type LibraryMusic,
   LOCAL_VOICE_PROVIDER,
+  type MusicUsed,
   MOOD_LABELS,
   type ProjectDetail,
   type VoiceChoice,
@@ -15,7 +16,7 @@ import {
 } from "../../../api";
 import type { MusicBed } from "../../../apiAudio";
 import { label, langLabel } from "../../../labels";
-import { useProviders } from "../../../shell/data";
+import { readinessOf, useProviders } from "../../../shell/data";
 import {
   Button,
   Checkbox,
@@ -23,12 +24,13 @@ import {
   Field,
   formatMoney,
   Loading,
-  SegmentedControl,
   Select,
   Skeleton,
+  useConfirm,
   useToast,
 } from "../../../ui";
 import { useVoiceCatalog, VoicePicker } from "../../../voices";
+import { useFinalPlan } from "../core/usePreviewPlan";
 import { MusicTracks } from "./audio/MusicTracks";
 import { Notice, shortProviderName, testProviderKinds } from "./shared";
 
@@ -55,7 +57,7 @@ const useVoiceOps = (detail: ProjectDetail) => {
 const genderOfLocalId = (id: string | null | undefined) =>
   id && id[2] === "_" ? ({ f: "feminina", m: "masculina" } as Record<string, string>)[id[1]] : undefined;
 
-/** Voz local que a prévia usa neste idioma (a escolhida ou uma do mesmo gênero da voz final), como no back-end. */
+/** Voz local que o rascunho usa neste idioma (a escolhida ou uma do mesmo gênero da voz final), como no back-end. */
 const effectivePreviewVoice = (
   local: VoiceProvider | undefined,
   wanted: string | null | undefined,
@@ -91,39 +93,35 @@ export const useFinalVoice = (detail: ProjectDetail, lang: string) => {
       ? "voz local"
       : shortProviderName(provider.name)
     : null;
-  return { current, label, providerName, provider, gender: option?.gender, catalog };
+  return { current, label, providerName, provider, option, gender: option?.gender, catalog };
 };
 
-const VOICE_TARGETS = [
-  { id: "preview" as const, label: "Prévia" },
-  { id: "final" as const, label: "Vídeo final" },
-];
-
-export const VoicePanel: React.FC<{
-  detail: ProjectDetail;
-  busy: boolean;
-  lang: string;
-}> = ({ detail, busy, lang }) => {
-  const [target, setTarget] = useState<"preview" | "final">("preview");
-  return (
-    <div className="flex flex-col gap-3">
-      <SegmentedControl
-        label="Voz de qual etapa"
-        size="sm"
-        options={VOICE_TARGETS}
-        value={target}
-        onChange={setTarget}
-      />
-      {target === "preview" ? (
-        <PreviewVoiceSection detail={detail} busy={busy} lang={lang} />
-      ) : (
-        <FinalVoiceSection detail={detail} busy={busy} lang={lang} />
-      )}
-    </div>
-  );
+/**
+ * A voz escolhida fora do ar hoje (cota, chave): o app usaria a próxima da lista do estilo, que pode ser paga. `ask`
+ * pergunta antes de criar o vídeo com ela. `noVoice`: nenhuma voz da lista grava agora.
+ */
+export const useVoiceGuard = (detail: ProjectDetail, lang: string) => {
+  const confirm = useConfirm();
+  const providers = useProviders();
+  const { current } = useFinalVoice(detail, lang);
+  const plan = useFinalPlan(detail);
+  const p = plan.data;
+  const real = readinessOf(providers.data, "tts").real !== null;
+  const chosen = current?.provider ?? detail.style?.voice.chain[0];
+  const other = p && p.tts_missing.length && p.tts_provider && chosen && p.tts_provider !== chosen && real ? p.tts_provider : null;
+  const name = other ? shortProviderName(providers.data?.find((x) => x.id === other)?.name ?? other) : "";
+  const ask = async () =>
+    !other ||
+    (await confirm({
+      title: "A voz escolhida não está disponível agora",
+      description: `A cota dela acabou hoje ou falta a chave. O vídeo sairia com a voz do ${name}. Para escolher outra, feche e troque a voz.`,
+      confirmLabel: `Criar com a voz do ${name}`,
+    }));
+  return { plan, ask, noVoice: Boolean(p && p.tts_missing.length && !p.tts_provider) };
 };
 
-const PreviewVoiceSection: React.FC<{
+/** A voz da narração de rascunho (a que toca nas cenas e na Timeline): local e grátis, salvo se o usuário desligar. */
+export const DraftVoiceSection: React.FC<{
   detail: ProjectDetail;
   busy: boolean;
   lang: string;
@@ -139,7 +137,7 @@ const PreviewVoiceSection: React.FC<{
   const supported = Boolean(localProvider?.voices.length);
   const effective = effectivePreviewVoice(localProvider, preview.voice, final.gender);
 
-  // A prévia saiu com a voz de teste do Windows (voz local ou final indisponível).
+  // O rascunho saiu com a voz de teste do Windows (voz local ou final indisponível).
   const allProviders = useProviders();
   const testIds = detail.outputs.preview?.preview_only_providers ?? [];
   const testVoice = testProviderKinds(testIds, allProviders.data).voice;
@@ -155,7 +153,7 @@ const PreviewVoiceSection: React.FC<{
       <div className="flex items-start gap-2.5 text-sm">
         <AudioLines size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-muted" />
         <div className="min-w-0 text-fg">
-          Voz da prévia:{" "}
+          Voz do rascunho:{" "}
           {summary ? (
             <span className="font-medium">{summary}</span>
           ) : (
@@ -167,26 +165,25 @@ const PreviewVoiceSection: React.FC<{
         </div>
       </div>
       <Checkbox
-        label="Usar a voz local grátis na prévia"
-        description="Roda no seu computador, sem cota, para você conferir o conteúdo. A voz do vídeo final só é gravada quando você renderizar."
+        label="Usar a voz local grátis no rascunho"
+        description="Roda no seu computador, sem cota, para você conferir o conteúdo. A voz do vídeo final só é gravada quando você cria o vídeo."
         checked={preview.local}
         disabled={busy || ops.isPending}
         onChange={(on) =>
           ops.mutate({
             ops: [{ op: "set_style", path: "voice.preview.local", value: on }],
-            message: on ? "Prévia com a voz local" : "Prévia com a voz final",
-            title: on ? "Prévia com a voz local" : "Prévia com a voz final",
+            message: on ? "Rascunho com a voz local" : "Rascunho com a voz final",
+            title: on ? "Rascunho com a voz local" : "Rascunho com a voz final",
             description: on
-              ? "Atualize a prévia para refazer as narrações com a voz local (grátis)."
-              : "Atualize a prévia: as narrações saem da voz final e gastam a cota dela.",
+              ? "A narração de rascunho sai de novo com a voz local (grátis)."
+              : "A narração de rascunho passa a gastar a cota da voz final: use Atualizar na Timeline para gravar.",
           })
         }
       />
       {testVoice ? (
         <Notice tone="warn">
-          Esta prévia saiu com a voz de teste do Windows porque a voz{" "}
+          O rascunho saiu com a voz de teste do Windows porque a voz{" "}
           {preview.local && supported ? "local" : "final"} não estava disponível.
-          Atualize a prévia para refazer as narrações.
         </Notice>
       ) : null}
       {preview.local && (supported || local.isLoading || local.error) ? (
@@ -200,9 +197,9 @@ const PreviewVoiceSection: React.FC<{
             const name = localProvider?.voices.find((v) => v.id === choice.voice)?.label ?? choice.voice;
             ops.mutate({
               ops: [{ op: "set_style", path: "voice.preview.voice", value: choice.voice }],
-              message: `Voz da prévia: ${name}`,
-              title: "Voz da prévia trocada",
-              description: "Atualize a prévia para refazer as narrações (voz local, sem cota).",
+              message: `Voz do rascunho: ${name}`,
+              title: "Voz do rascunho trocada",
+              description: "A narração sai de novo em instantes (voz local, sem cota).",
             });
           }}
         />
@@ -212,7 +209,7 @@ const PreviewVoiceSection: React.FC<{
   );
 };
 
-/** Escolha da voz do vídeo final (também usada na aba Vídeo final). */
+/** Escolha da voz do vídeo final (nas cenas e na aba Vídeo). */
 export const FinalVoiceSection: React.FC<{
   detail: ProjectDetail;
   busy: boolean;
@@ -251,8 +248,8 @@ export const FinalVoiceSection: React.FC<{
       )}
       <p className="text-[13px] text-subtle">
         {previewLocal
-          ? "Gravada só quando você renderiza o vídeo final, gastando a cota ou os créditos da voz escolhida. A prévia continua com a voz local."
-          : "A prévia e o vídeo final usam esta voz: cada narração refeita gasta a cota ou os créditos dela."}
+          ? "Gravada só quando você cria o vídeo, gastando a cota ou os créditos da voz escolhida. Nas cenas, o rascunho continua com a voz local."
+          : "O rascunho e o vídeo final usam esta voz: cada narração refeita gasta a cota ou os créditos dela."}
       </p>
       <VoicePicker
         lang={lang}
@@ -277,8 +274,8 @@ export const FinalVoiceSection: React.FC<{
             message: `Voz do vídeo final: ${name}`,
             title: "Voz do vídeo final trocada",
             description: previewLocal
-              ? "Ela será gravada quando você renderizar o vídeo final."
-              : "Atualize a prévia para refazer as narrações com a nova voz.",
+              ? "Ela é gravada quando você cria o vídeo."
+              : "As narrações do rascunho saem de novo com a voz nova.",
           });
         }}
       />
@@ -312,7 +309,7 @@ export const FinalVoiceSummary: React.FC<{
     ? null
     : toRecord === 0
       ? "A narração com esta voz já está gravada."
-      : `Ao renderizar, grava ${toRecord} ${toRecord === 1 ? "trecho" : "trechos"} de narração (${p.tts_chars.toLocaleString("pt-BR")} caracteres) com esta voz${final.provider?.local ? ", sem custo" : ""}.${credits}`;
+      : `Ao criar o vídeo, grava ${toRecord} ${toRecord === 1 ? "trecho" : "trechos"} de narração (${p.tts_chars.toLocaleString("pt-BR")} caracteres) com esta voz${final.provider?.local ? ", sem custo" : ""}.${credits}`;
   const unavailable = Boolean(p && toRecord > 0 && !p.tts_provider);
 
   return (
@@ -354,7 +351,7 @@ export const FinalVoiceSummary: React.FC<{
       {unavailable ? (
         <Notice tone="warn" title="Esta voz não está disponível agora">
           A cota acabou hoje ou falta a chave do provedor. Escolha outra voz ou
-          renderize quando a cota voltar.
+          crie o vídeo quando a cota voltar.
         </Notice>
       ) : null}
       {open ? (
@@ -369,7 +366,9 @@ export const MusicPanel: React.FC<{
   detail: ProjectDetail;
   busy: boolean;
   warnings: MusicWarning[];
-}> = ({ detail, busy, warnings }) => {
+  /** A faixa que está tocando na tela (o rascunho pode ser mais novo que o último build). */
+  used?: MusicUsed | null;
+}> = ({ detail, busy, warnings, used: shown }) => {
   const { doc } = detail;
   const client = useQueryClient();
   const library = useQuery({
@@ -377,7 +376,7 @@ export const MusicPanel: React.FC<{
     queryFn: () => api.get<LibraryMusic>("/api/library/music"),
   });
   const cue = doc.music.find((c) => c.enabled) ?? doc.music[0];
-  const used = detail.outputs.preview?.music;
+  const used = shown ?? detail.outputs.preview?.music;
   const source = detail.style?.audio.music.source;
   const pin = useMutation({
     mutationFn: (track: string) =>
@@ -404,10 +403,10 @@ export const MusicPanel: React.FC<{
     new Set([...(library.data?.moods ?? []), ...tracks.map((t) => t.mood)]),
   ).filter((m) => tracks.some((t) => t.mood === m));
 
-  let playing: React.ReactNode = "Ainda não há prévia.";
+  let playing: React.ReactNode = "O som de rascunho ainda não saiu.";
   if (cue && !cue.enabled) playing = "Sem música neste projeto";
   else if (source === "none" && !used) playing = "O estilo não usa música";
-  else if (detail.outputs.preview && !used) playing = "Sem música nesta prévia";
+  else if (detail.outputs.preview && !used) playing = "Sem música neste vídeo";
   else if (used?.source === "library") {
     // música livre (CC0/CC BY) que o app baixou: o crédito vai na descrição
     const credit = used.credits?.find((c) => c.track === used.track);
@@ -440,7 +439,7 @@ export const MusicPanel: React.FC<{
         <div className="flex flex-col gap-2">
         <Field
           label="Faixa"
-          hint="Fixe uma faixa da sua biblioteca ou deixe o app escolher pelo clima. Depois, atualize a prévia."
+          hint="Fixe uma faixa da sua biblioteca ou deixe o app escolher pelo clima."
         >
           <Select
             disabled={busy || pin.isPending}

@@ -94,7 +94,7 @@ export const fieldDrafts = createKeyedStore<Draft>();
 /** Cenas alteradas nesta sessão: chave = id da cena, valor = quando (ms). */
 export const sceneChanges = createKeyedStore<number>();
 
-/** Aviso "versão restaurada" (chave 'last'): sobrevive à troca de aba até a prévia nova ou o fechar. */
+/** Aviso "versão restaurada" (chave 'last'): sobrevive à troca de aba até um build novo ou o fechar. */
 export type RestoreNotice = { from: number; to: number | null; at: number };
 export const restoreNotices = createKeyedStore<RestoreNotice>();
 

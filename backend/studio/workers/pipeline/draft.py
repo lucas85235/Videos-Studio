@@ -48,6 +48,8 @@ ESTIMATE_MIN_S = 0.6
 SAVED_FILE = "timeline.json"
 SOUND_FILE = "timeline-som.json"
 """O som de rascunho (`sound.build_sound`): a timeline com a narração local, gravada sem gerar imagem."""
+EXTRAS_FILE = "rascunho-extras.json"
+"""Marca do complemento do rascunho (`sound.build_extras`): mudou, a tela monta o rascunho de novo."""
 
 
 class DraftUnavailable(RuntimeError):

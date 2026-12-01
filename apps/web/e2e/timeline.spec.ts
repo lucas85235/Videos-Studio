@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { criarProjetoPelaApi, esperarApiQuieta, expect, test } from './apoio';
 
-// A tela Timeline (`/projetos/:id/timeline`), com a prévia gerada offline (voz e imagens de teste): nada sai do
-// computador. Cada teste cria o próprio projeto.
+// A tela Timeline (`/projetos/:id/timeline`), com as imagens e o rascunho gerados offline (voz e imagens de teste): nada
+// sai do computador. Cada teste cria o próprio projeto.
 
 const TRECHO_1 = 'O gato viu o rato e o rato fugiu para o buraco da parede.';
 const TRECHO_2 = 'Depois disso a casa ficou em silêncio por muito tempo.';
@@ -34,8 +34,8 @@ const cena = (id: string, trecho: string, part: number, parts: number, span: num
   ...extra,
 });
 
-/** Projeto com 4 cenas em 2 trechos e, se pedido, a prévia pronta. */
-const projetoComCenas = async (page: Page, tema: string, previa = true, fala = TRECHO_1): Promise<string> => {
+/** Projeto com 4 cenas em 2 trechos e, se pedido, as imagens e o rascunho prontos. */
+const projetoComCenas = async (page: Page, tema: string, pronto = true, fala = TRECHO_1): Promise<string> => {
   const id = await criarProjetoPelaApi(page, tema);
   const { doc } = (await (await page.request.get(`/api/projects/${id}`)).json()) as { doc: Record<string, unknown> & { primary_language: string } };
   const lang = doc.primary_language;
@@ -59,7 +59,7 @@ const projetoComCenas = async (page: Page, tema: string, previa = true, fala = T
     },
   });
   expect(salvo.ok(), await salvo.text()).toBeTruthy();
-  if (previa) {
+  if (pronto) {
     const job = (await (await page.request.post(`/api/projects/${id}/jobs`, { data: { kind: 'preview', payload: {} } })).json()) as { id: string };
     await expect
       .poll(async () => ((await (await page.request.get(`/api/jobs/${job.id}`)).json()) as { status: string }).status, { timeout: 120_000, intervals: [500] })
@@ -112,7 +112,7 @@ test('a aba Timeline leva à tela cheia, com cenas, textos e detalhes', async ({
   await page.getByRole('link', { name: 'Projeto' }).click();
   await expect(page).toHaveURL(new RegExp(`/projetos/${id}\\?aba=cenas`));
 
-  // Da Prévia, o link já abre na cena que está na tela.
+  // Das cenas, o link já abre na cena que está na tela.
   await page.goto(`/projetos/${id}/timeline?cena=scn_3`);
   await expect(detalhes(page).getByRole('heading', { name: 'Cena 3' })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText('Cena 3 de 4')).toBeVisible();
@@ -174,12 +174,11 @@ test('mover o corte, dividir e apagar mexem na hora, e o desfazer volta', async 
   await page.getByRole('button', { name: 'Desfazer', exact: true }).click();
   await expect(page.locator('[data-scene]')).toHaveCount(4);
 
-  // Parado de editar, a prévia salva acompanha por baixo (sem isso a aba Prévia pediria para atualizar antes do final),
-  // e sem o aviso de "Prévia pronta" a cada vez.
-  await expect
-    .poll(async () => { const v = await visao(page, id); return v.version - (v.audio.preview_version ?? 0); }, { timeout: 120_000, intervals: [1000] })
-    .toBe(0);
-  await expect(page.getByText('Prévia pronta', { exact: true })).toHaveCount(0);
+  // Editar nunca gera imagem sozinho: no máximo o som de rascunho sai de novo, sem o aviso de pronto a cada vez.
+  await expect(page.getByText('Tudo em dia')).toBeVisible({ timeout: 120_000 });
+  const { jobs } = (await (await page.request.get(`/api/projects/${id}`)).json()) as { jobs: { kind: string }[] };
+  expect(jobs.filter((j) => j.kind === 'preview')).toHaveLength(1);
+  await expect(page.getByText('Imagens prontas', { exact: true })).toHaveCount(0);
 });
 
 test('texto da tela, efeito e busca', async ({ page }) => {
@@ -249,7 +248,7 @@ test('meme arrastado entra na palavra, o som se atualiza sozinho e apagar leva o
   expect(efeitos.filter((t) => t === 'sfx')).toHaveLength(1);
   expect(comMeme.audio.stale).toContain('sfx');
 
-  // Só o som mudou e nada gasta cota: a prévia se refaz sozinha e a tela fica em dia.
+  // Só o som mudou e nada gasta cota: o rascunho se refaz sozinho e a tela fica em dia.
   await expect(page.getByText('O som atualiza em instantes')).toBeVisible();
   await expect(page.getByText('Tudo em dia')).toBeVisible({ timeout: 120_000 });
   expect((await visao(page, id)).audio.stale).toEqual([]);
@@ -367,10 +366,10 @@ test('edições seguidas acertam o alvo, e o desfazer não passa por cima do que
   expect((await visao(page, id)).version).toBe(version);
 });
 
-test('antes da prévia os tempos são estimados, e sem cenas a tela explica', async ({ page }) => {
+test('antes do rascunho os tempos são estimados, e sem cenas a tela explica', async ({ page }) => {
   test.setTimeout(120_000);
   // Fala que nenhum outro teste gravou: a narração fica no cache pelo texto.
-  const id = await projetoComCenas(page, 'Timeline: sem prévia', false, 'Esta frase nunca foi gravada por nenhum outro teste desta tela aqui.');
+  const id = await projetoComCenas(page, 'Timeline: sem rascunho', false, 'Esta frase nunca foi gravada por nenhum outro teste desta tela aqui.');
   await abrir(page, id);
   await expect(page.getByRole('button', { name: 'Atualizar' })).toBeVisible();
   await page.getByRole('button', { name: /^Trecho 1 da narração/ }).click();

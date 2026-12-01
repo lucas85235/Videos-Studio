@@ -1,8 +1,8 @@
-// Painel da curadoria no topo da aba Cenas: direção de arte, contagem, índice "cara de IA" (antes de gastar cota),
-// avisos da revisão e a aprovação das cenas.
+// Painel da curadoria nas opções avançadas das cenas: direção de arte, contagem, índice "cara de IA" (antes de gastar
+// cota) e os avisos da revisão. Quem gera as imagens e cria o vídeo é o botão da revisão (scenes/Finish.tsx).
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronDown, ChevronUp, CircleCheck, Gauge, Info, Palette, RotateCw, Sparkles, TriangleAlert } from 'lucide-react';
+import { ChevronDown, ChevronUp, CircleCheck, Gauge, Info, Palette, RotateCw, Sparkles, TriangleAlert } from 'lucide-react';
 import React, { useId, useState } from 'react';
 import { api, type ArtDirection, type ProjectDetail, type StoryboardIssue, type StyleItem, type StyleSpec } from '../../api';
 import {
@@ -13,15 +13,14 @@ import {
   REVIEW_SEVERITY_LABELS,
   VISUAL_LANGUAGE_LABELS,
 } from '../../labels';
-import { Badge, type BadgeTone, Button, ErrorBox, useConfirm, useToast } from '../../ui';
-import { approveKey, useJobStarting, useStartJob } from '../ProjectPage';
+import { Badge, type BadgeTone, Button, ErrorBox, useConfirm } from '../../ui';
+import { useJobStarting, useStartJob } from '../ProjectPage';
 import { useUnsavedCount } from './core/drafts';
 import { EditScore, useEditMetrics } from './EditScore';
 import { poolTargets } from './PoolPanel';
 import { EDITORIAL_NOTICE, hasEditorialMedia, realSuggestions } from './core/media';
 import {
   awaitingScenes,
-  DIRECTION_MISSING_REASON,
   directionMissing,
   DOC_BUSY_REASON,
   docJobRunning,
@@ -186,7 +185,6 @@ export const StoryboardReview: React.FC<{
   const { doc, style } = detail;
   const client = useQueryClient();
   const confirm = useConfirm();
-  const { toast } = useToast();
   const startJob = useStartJob(doc.id);
   const starting = useJobStarting(doc.id);
   const unsaved = useUnsavedCount(doc.id);
@@ -197,7 +195,6 @@ export const StoryboardReview: React.FC<{
   const review = storyboardReviewOf(detail);
   const awaiting = awaitingScenes(detail);
   const gates = gatesOf(detail);
-  const toFinal = !gates.preview;
   const hasPreview = Boolean(detail.outputs.preview);
   const docBusy = docJobRunning(detail);
   const counts = sceneCounts(doc);
@@ -205,7 +202,7 @@ export const StoryboardReview: React.FC<{
   // Aberto enquanto as cenas esperam a conferência ou ainda não há imagens; depois, fica recolhido.
   const expanded = open ?? (awaiting || !hasPreview);
 
-  // A conta do build (com o cache): quantas imagens a próxima prévia gera de fato.
+  // A conta do build (com o cache): quantas imagens faltam de fato.
   const plan = usePreviewPlan(detail);
   // Cenas dirigidas sem direção (estilo trocado e cenas não refeitas): não entram na conta nem podem ser aprovadas.
   const lost = directionMissing(doc);
@@ -217,20 +214,6 @@ export const StoryboardReview: React.FC<{
   const styleName = (id: string) => styleOf(id)?.name ?? id;
 
   const invalidate = () => client.invalidateQueries({ queryKey: ['project', doc.id] });
-
-  const approve = useMutation({
-    mutationKey: approveKey(doc.id, 'storyboard'),
-    mutationFn: () => api.post(`/api/projects/${doc.id}/approve`, { stage: 'storyboard', continue_pipeline: true }),
-    // Espera o refetch: até o job aparecer, o botão continua ocupado (um 2º clique faria um 2º piloto).
-    onSuccess: async () => {
-      await invalidate();
-      toast({
-        tone: 'good',
-        title: 'Cenas aprovadas',
-        description: toFinal ? 'Gerando as imagens, a prévia e o vídeo final.' : 'Gerando as imagens e a prévia.',
-      });
-    },
-  });
 
   const switchStyle = useMutation({
     mutationFn: ({ styleId, name }: { styleId: string; name: string }) =>
@@ -244,21 +227,14 @@ export const StoryboardReview: React.FC<{
   });
 
   const blockedReason = !style ? STYLE_MISSING_REASON : docBusy ? DOC_BUSY_REASON : busy || starting ? BUSY_REASON : null;
-  const working = startJob.isPending || switchStyle.isPending || approve.isPending;
-  // Aprovar gera as imagens dos prompts salvos: rascunho de prompt viraria imagem jogada fora ao salvar.
-  const unsavedReason = unsaved.prompts
-    ? unsaved.prompts === 1
-      ? 'Salve ou desfaça o prompt não salvo primeiro.'
-      : `Salve ou desfaça os ${unsaved.prompts} prompts não salvos primeiro.`
-    : null;
-  const approveBlocked = blockedReason ?? (lost ? DIRECTION_MISSING_REASON : unsavedReason);
+  const working = startJob.isPending || switchStyle.isPending;
 
   const promptNote = unsaved.prompts
     ? ` ${unsaved.prompts === 1 ? 'O prompt não salvo se perde' : `Os ${unsaved.prompts} prompts não salvos se perdem`}.`
     : '';
   const imagesNote = gates.storyboard
     ? 'Nenhuma imagem é gerada agora: as cenas novas esperam a sua conferência.'
-    : 'Nenhuma imagem é gerada agora: as que faltarem saem na próxima prévia.';
+    : 'Nenhuma imagem é gerada agora: as que faltarem saem com o botão Gerar imagens.';
 
   const redo = async () => {
     if (blockedReason || working) return;
@@ -291,7 +267,6 @@ export const StoryboardReview: React.FC<{
   const issues = review?.issues ?? [];
   const attention = issues.filter((i) => i.severity !== 'corrigido');
   const fixed = issues.filter((i) => i.severity === 'corrigido');
-  const graves = issues.filter((i) => i.severity === 'grave').length;
   // Os graves primeiro (a ordem do resto fica a da revisão).
   const ordered = [...attention].sort((a, b) => (a.severity === 'grave' ? 0 : 1) - (b.severity === 'grave' ? 0 : 1));
 
@@ -323,7 +298,7 @@ export const StoryboardReview: React.FC<{
         <Sparkles size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-muted" />
         <div className="min-w-0 flex-1 basis-64">
           <h2 id={headingId} className="font-display text-[15px] font-semibold leading-6 text-fg">
-            {awaiting ? 'Confira as cenas antes das imagens' : 'Curadoria das cenas'}
+            Curadoria das cenas
           </h2>
           <p className="mt-0.5 text-[13px] leading-snug text-muted">
             {parts.join(' · ')}
@@ -359,7 +334,7 @@ export const StoryboardReview: React.FC<{
               {EDITORIAL_NOTICE}
             </p>
           ) : null}
-          {lost && !awaiting ? (
+          {lost ? (
             <p className="mt-1 flex items-start gap-1.5 text-[13px] text-amber-200">
               <TriangleAlert size={14} aria-hidden="true" className="mt-0.5 shrink-0" />O estilo mudou: refaça as cenas para gerar as imagens com a
               direção de arte nova.
@@ -498,55 +473,12 @@ export const StoryboardReview: React.FC<{
         </div>
       ) : null}
 
-      {awaiting ? (
-        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2 border-t border-line px-4 py-3">
-          <div className="min-w-0 flex-1 basis-64 text-[13px] leading-snug">
-            {lost ? (
-              <p className="mb-1 flex items-start gap-1.5 font-medium text-amber-200">
-                <TriangleAlert size={14} aria-hidden="true" className="mt-0.5 shrink-0" />
-                {DIRECTION_MISSING_REASON}
-              </p>
-            ) : null}
-            <p className="text-muted">
-              {missing
-                ? `Ao aprovar, o app gera ${plural(missing, 'imagem nova', 'imagens novas')} (~${quotaMinutes(missing)} min da cota de imagens) e monta a prévia${toFinal ? ' e o vídeo final' : ''}.`
-                : `Nenhuma imagem nova: ao aprovar, o app monta a prévia${toFinal ? ' e o vídeo final' : ''} com as imagens que já existem.`}
-            </p>
-            {graves ? (
-              <p className="mt-1 flex items-start gap-1.5 text-amber-200">
-                <TriangleAlert size={14} aria-hidden="true" className="mt-0.5 shrink-0" />
-                {graves === 1 ? 'Há 1 aviso que precisa de atenção.' : `Há ${graves} avisos que precisam de atenção.`} Dá para ajustar as cenas, refazer
-                ou aprovar assim mesmo.
-              </p>
-            ) : null}
-          </div>
-          <div className="flex flex-col items-end gap-1">
-            <Button
-              variant="primary"
-              icon={Check}
-              busy={approve.isPending}
-              disabled={Boolean(approveBlocked) || (working && !approve.isPending)}
-              title={approveBlocked ?? undefined}
-              onClick={() => {
-                if (!approve.isPending && !approveBlocked) approve.mutate();
-              }}
-            >
-              Aprovar cenas e gerar imagens
-            </Button>
-            {approveBlocked && approveBlocked !== DIRECTION_MISSING_REASON ? (
-              <p className="text-[13px] text-amber-200">{approveBlocked}</p>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
-
-      {approve.error || switchStyle.error || startJob.error ? (
+      {switchStyle.error || startJob.error ? (
         <div className="border-t border-line px-4 py-3">
           <ErrorBox
-            error={approve.error ?? switchStyle.error ?? startJob.error}
-            title={approve.error ? 'Não foi possível aprovar as cenas' : switchStyle.error ? 'Não foi possível trocar o estilo' : 'Não foi possível refazer as cenas'}
+            error={switchStyle.error ?? startJob.error}
+            title={switchStyle.error ? 'Não foi possível trocar o estilo' : 'Não foi possível refazer as cenas'}
             onClose={() => {
-              approve.reset();
               switchStyle.reset();
               startJob.reset();
             }}

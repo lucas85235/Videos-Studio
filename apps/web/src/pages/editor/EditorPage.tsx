@@ -1,6 +1,6 @@
 /* A tela Timeline (`/projetos/:id/timeline`): tela cheia, com a mídia à esquerda, o vídeo no meio, os detalhes à direita e
- * as faixas embaixo. A imagem reflete cada edição na hora; o som é o da última prévia e se atualiza sozinho. */
-import { ArrowLeft, Clapperboard, Images, LayoutGrid, MonitorPlay, Redo2, SlidersHorizontal, Undo2, Volume2, Wand2, X } from 'lucide-react';
+ * as faixas embaixo. A imagem reflete cada edição na hora; o som é o do rascunho e se atualiza sozinho. */
+import { ArrowLeft, Clapperboard, Film, Images, LayoutGrid, Redo2, SlidersHorizontal, Undo2, Volume2, Wand2, X } from 'lucide-react';
 import React, { useCallback, useEffect, useRef } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError, type ProjectDetail } from '../../api';
@@ -10,7 +10,7 @@ import { Button, buttonClass, Empty, ErrorBox, IconButton, Loading, Page, Spinne
 import { useAdvanced } from '../../shell/advanced';
 import { useLiveJob } from '../../shell/data';
 import { EditPanel } from '../project/delivery/EditPanel';
-import { isActive } from '../project/core/model';
+import { freshness, isActive, renderJobOf } from '../project/core/model';
 import { LangSwitcher } from '../project/delivery/shared';
 import { PROJECT_TAB_SLUGS } from '../project/types';
 import { AskBox, useAskRunning } from '../scenes/AskAi';
@@ -29,7 +29,7 @@ import { Timeline } from './Timeline';
 /* ------------------------------------------------------------------ */
 
 const STALE: Record<AudioStale, string> = {
-  preview: 'ainda não há prévia deste vídeo',
+  preview: 'o som de rascunho ainda não saiu',
   voice: 'a fala mudou',
   sfx: 'os efeitos sonoros mudaram',
   drops: 'os silêncios da trilha mudaram',
@@ -70,14 +70,14 @@ const SoundChip: React.FC = () => {
     );
   if (sound.kind === 'gate')
     return (
-      <Link to={`/projetos/${projectId}?aba=cenas`} className={`${buttonClass({ size: 'sm' })} shrink-0`} title="As imagens e o som saem quando você aprova as cenas, na aba Cenas">
-        Aprovar as cenas
+      <Link to={`/projetos/${projectId}?aba=cenas`} className={`${buttonClass({ size: 'sm' })} shrink-0`} title={`Falta: ${why || 'conferir as cenas'}. Na aba Cenas você gera as imagens e cria o vídeo.`}>
+        {view.pending.images ? 'Gerar as imagens' : 'Conferir as cenas'}
       </Link>
     );
   const refresh = async () => {
     // O custo é conferido no clique: a tela pode ainda não ter a conta, e nada pago sai sem perguntar.
     const cost = await checkCost().catch(() => 'pode gastar cota: não deu para conferir');
-    if (cost && !(await confirm({ title: 'Atualizar a prévia?', description: `A atualização ${cost}.`, confirmLabel: 'Atualizar' }))) return;
+    if (cost && !(await confirm({ title: 'Atualizar o som e as imagens?', description: `A atualização ${cost}.`, confirmLabel: 'Atualizar' }))) return;
     refreshSound();
   };
   const auto = sound.kind === 'stale' && sound.auto;
@@ -89,13 +89,13 @@ const SoundChip: React.FC = () => {
     <span className="inline-flex shrink-0 items-center gap-1.5">
       <span className={`${chip} ${sound.kind === 'failed' ? 'border-red-400/40 text-red-300' : 'border-line text-muted'} max-lg:hidden`} title={sound.kind === 'failed' ? sound.error : why}>
         <span aria-hidden="true" className={`h-2 w-2 rounded-full ${sound.kind === 'failed' ? 'bg-red-400' : 'bg-amber-300'}`} />
-        {sound.kind === 'failed' ? 'A prévia falhou' : auto ? soon : idle}
+        {sound.kind === 'failed' ? 'A atualização falhou' : auto ? soon : idle}
       </span>
       <Button
         size="sm"
         icon={Volume2}
         onClick={() => void refresh()}
-        title={`Refaz a prévia: ${why || 'som e imagens'}.${sound.kind !== 'stale' || !sound.known ? '' : sound.cost ? ` ${sound.cost[0].toUpperCase()}${sound.cost.slice(1)}.` : ' Não gasta cota.'}`}
+        title={`Atualiza: ${why || 'som e imagens'}.${sound.kind !== 'stale' || !sound.known ? '' : sound.cost ? ` ${sound.cost[0].toUpperCase()}${sound.cost.slice(1)}.` : ' Não gasta cota.'}`}
       >
         Atualizar
       </Button>
@@ -182,6 +182,8 @@ const TopBar: React.FC = () => {
     else if (job.status === 'done' && result?.summary) notify({ tone: result.version ? 'good' : 'info', title: result.summary, undo: Boolean(result.version), ms: 12_000 });
   }, [running, jobs, asking, notify]);
   const back = `/projetos/${ed.projectId}`;
+  // Pronto (ou saindo): o botão mostra o vídeo. Senão, leva às cenas, onde ficam a voz, a trilha e o "Criar vídeo".
+  const done = freshness(ed.detail).finalFresh || renderJobOf(ed.detail) !== null;
   return (
     <header className="ed-top relative flex items-center gap-2 border-b border-line bg-panel px-2.5">
       <Link to={`${back}?aba=cenas`} className={`${buttonClass({ variant: 'ghost', size: 'sm' })} shrink-0`} title="Voltar ao projeto">
@@ -210,9 +212,9 @@ const TopBar: React.FC = () => {
           'Pedir à IA'
         )}
       </Button>
-      <Link to={`${back}?aba=video`} className={`${buttonClass({ variant: 'primary', size: 'sm' })} shrink-0 max-sm:hidden`}>
-        <MonitorPlay size={14} aria-hidden="true" />
-        Vídeo final
+      <Link to={`${back}?aba=${done ? 'video' : 'cenas'}`} className={`${buttonClass({ variant: 'primary', size: 'sm' })} shrink-0 max-sm:hidden`}>
+        <Film size={14} aria-hidden="true" />
+        {done ? 'Ver o vídeo' : 'Criar vídeo'}
       </Link>
       <span className="hidden gap-1 max-[1120px]:inline-flex">
         <IconButton size="sm" label="Mídia" icon={Images} aria-expanded={ed.panel === 'bin'} onClick={() => ed.setPanel(ed.panel === 'bin' ? null : 'bin')} />

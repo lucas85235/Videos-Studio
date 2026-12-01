@@ -24,7 +24,7 @@ KIND_LABELS = {
     "storyboard": "Storyboard",
     "translate": "Tradução",
     "metadata": "Metadados",
-    "preview": "Prévia",
+    "preview": "Imagens e rascunho",
     "render": "Render final",
     "autopilot": "Piloto automático",
     "publish_youtube": "Envio ao YouTube",

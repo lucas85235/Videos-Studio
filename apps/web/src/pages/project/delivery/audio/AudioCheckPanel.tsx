@@ -1,4 +1,4 @@
-// "Conferir o áudio" no painel Trilha da aba Prévia (ADR 0003, bloco G): mede a prévia sem renderizar o vídeo.
+// "Conferir o áudio" nas opções avançadas das cenas (ADR 0003, bloco G): mede o rascunho sem renderizar o vídeo.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AudioWaveform } from 'lucide-react';
 import type React from 'react';
@@ -37,7 +37,12 @@ const ChapterRow: React.FC<{ row: AudioChapterLevel; strong?: boolean }> = ({ ro
   </tr>
 );
 
-export const AudioCheckPanel: React.FC<{ detail: ProjectDetail; lang: string }> = ({ detail, lang }) => {
+export const AudioCheckPanel: React.FC<{
+  detail: ProjectDetail;
+  lang: string;
+  /** Já há som para medir (o do rascunho ou o do último build). */
+  ready: boolean;
+}> = ({ detail, lang, ready }) => {
   const id = detail.doc.id;
   const client = useQueryClient();
   const { toast } = useToast();
@@ -53,7 +58,6 @@ export const AudioCheckPanel: React.FC<{ detail: ProjectDetail; lang: string }> 
     onSuccess: (j) => setJobId(j.id),
   });
   const numbers = useMemo(() => sceneNumbers(detail.doc), [detail.doc]);
-  const hasPreview = Boolean(detail.outputs.preview?.langs?.[lang]);
   const report = check.data?.report ?? null;
   const data = (report?.data ?? {}) as AudioCheckData;
   const problems: CheckItem[] = (report?.items ?? []).filter((i) => i.level !== 'ok');
@@ -61,21 +65,21 @@ export const AudioCheckPanel: React.FC<{ detail: ProjectDetail; lang: string }> 
   const running = Boolean(jobId) || run.isPending;
 
   return (
-    <section aria-label="Conferência do áudio" className="mt-4 flex flex-col gap-3 rounded-lg border border-line p-3">
+    <section aria-label="Conferência do áudio" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="flex items-center gap-1.5 text-sm font-medium text-fg">
           <AudioWaveform size={15} aria-hidden="true" className="text-muted" />
           Conferência do áudio
           {report ? <Badge tone={TONES[report.status]}>{LEVEL_TEXT[report.status]}</Badge> : null}
         </h3>
-        <Button size="sm" icon={AudioWaveform} disabled={!hasPreview || running} busy={running} onClick={() => run.mutate()}>
+        <Button size="sm" icon={AudioWaveform} disabled={!ready || running} busy={running} onClick={() => run.mutate()}>
           Conferir o áudio (sem renderizar)
         </Button>
       </div>
-      {!hasPreview ? <p className="text-[13px] text-subtle">Gere a prévia para conferir o áudio.</p> : null}
+      {!ready ? <p className="text-[13px] text-subtle">Espere o som de rascunho sair para conferir o áudio.</p> : null}
       {running && job ? <p className="text-[13px] text-subtle">{job.message || 'Conferindo…'}</p> : null}
       {stale ? (
-        <p className="text-[13px] text-subtle">Esta conferência é de uma versão anterior. Atualize a prévia e confira de novo.</p>
+        <p className="text-[13px] text-subtle">Esta conferência é de uma versão anterior. Confira de novo.</p>
       ) : null}
       {report && data.chapters?.length ? (
         <div className="overflow-x-auto">

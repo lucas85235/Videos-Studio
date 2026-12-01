@@ -210,7 +210,7 @@ def _audio_items(ctx: FinalContext) -> list[dict[str, Any]]:
         found = (list(report.items or []), report.version, report.source) if report is not None else None
     if found is None:
         return [item("audio_check", "ok", "Conferência do áudio ainda não rodou",
-                     "rode a conferência de áudio na aba Prévia (painel Trilha).")]
+                     "rode a conferência de áudio na aba Cenas (opções avançadas).")]
     items, version, source = found
     # Só vale o relatório do mesmo mix do vídeo final ou da mesma versão; um antigo não trava o envio.
     same_mix = bool(source) and source == ctx.entry.get("mix")
@@ -218,7 +218,7 @@ def _audio_items(ctx: FinalContext) -> list[dict[str, Any]]:
     if not (same_mix or same_version):
         issues = any(i.get("level") in ("erro", "aviso") for i in items)
         return [item("audio_check", "aviso" if issues else "ok", "A conferência do áudio é de outra versão",
-                     "ela não vale para este vídeo final: rode a conferência de áudio de novo na aba Prévia.")]
+                     "ela não vale para este vídeo final: rode a conferência de áudio de novo na aba Cenas.")]
     out = [
         item("audio_check", "erro", f"Áudio: {i.get('title') or 'problema'}", i.get("detail") or "",
              i.get("at_s"), i.get("scene_id"))
@@ -264,9 +264,9 @@ def quick_items(ctx: FinalContext) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     current = int(ctx.row.get("current_version") or 0)
     if ctx.timeline_stale:
-        out.append(item("final_timeline", "aviso", "A Prévia foi refeita depois do vídeo final",
-                        "não dá para saber de que versão é o vídeo, e a timeline e as legendas salvas agora são as da "
-                        "prévia: renderize o vídeo final de novo antes de publicar."))
+        out.append(item("final_timeline", "aviso", "O rascunho foi refeito depois do vídeo final",
+                        "não dá para saber de que versão é o vídeo, e a timeline e as legendas salvas agora são as do "
+                        "rascunho: crie o vídeo de novo antes de publicar."))
     elif ctx.version and current and ctx.version != current:
         out.append(item("final_version", "aviso", f"O vídeo final é da versão {ctx.version}; o projeto está na {current}",
                         "houve mudanças depois do render: renderize de novo para incluí-las."))

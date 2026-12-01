@@ -1,7 +1,7 @@
 /**
  * Canais › Pronúncia e glossário.
  *
- * - Dicionário de pronúncia: "termo → como falar", por idioma ou para todos, e para todas as vozes, só a local (prévia)
+ * - Dicionário de pronúncia: "termo → como falar", por idioma ou para todos, e para todas as vozes, só a local (rascunho)
  *   ou só as de API (vídeo final). A legenda continua como está no roteiro.
  * - Glossário de tradução: termos que não se traduzem ou têm tradução fixa por idioma. Entra no pedido de tradução e
  *   é conferido depois (o roteiro avisa quando um termo não foi respeitado).
@@ -46,7 +46,7 @@ export const PronunciationEditor: React.FC<{
         <>
           Como a voz deve falar um nome ou termo (ex.: “Nvidia” → “envídia”); a legenda continua como no roteiro. Escolha para quais vozes a troca vale: a grafia fonética que a voz local precisa (“gê tê á seis”) faz as vozes de API (ElevenLabs, Gemini) soletrarem devagar, então use “Só vozes locais” nesses casos. A
           grafia de como falar só funciona no idioma em que foi escrita: “envídia” é português, então escolha o idioma da linha e use “Todos os
-          idiomas” só quando a fala servir para todos. Na voz local da prévia, números, datas, siglas, símbolos e palavras comuns em inglês já
+          idiomas” só quando a fala servir para todos. Na voz local do rascunho, números, datas, siglas, símbolos e palavras comuns em inglês já
           são lidos por extenso sem precisar de nada aqui.
         </>
       }

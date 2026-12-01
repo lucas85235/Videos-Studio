@@ -3,18 +3,18 @@ import {
   Check,
   Download,
   Film,
-  MonitorPlay,
+  LayoutGrid,
   RotateCw,
   Upload,
 } from "lucide-react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import React, { useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { fileUrl, JOB_LABELS, type ProjectDetail } from "../../api";
+import { api, fileUrl, JOB_LABELS, type ProjectDetail } from "../../api";
 import { langLabel } from "../../labels";
 import { useAdvanced } from "../../shell/advanced";
 import { MoreOptions } from "../../shell/MoreOptions";
 import {
-  Badge,
   Button,
   buttonClass,
   Empty,
@@ -24,8 +24,9 @@ import {
   SpeedButtons,
   useConfirm,
 } from "../../ui";
-import { formatDuration, isBlocking, nextStep } from "./core/model";
-import { FinalVoiceSummary } from "./delivery/AudioPanels";
+import { awaitingScenes, formatDuration, isBlocking, isFinalStale, nextStep } from "./core/model";
+import { usePreviewPlan } from "./core/usePreviewPlan";
+import { FinalVoiceSummary, useVoiceGuard } from "./delivery/AudioPanels";
 import { AffiliateLinks } from "./delivery/AffiliateLinks";
 import { ShortsFromLong } from "./delivery/ShortsFromLong";
 import { PreflightPanel } from "./delivery/PreflightPanel";
@@ -56,16 +57,14 @@ import {
   finalJobKinds,
   findActiveJob,
   humanizeWarning,
-  isFinalStale,
   JobProgress,
   LangSwitcher,
   Notice,
-  previewApproval,
   useDeliveryLang,
   withBust,
 } from "./delivery/shared";
 import type { TabNavigation } from "./types";
-import { useStartJob } from "../ProjectPage";
+import { approveKey, useApproving, useStartJob } from "../ProjectPage";
 
 // Um vídeo novo volta para 1x ao carregar; `defaultPlaybackRate` mantém a escolha.
 const applyRate = (video: HTMLVideoElement, rate: number) => {
@@ -98,6 +97,7 @@ export const OutputTab: React.FC<
   const { doc } = detail;
   const advanced = useAdvanced();
   const startJob = useStartJob(doc.id);
+  const client = useQueryClient();
   const confirm = useConfirm();
   const [lang, setLang] = useDeliveryLang(doc);
   const final = detail.outputs.final;
@@ -109,8 +109,8 @@ export const OutputTab: React.FC<
   const [pickedSlot, setPickedSlot] = useState<PickedSlot>(null);
   const unsavedMeta = useUnsavedMeta(detail);
   const metaDirty = unsavedMeta(lang);
-  // Uma ação, um primário: a faixa "Próximo passo" omite "Ir para publicação" nesta aba, então o primário
-  // é local. Quando a faixa mostra o primário dela (renderizar, aprovar a prévia…), a aba não repete o âmbar.
+  // Uma ação, um primário: a faixa "Próximo passo" omite o botão dela nesta aba (publicar, criar o vídeo), então o
+  // primário é local. Quando a faixa mostra o primário dela (aprovar o roteiro…), a aba não repete o âmbar.
   const { action } = nextStep(detail);
   const bannerPrimary =
     !tabOwnsAction(action, "output") &&
@@ -125,7 +125,7 @@ export const OutputTab: React.FC<
   const thumbUrl = entry?.thumbnail
     ? withBust(fileUrl(entry.thumbnail), token)
     : "";
-  // A prévia também regrava legendas.srt no mesmo caminho: o token do .srt inclui os jobs de prévia.
+  // O rascunho também regrava legendas.srt no mesmo caminho: o token do .srt inclui os jobs dele.
   const srtToken = buildToken(final, detail.jobs, [
     "render",
     "autopilot",
@@ -133,7 +133,7 @@ export const OutputTab: React.FC<
   ]);
   const srtUrl = entry?.srt ? withBust(fileUrl(entry.srt), srtToken) : "";
 
-  // Capítulos para a descrição: do vídeo final, ou da prévia como reserva.
+  // Capítulos para a descrição: do vídeo final, ou do rascunho como reserva.
   const chapterSource = (l: string) =>
     final?.langs?.[l] ?? detail.outputs.preview?.langs?.[l];
   const chaptersFor = (l: string) =>
@@ -197,8 +197,6 @@ export const OutputTab: React.FC<
   const finalWarnings = (final?.warnings ?? [])
     .filter((w) => !w.startsWith("Novidade:"))
     .map((w) => humanizeWarning(w, doc));
-  const previewEntry = detail.outputs.preview?.langs?.[lang];
-  const { approved: previewApproved } = previewApproval(detail);
   // Modo B: este idioma é só a faixa de áudio do vídeo do idioma principal (não tem MP4 próprio, e está pronto).
   const dubOf = entry?.dub_of && !entry.video ? entry.dub_of : null;
   const rendered = Boolean(entry?.video) || Boolean(dubOf);
@@ -226,32 +224,57 @@ export const OutputTab: React.FC<
     { id: STEP_IDS.publish, label: "Publicar", done: publishDone },
   ];
 
-  const renderDisabled = busy || !doc.scenes.length;
+  // Imagem por gerar ou cenas por conferir: o caminho é a aba Cenas (a voz só é gasta com o que o usuário já viu).
+  const plan = usePreviewPlan(detail, doc.scenes.length > 0);
+  const missing = plan.data?.images_missing.length ?? 0;
+  const review = awaitingScenes(detail) || missing > 0;
+  const create = useMutation({
+    mutationKey: approveKey(doc.id, "video"),
+    mutationFn: () =>
+      api.post(`/api/projects/${doc.id}/approve`, {
+        stage: "video",
+        continue_pipeline: true,
+      }),
+    // Espera o refetch: até o job aparecer, o botão continua ocupado (um 2º clique faria um 2º vídeo).
+    onSuccess: () =>
+      client.invalidateQueries({ queryKey: ["project", doc.id] }),
+  });
+  const creating = useApproving(doc.id, "video");
+  const { ask, noVoice } = useVoiceGuard(detail, lang);
+  const renderDisabled = busy || creating || noVoice || !doc.scenes.length;
   // Primário só quando está liberado e a faixa não mostra o primário dela.
   const renderEmphasis =
     !renderDisabled && (finalStale || !rendered) && !bannerPrimary;
-  const renderButton = () => (
-    <Button
-      variant={renderEmphasis ? "primary" : "secondary"}
-      icon={rendered ? RotateCw : Film}
-      disabled={renderDisabled}
-      busy={startKind === "render"}
-      title={busy ? "Aguarde a tarefa em andamento terminar." : undefined}
-      onClick={() => startJob.mutate({ kind: "render" })}
-    >
-      {rendered ? "Renderizar de novo" : "Renderizar vídeo final"}
-    </Button>
-  );
+  const renderButton = () =>
+    review && (finalStale || !rendered) ? (
+      <Button
+        variant={renderEmphasis ? "primary" : "secondary"}
+        icon={LayoutGrid}
+        onClick={() => goTo?.("scenes")}
+      >
+        Conferir as cenas
+      </Button>
+    ) : (
+      <Button
+        variant={renderEmphasis ? "primary" : "secondary"}
+        icon={rendered ? RotateCw : Film}
+        disabled={renderDisabled}
+        busy={create.isPending}
+        title={busy ? "Aguarde a tarefa em andamento terminar." : undefined}
+        onClick={() => void ask().then((ok) => ok && create.mutate())}
+      >
+        {rendered ? "Criar de novo" : "Criar vídeo"}
+      </Button>
+    );
 
-  const previewState = !previewEntry ? (
+  const scenesState = review ? (
     <span>
-      Ainda não há prévia
-      {doc.languages.length > 1 ? ` em ${langLabel(lang)}` : ""}.{" "}
+      {missing
+        ? `${missing === 1 ? "Falta 1 imagem" : `Faltam ${missing} imagens`} de IA: gere e confira na aba Cenas.`
+        : "Confira as cenas antes de criar o vídeo."}
     </span>
-  ) : previewApproved ? (
-    <Badge tone="good">Prévia aprovada</Badge>
   ) : (
-    <span>Prévia ainda não aprovada: confira antes de renderizar. </span>
+    <span>As cenas estão prontas.</span>
   );
 
   return (
@@ -291,9 +314,9 @@ export const OutputTab: React.FC<
       </div>
 
       <ErrorBox
-        error={lastKind !== "metadata" ? startJob.error : null}
-        title="Não foi possível iniciar a renderização"
-        onClose={() => startJob.reset()}
+        error={create.error}
+        title="Não foi possível criar o vídeo"
+        onClose={() => create.reset()}
       />
 
       <div className="grid items-start gap-6 @5xl:grid-cols-[minmax(0,1fr)_400px]">
@@ -304,8 +327,8 @@ export const OutputTab: React.FC<
             title="Vídeo final"
             description={
               entry?.video
-                ? `${formatDuration(entry.duration)}${doc.languages.length > 1 ? ` · ${langLabel(lang)}` : ""} · Renderizar de novo só grava o que mudou.`
-                : "A renderização grava a narração com a voz do vídeo final e monta o MP4 com as imagens da prévia."
+                ? `${formatDuration(entry.duration)}${doc.languages.length > 1 ? ` · ${langLabel(lang)}` : ""} · Criar de novo só grava o que mudou.`
+                : "Grava a narração com a voz escolhida e monta o MP4 com as cenas que você conferiu."
             }
             actions={rendered && !finalStale ? renderButton() : undefined}
           >
@@ -315,11 +338,11 @@ export const OutputTab: React.FC<
             {finalStale && !renderJob ? (
               <Notice
                 tone="warn"
-                title="Há mudanças depois desta renderização"
+                title="O vídeo mudou depois deste arquivo"
                 actions={renderButton()}
               >
-                Voz, cenas ou edições mudaram depois que este vídeo foi
-                renderizado. Renderize de novo para publicar com as mudanças.
+                Voz, cenas ou edições mudaram depois que ele foi criado. Crie
+                de novo para publicar com as mudanças.
               </Notice>
             ) : null}
             {previewOnly.length ? (
@@ -337,17 +360,25 @@ export const OutputTab: React.FC<
               >
                 Serve para conferir, não para um canal monetizado: no YouTube só
                 dá para enviar como privado. Configure provedores comerciais e
-                renderize de novo.
+                crie o vídeo de novo.
               </Notice>
             ) : null}
 
-            {renderJob ? (
+            {renderJob && !advanced ? (
+              // No simples o andamento (com o Cancelar) está na faixa do topo: não repete aqui.
+              <p className="text-[13px] text-muted">
+                {entry?.video
+                  ? "O vídeo abaixo é a versão anterior. O novo aparece aqui quando ficar pronto."
+                  : "O vídeo aparece aqui quando ficar pronto. Você pode sair desta página."}
+              </p>
+            ) : renderJob ? (
               <Notice tone="info" icon={RotateCw}>
                 <JobProgress
                   job={renderJob}
                   title={
-                    renderJob.kind === "render"
-                      ? "Renderizando o vídeo final"
+                    renderJob.kind === "render" ||
+                    renderJob.payload?.finish === true
+                      ? "Criando o vídeo"
                       : undefined
                   }
                 />
@@ -445,24 +476,24 @@ export const OutputTab: React.FC<
             ) : renderJob || entry?.dub_of ? null : (
               <Empty
                 icon={Film}
-                title="O vídeo final ainda não foi renderizado"
+                title="O vídeo ainda não foi criado"
                 action={
                   <>
                     {renderButton()}
-                    {goTo && !previewApproved ? (
+                    {goTo && !review && doc.scenes.length ? (
                       <Button
                         variant="ghost"
-                        icon={MonitorPlay}
-                        onClick={() => goTo("preview")}
+                        icon={LayoutGrid}
+                        onClick={() => goTo("scenes")}
                       >
-                        Abrir prévia
+                        Ver as cenas
                       </Button>
                     ) : null}
                   </>
                 }
               >
                 <div className="flex flex-wrap items-center justify-center gap-1.5">
-                  {previewState}
+                  {doc.scenes.length ? scenesState : "Crie as cenas primeiro."}
                 </div>
               </Empty>
             )}
@@ -525,15 +556,15 @@ export const OutputTab: React.FC<
           {finalWarnings.length && advanced ? (
             <Notice
               tone="warn"
-              title={`Avisos da renderização (${finalWarnings.length})`}
+              title={`Avisos do vídeo (${finalWarnings.length})`}
               actions={
                 goTo ? (
                   <Button
                     size="sm"
-                    icon={MonitorPlay}
-                    onClick={() => goTo("preview")}
+                    icon={LayoutGrid}
+                    onClick={() => goTo("scenes")}
                   >
-                    Conferir na prévia
+                    Conferir nas cenas
                   </Button>
                 ) : undefined
               }

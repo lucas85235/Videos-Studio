@@ -105,9 +105,11 @@ def get_audio_check(project_id: str, lang: str | None = None) -> dict[str, Any]:
 
 @router.post("/projects/{project_id}/audio-check")
 def post_audio_check(project_id: str, body: AudioCheckBody) -> dict[str, Any]:
-    row = _project(project_id)
-    settings = row.get("settings") or {}
-    if not ((settings.get(f"last_{body.source}") or {}).get("langs")):
-        what = "a prévia" if body.source == "preview" else "o vídeo final"
-        raise HTTPException(status_code=409, detail=f"Gere {what} antes de conferir o áudio.")
+    from studio.workers.audiocheck.report import AudioCheckError, check_source
+
+    _project(project_id)
+    try:
+        check_source(project_id, body.source, body.lang)
+    except AudioCheckError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     return get_runner().submit("audio_check", body.model_dump(), project_id)

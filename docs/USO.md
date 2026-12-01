@@ -12,7 +12,7 @@ O script instala o backend (venv em `%USERPROFILE%\VideosStudioData\.venv-backen
 
 O instalador inclui o **Whisper local**, que ouve cada narração e refaz a que sair errada (ver §7, *Conferência da narração*). Na primeira narração ele baixa o modelo (~460 MB). Roda na CPU: uns 5 s por trecho curto.
 
-Ele também baixa a **voz local da prévia** (Kokoro, ~350 MB, licença Apache-2.0). Se faltar, o app baixa na primeira prévia, ou rode `uv run --project backend videos-studio voz-local`.
+Ele também baixa a **voz local do rascunho** (Kokoro, ~350 MB, licença Apache-2.0). Se faltar, o app baixa na primeira narração de rascunho, ou rode `uv run --project backend videos-studio voz-local`.
 
 ## 2. Abrir o app
 
@@ -22,27 +22,26 @@ Depois de atualizar o app (ex.: `git pull`), o `iniciar.cmd` instala sozinho as 
 
 Onde ficam os arquivos: `%USERPROFILE%\VideosStudioData` (banco, cache, vídeos finais em `outputs\<projeto>\<idioma>\`).
 
-## 3. Primeiro vídeo (5 passos)
+## 3. Primeiro vídeo (4 passos)
 
 O app abre no **modo simples**: só o que serve para fazer o vídeo. Painéis técnicos, avisos da checagem e telas de gestão aparecem com **Modo avançado** ligado (no pé da barra lateral); nada some, é só esconder. As outras telas ficam em *Mais telas*.
 
 1. **Novo vídeo**: escreva sobre o que é o vídeo, escolha Curto ou Longo e o canal, e clique em **Criar vídeo**. O estilo é o do canal (ou o último que você usou); *Trocar* mostra os outros. Título de trabalho, orientações, idiomas e voz ficam em *Mais opções*.
 2. **Roteiro**: leia e edite, ou peça a mudança na caixa do topo ("conte primeiro o que aconteceu no fim"). Roteiro comprido demais ganha o botão **Encurtar**. Aprove para criar as cenas.
-3. **Cenas**: o vídeo toca de um lado (com a narração de rascunho) e as cenas ficam do outro. Se alguma ainda não mostra o assunto, **Ajustar tudo** busca imagens e vídeos e preenche; ou peça com as suas palavras. Aprove para gerar a prévia.
-4. **Prévia**: assista, peça o que faltar e aprove: o app grava a narração com a **voz do vídeo final** e gera o MP4, a capa e as legendas.
-5. **Vídeo**: baixe, envie ao YouTube pela API oficial ou prepare o pacote para as outras redes.
+3. **Cenas**: o vídeo toca de um lado (com a narração de rascunho) e as cenas ficam do outro. Se alguma ainda não mostra o assunto, **Ajustar tudo** busca imagens e vídeos e preenche; ou peça com as suas palavras. Escolha a voz e a trilha embaixo da lista. Se faltar imagem de IA, **Gerar imagens** vem antes; depois, **Criar vídeo** grava a narração com a voz escolhida e gera o MP4, a capa e as legendas.
+4. **Vídeo**: baixe, envie ao YouTube pela API oficial ou prepare o pacote para as outras redes.
 
-## 4. Modo prévia × conteúdo real
+## 4. Rascunho × conteúdo real
 
 O roteiro, a tradução e o agente de edição usam **só o Claude da sua conta**. Sem o Claude Code logado, gerar o roteiro falha com o motivo (não há roteiro de exemplo no lugar).
 
 **A voz tem duas etapas:**
-- **Prévia: voz local grátis** (Kokoro). Roda no seu computador, sem cota e sem rede, cerca de 2,5× mais rápido que a fala. Fala português, inglês, espanhol, francês, italiano e hindi; nos outros idiomas a prévia já usa a voz final. A qualidade é menor que a das vozes de API: serve para conferir roteiro, ritmo e cenas antes de gastar créditos.
-- **Vídeo final: a voz de API que você escolher** (Gemini, Chirp 3 HD ou ElevenLabs). Ela só é gravada quando você renderiza. Se ela estiver sem cota ou sem chave, a renderização para logo no começo e diz o motivo: o vídeo final nunca sai com voz de teste.
+- **Rascunho (Cenas e Timeline): voz local grátis** (Kokoro). Roda no seu computador, sem cota e sem rede, cerca de 2,5× mais rápido que a fala, e o app acerta o ritmo dela pelo da voz final. Fala português, inglês, espanhol, francês, italiano e hindi; nos outros idiomas o rascunho precisa da voz final. A qualidade é menor que a das vozes de API: serve para conferir roteiro, ritmo e cenas antes de gastar créditos.
+- **Vídeo final: a voz que você escolher** (Gemini, Chirp 3 HD ou ElevenLabs). Ela só é gravada quando você clica em **Criar vídeo**, e o que vai gastar aparece ao lado do botão. Se ela estiver sem cota ou sem chave, o app avisa antes; o vídeo final nunca sai com voz de teste.
 
-Para a prévia já sair com a voz final (gastando a cota dela), desmarque *Usar a voz local grátis na prévia* no cartão *Voz* da prévia ou no estilo.
+Para o rascunho já sair com a voz final (gastando a cota dela), desmarque *Usar a voz local grátis no rascunho* em Cenas › *Opções avançadas* › *Voz do rascunho*, ou no estilo.
 
-Sem a chave de imagem, o app usa imagens procedurais abstratas, marcadas como "só prévia" (assim como a voz do Windows, último recurso da prévia se a voz local falhar). O app **bloqueia** a publicação pública de vídeos feitos com elas (você ainda pode enviar como privado para testar).
+Sem a chave de imagem, o app usa imagens procedurais abstratas, marcadas como "só prévia" (assim como a voz do Windows, último recurso do rascunho se a voz local falhar). O app **bloqueia** a publicação pública de vídeos feitos com elas (você ainda pode enviar como privado para testar).
 
 Para conteúdo real **a custo zero**:
 
@@ -59,9 +58,8 @@ Voz e imagens seguem a cadeia de fallback de cada estilo: se um provedor falhar 
 
 - **Ouvir antes**: Configurações › Voz › *Ouvir vozes* (com o idioma). Clique em ▶: a amostra é gerada na primeira vez (um pedido da cota, exceto na voz local) e fica guardada.
 - **No novo projeto**: o campo *Voz do vídeo final* lista as vozes de API e a local, com ▶ para ouvir; clique no nome para escolher. Sem escolha, vale a voz do estilo.
-- **Num projeto existente**: aba *Prévia e edição* › cartão *Voz*, com duas abas:
-  - *Prévia*: a voz local (Dora, Alex ou Santa em português). Sem escolha, o app usa uma do mesmo gênero da voz final. Depois, **Atualizar prévia**.
-  - *Vídeo final*: a voz que grava o vídeo final. A aba *Vídeo final* do projeto também mostra essa voz, quantos trechos ainda vão ser gravados e o botão *Trocar voz*.
+- **Num projeto existente**: aba *Cenas*, na linha *Voz do vídeo* embaixo da lista: ▶ ouve e **Trocar** escolhe outra. A aba *Vídeo* também mostra essa voz e quantos trechos ainda vão ser gravados.
+- **Voz do rascunho** (Dora, Alex ou Santa em português): Cenas › *Opções avançadas* › *Voz do rascunho*. Sem escolha, o app usa uma do mesmo gênero da voz final; a narração sai de novo sozinha.
 - As 30 vozes do Gemini falam todos os idiomas; a descrição (firme, macia, rouca…) segue a documentação do Google. Com a chave da ElevenLabs configurada, as vozes da sua conta aparecem na lista (cada amostra gasta créditos).
 
 O Claude da conta usa o Opus mais recente com esforço médio. Para trocar, defina `VS_CLAUDE_MODEL` (ex.: `sonnet`) ou `VS_CLAUDE_EFFORT` (`low`, `high`…) antes de iniciar o app. É uso pessoal do seu plano: não distribua o app configurado com a sua conta para outras pessoas.
@@ -194,10 +192,14 @@ powershell -ExecutionPolicy Bypass -File scripts\agendar-rotinas.ps1 -Remover   
 
 A aba **Cenas** mostra o vídeo e a lista de cenas lado a lado. Clique numa cena para o vídeo ir até ela; **Trocar imagem** escolhe entre o que o app achou para este vídeo e os seus vídeos, e **Editar na Timeline** abre a edição completa naquele ponto.
 
-- **Pedir à IA**: escreva o que quer ("preencha o que falta com gameplay do jogo", "a cena 5 mais clara", "tire os memes", "menos texto na tela"). O app faz na hora, numa versão só, e diz o que mudou; **Desfazer** volta. *Só na cena N* limita o pedido à cena que está no vídeo. A mesma caixa está na Timeline (**Pedir à IA**) e na Prévia. Um pedido usa o Claude: umas 10 a 25 mil unidades (tokens) do seu plano.
+- **Pedir à IA**: escreva o que quer ("preencha o que falta com gameplay do jogo", "a cena 5 mais clara", "tire os memes", "menos texto na tela"). O app faz na hora, numa versão só, e diz o que mudou; **Desfazer** volta. *Só na cena N* limita o pedido à cena que está no vídeo. A mesma caixa está na Timeline (**Pedir à IA**). Um pedido usa o Claude: umas 10 a 25 mil unidades (tokens) do seu plano.
 - **Ajustar tudo**: aparece quando há cena que ainda não mostra o assunto (só texto, foto de banco num vídeo de jogo, imagem de IA sem motivo). Ele acha material real, a IA olha as imagens e escolhe a de cada cena. Cena travada nunca muda. Nos vídeos de games isso já roda sozinho quando as cenas são criadas.
 - **De onde vem o material**: jogo, das lojas GOG e Steam (imagens e trailers oficiais, pelo ano certo: o vídeo do Diablo de 1996 não pega o Diablo IV); pessoa, lugar e coisa, de fotos livres; e, quando isso não dá para as cenas, da arte oficial e da imprensa (busca do Claude na web, mais demorada). Material oficial entra sem som e com crédito na descrição; ele pode gerar reivindicação de Content ID.
-- **Som**: a narração de rascunho (voz local, sem cota) sai sozinha ao abrir as cenas ou a Timeline, antes de qualquer aprovação e sem gerar imagem.
+- **Som**: a narração de rascunho (voz local, sem cota) sai sozinha ao abrir as cenas ou a Timeline, antes de qualquer aprovação e sem gerar imagem. O vídeo de fundo e a música livre do clima, se faltarem, vêm logo depois, também de graça.
+- **Voz e trilha**: ficam embaixo da lista, com ▶ para ouvir e **Trocar**. A trilha que você ouve nas cenas é a do vídeo pronto.
+- **Gerar imagens**: aparece quando há imagem de IA por gerar (gasta a cota de imagens). Elas vêm antes da voz: você vê o vídeo inteiro antes de gastar a narração.
+- **Criar vídeo**: grava a narração que falta com a voz escolhida e gera o MP4. O que vai gastar está ao lado do botão. Se mudar alguma coisa depois, ele vira **Criar o vídeo de novo** e só refaz o que mudou. A prévia, que antes era uma etapa, saiu: as cenas já mostram e tocam tudo.
+- **Opções avançadas**: cortes e efeitos da cena, voz do rascunho, faixas da trilha, conferência do áudio, direção de arte, avisos, acervo e cada cena em detalhe.
 
 ### Na Timeline
 
@@ -211,10 +213,10 @@ A aba **Timeline** do projeto (ao lado de Cenas) abre o editor em tela cheia: a 
 - **Fundo**: solte um vídeo seu na faixa Fundo; nos detalhes, escolha atrás dos textos ou no vídeo todo e quanto escurecer.
 - **Textos**: clique na etiqueta e mude nos detalhes (vazio tira).
 - **Desfazer**: **Ctrl+Z** e **Ctrl+Y**, quantas vezes quiser. Cada edição é uma versão do projeto, então nada se perde. Se o projeto mudar por fora da Timeline (outra aba, um trabalho da IA), o desfazer recomeça dali, para não apagar essa mudança: as versões de antes ficam na aba Versões.
-- **Som**: a tela toca o áudio da última prévia ou, antes de ela existir, a narração de rascunho (voz local, sem cota), que sai sozinha. Quando uma edição muda o som (meme, efeito, trilha), a prévia se refaz sozinha alguns segundos depois de você parar, desde que não gaste cota; se gastaria (imagem de IA nova, por exemplo), o botão **Atualizar** diz o que gasta e espera você. Num vídeo já renderizado ela mantém a voz final. Se a fala mudou, o trecho fica com o tempo estimado até a prévia gravar.
+- **Som**: a tela toca a narração de rascunho (voz local, sem cota), que sai sozinha. Quando uma edição muda o som (meme, efeito, trilha, fala), ele se refaz sozinho alguns segundos depois de você parar, sem gastar cota. Imagem de IA nova espera você: **Gerar as imagens** (ou **Atualizar**) diz o que gasta. Num vídeo já pronto o som mantém a voz final. **Criar vídeo**, no topo, leva às cenas, com a voz, a trilha e o custo.
 - Em outro idioma a Timeline é só para ver: os cortes e os efeitos são do idioma principal, e a tradução acompanha.
 
-Avatar, vídeo IA, busca de foto e cartão de notícia continuam na aba **Cenas** (em *Opções avançadas*); voz, pronúncia e conferência do áudio, na **Prévia**.
+Avatar, vídeo IA, busca de foto, cartão de notícia e conferência do áudio continuam na aba **Cenas** (em *Opções avançadas*); a pronúncia, em *Canais*.
 
 ### Meus vídeos
 
@@ -274,7 +276,7 @@ O novo projeto já vem com *Curiosidades e Explicativo (Short)* marcado. Se o pr
 
 - **Duplicar e ajustar**: abra um preset, dê um id para a cópia e edite no formulário (ou no JSON completo).
 - **Criar por descrição**: em Estilos, descreva (ex.: "documentário de jornal antigo, lento, sépia, máquina de escrever") e escolha um estilo base. O app mostra as mudanças aplicadas e as rejeitadas.
-- **LUT de cor (.cube)**: no editor, em *Efeitos de imagem*, ligue **LUT de cor** e escolha um dos prontos (azul-petróleo e laranja, filme desbotado, noite fria, âmbar quente, processo cruzado, preto e branco contrastado) ou clique em **Enviar .cube** para usar o seu (fica em `data/library/luts`). A intensidade mistura o LUT com a cor original. O LUT é aplicado nas imagens no build (fica em cache) e aparece na prévia do vídeo; vídeos de cena (mídia real em vídeo) ficam sem LUT por enquanto (o build avisa). Um .cube com nome repetido é guardado como `nome-2.cube`, sem mudar a cor dos estilos que usam o antigo.
+- **LUT de cor (.cube)**: no editor, em *Efeitos de imagem*, ligue **LUT de cor** e escolha um dos prontos (azul-petróleo e laranja, filme desbotado, noite fria, âmbar quente, processo cruzado, preto e branco contrastado) ou clique em **Enviar .cube** para usar o seu (fica em `data/library/luts`). A intensidade mistura o LUT com a cor original. O LUT é aplicado nas imagens (fica em cache) e aparece nas cenas e no vídeo; vídeos de cena (mídia real em vídeo) ficam sem LUT por enquanto (o build avisa). Um .cube com nome repetido é guardado como `nome-2.cube`, sem mudar a cor dos estilos que usam o antigo.
 - Famílias prontas na v1: imagens paradas (Ken Burns), motion graphics (cartões, tipografia cinética, documentos, contagem) e analógico (VHS, glitch, scanlines). As demais estão no backlog.
 
 ### Conferência da narração
@@ -285,13 +287,13 @@ Cada trecho narrado é ouvido de volta pelo Whisper e comparado com o roteiro. O
 - repete o texto ou fala palavras que não estão no roteiro;
 - erra mais palavras do que o limite do estilo.
 
-Se ainda sobrar problema, a prévia mostra um aviso com o trecho. Sem o Whisper, só a duração é conferida (pega repetição e instrução lida em trechos curtos).
+Se ainda sobrar problema, o vídeo mostra um aviso com o trecho. Sem o Whisper, só a duração é conferida (pega repetição e instrução lida em trechos curtos).
 
 A voz do Gemini recebe **só o texto**: o tom vem da voz escolhida no estilo, e a velocidade do estilo é aplicada no áudio. Quando a instrução de estilo ia junto, o Gemini a lia em voz alta ou repetia o texto em 5 de 6 testes. Para experimentar com instrução mesmo assim, defina `VS_GEMINI_TTS_STYLE=1` antes de iniciar (a conferência continua ativa).
 
 ### Pronúncia
 
-A voz local da prévia (Kokoro) e a voz do Windows leem mal o texto cru. Para elas, o app escreve por extenso só no texto que vai para a voz: números ("2025", "R$ 2 milhões", "30%", "24h", "1º"), datas e horas ("15/11/2026", "14h30"), graus ("30°C"), siglas que não dá para ler ("FBI" → "éfe bê í"; "ONU" e "NASA" ficam), símbolos ("&", "@perfil", "#tag") e palavras comuns em inglês ("YouTube", "streaming", "app"). A legenda e os cartões continuam exatamente como no roteiro. As vozes de API (Gemini, ElevenLabs, Chirp) recebem o texto como está, porque já fazem isso bem.
+A voz local do rascunho (Kokoro) e a voz do Windows leem mal o texto cru. Para elas, o app escreve por extenso só no texto que vai para a voz: números ("2025", "R$ 2 milhões", "30%", "24h", "1º"), datas e horas ("15/11/2026", "14h30"), graus ("30°C"), siglas que não dá para ler ("FBI" → "éfe bê í"; "ONU" e "NASA" ficam), símbolos ("&", "@perfil", "#tag") e palavras comuns em inglês ("YouTube", "streaming", "app"). A legenda e os cartões continuam exatamente como no roteiro. As vozes de API (Gemini, ElevenLabs, Chirp) recebem o texto como está, porque já fazem isso bem.
 
 Para nomes e termos que a voz erra, use **Canais › editar canal › Pronúncia**: "termo → como falar" (ex.: "Nvidia" → "envídia"), para todos os idiomas ou só um. Em cada linha, escolha para quais vozes ela vale: **Todas as vozes**, **Só vozes locais (Kokoro, Qwen3)** ou **Só vozes de API (ElevenLabs, Gemini)**. A grafia fonética que a voz local precisa ("GTA 6" → "gê tê á seis", "PS5" → "pê ésse cinco") faz a ElevenLabs e o Gemini soletrarem devagar, letra por letra: deixe essas linhas em *Só vozes locais* e, se a voz de API precisar de ajuda, crie uma linha à parte em *Só vozes de API* (ex.: "GTA 6" → "GTA seis"). Linhas antigas, sem essa escolha, valem para todas as vozes. A lista passa na frente das trocas automáticas. Sigla (termo todo em maiúsculas, como "PIB") só troca quando aparece em maiúsculas. Ao mudar a lista, só os trechos que têm o termo são gravados de novo.
 
@@ -300,7 +302,7 @@ Para nomes e termos que a voz erra, use **Canais › editar canal › Pronúncia
 - **Procedural** (padrão): o app gera a trilha. Climas leves: neutro (o padrão), animado, inspirador, lo-fi, corporativo leve, curioso / divertido, calmo, épico e pulso. Climas sombrios: mistério, tensão, terror e sombrio (drone). O andamento e os acordes variam de vídeo para vídeo. Sem direitos autorais, mas simples.
 - **Suas faixas**: em Configurações → *Biblioteca de músicas*, clique em **Abrir pasta** e coloque os arquivos (mp3, wav, m4a, ogg, flac). Use subpastas com o clima no nome (`animado`, `inspirador`, `lofi`, `corporativo`, `divertido`, `calmo`, `epico`, `pulso`, `misterio`, `tensao`, `terror`, `sombrio`); o resto conta como neutro. No estilo, escolha **Fonte da trilha = biblioteca**.
 - O app escolhe uma faixa do mesmo clima pela semente do projeto, repete ou corta para caber no vídeo, aplica fade e ajusta o volume (com ducking sob a narração).
-- Para trocar a faixa de um vídeo: aba **Prévia e edição** → cartão *Trilha* → escolha a faixa e gere a prévia de novo. Só o áudio é refeito.
+- Para trocar a faixa de um vídeo: aba **Cenas** → *Trilha* → **Trocar** (dá para ouvir antes). O som do rascunho sai de novo sozinho, e o vídeo final toca a mesma faixa.
 - Fonte grátis: a Biblioteca de áudio do YouTube Studio, filtrando por "Atribuição não necessária". Use só faixas cuja licença permita o seu uso: música de terceiros sem licença gera reivindicação de Content ID.
 
 ## 8. Vários idiomas
@@ -324,8 +326,8 @@ Ao enviar ao YouTube, a opção **Incluir título e descrição traduzidos** col
 |---|---|
 | Render lento | VHS, desfoque de bordas e aberração cromática custam caro (o grão e o LUT são leves; a aberração já desenha a imagem uma vez só). Teste com menos efeitos no estilo. Deixe o notebook na tomada e no modo de desempenho. |
 | Disco enchendo | Configurações → *Armazenamento* → **Limpar cache** (ou `uv run videos-studio clean`). Apaga renders e mixagens sem uso; narrações, imagens e os vídeos em *outputs* ficam. Marque *Incluir narrações e imagens de versões antigas* (ou `clean --versoes-antigas`) para apagar também as que nenhuma versão atual nem publicação usa. Com limite de espaço, narrações e imagens também podem sair pelo limite (a confirmação avisa). `clean --limite-gb 0` limpa sem limite. Para não se preocupar: defina um *Limite de espaço* e ligue *Limpar sozinho* (roda depois de cada build e ao abrir o app; para agendar no Windows, `uv run videos-studio clean --auto`). |
-| "provedores de teste" na prévia | Configure o Gemini (voz) e o Codex (imagens) e gere a prévia de novo: o app troca sozinho os itens de prévia. |
-| A voz lê instruções ou repete frases | Atualize o app (versão de 14/11/2026 em diante) e gere a prévia de novo: as narrações antigas não são reaproveitadas. Se o aviso continuar em algum trecho, ajuste uma palavra dele na aba Roteiro: só aquela narração é refeita. |
+| "Este vídeo usou voz ou imagens de teste" | Configure o Gemini (voz) e o Codex (imagens) e crie o vídeo de novo: o app troca sozinho o que saiu de teste. |
+| A voz lê instruções ou repete frases | Atualize o app (versão de 14/11/2026 em diante) e crie o vídeo de novo: as narrações antigas não são reaproveitadas. Se o aviso continuar em algum trecho, ajuste uma palavra dele na aba Roteiro: só aquela narração é refeita. |
 | "nenhum provedor de llm funcionou: claude_code…" | O Claude Code não está logado ou o limite do plano acabou. Rode `claude auth login` (ou espere o limite voltar) e gere de novo. |
 | Cota do Gemini esgotada | O app segue para o próximo provedor da cadeia e tenta o Gemini de novo no dia seguinte. |
 | Porta 8765 ocupada | Defina outra porta: `$env:VS_PORT=8766` antes de iniciar. |
@@ -351,8 +353,8 @@ cd apps/web; npx playwright test e2e/fluxo.spec.ts --headed   # um arquivo só, 
 
 - Os testes sobem o próprio backend em **modo offline** (`VS_OFFLINE=1`: roteiro simulado, voz de teste, imagens procedurais), com uma **pasta de dados temporária** (`%TEMP%\vulto-e2e-8786`, apagada e recriada a cada rodada) na **porta 8786**. Nada vai para a internet e o seu banco real não é tocado: o backend dos testes ignora os `VS_*` do terminal e força `VS_DATABASE_URL` vazio (sem banco externo, mesmo que o `.env` tenha um), além da pasta, da porta, da interface compilada e dos workers. `VS_E2E_PORT` e `VS_E2E_DATA_DIR` trocam a porta e a pasta. **A pasta de `VS_E2E_DATA_DIR` é apagada a cada rodada**, por isso o script só aceita uma pasta dentro de `%TEMP%`, com nome começando por `vulto-e2e` ou já marcada pelos testes (arquivo `.vulto-e2e`), e recusa a pasta de dados real, o repositório e a sua pasta pessoal.
 - Não é preciso baixar navegador: o config usa o **Edge** ou o **Chrome** já instalados (canais `msedge`/`chrome` do Playwright). `VS_E2E_CHANNEL=chrome` força um deles. Sem nenhum dos dois, instale o Chromium do Playwright você mesmo (`npx playwright install chromium`) e use `VS_E2E_CHANNEL=chromium`.
-- Cobrem as páginas principais (Projetos, Novo projeto, Estilos, editor de estilo, Agenda, Canais, Configurações, página não encontrada, menu no celular) e o fluxo criar projeto → roteiro → cenas → prévia, a Timeline e os Meus vídeos. `VS_E2E_DIST` testa uma interface compilada noutra pasta (`npx vite build --outDir ...`), sem mexer na que o app aberto serve. Qualquer erro de JavaScript, erro no console ou resposta 5xx da API reprova o teste.
-- O FFmpeg precisa estar no PATH (a prévia usa; `VS_FFMPEG`/`VS_FFPROBE` também valem). O backend usa o ambiente Python que já existir, nesta ordem: o de `UV_PROJECT_ENVIRONMENT`, `backend/.venv` (o do CI) ou `%USERPROFILE%\VideosStudioData\.venv-backend` (o criado pelo `scripts\setup.ps1`). Sem nenhum deles, o script para e explica: rode o `scripts\setup.ps1`.
+- Cobrem as páginas principais (Projetos, Novo projeto, Estilos, editor de estilo, Agenda, Canais, Configurações, página não encontrada, menu no celular) e o fluxo criar projeto → roteiro → cenas → imagens → criar vídeo, a Timeline e os Meus vídeos. `VS_E2E_DIST` testa uma interface compilada noutra pasta (`npx vite build --outDir ...`), sem mexer na que o app aberto serve. Qualquer erro de JavaScript, erro no console ou resposta 5xx da API reprova o teste.
+- O FFmpeg precisa estar no PATH (o rascunho usa; `VS_FFMPEG`/`VS_FFPROBE` também valem). O backend usa o ambiente Python que já existir, nesta ordem: o de `UV_PROJECT_ENVIRONMENT`, `backend/.venv` (o do CI) ou `%USERPROFILE%\VideosStudioData\.venv-backend` (o criado pelo `scripts\setup.ps1`). Sem nenhum deles, o script para e explica: rode o `scripts\setup.ps1`.
 
 ### CI (GitHub Actions)
 

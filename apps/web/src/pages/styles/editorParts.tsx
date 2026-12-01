@@ -377,7 +377,7 @@ const LutPicker: React.FC<{ value: string; onChange: (value: string) => void; di
           {error}
         </p>
       ) : null}
-      <p className="text-[12px] leading-snug text-muted">A cor do LUT entra nas imagens no build: aparece na prévia do vídeo, não nas amostras deste editor.</p>
+      <p className="text-[12px] leading-snug text-muted">A cor do LUT entra nas imagens no build: aparece no vídeo, não nas amostras deste editor.</p>
     </div>
   );
 };

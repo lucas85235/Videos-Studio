@@ -570,7 +570,7 @@ export type StoryboardReview = {
   version?: number;
 };
 
-/** Paradas do piloto automático (projeto sem a chave: script e prévia valem true; storyboard e package valem false). */
+/** Paradas do piloto automático (projeto sem a chave: script e preview valem true; storyboard e package valem false). */
 export type ProjectGates = { package?: boolean; script?: boolean; storyboard?: boolean; preview?: boolean; publish?: boolean; [k: string]: boolean | undefined };
 
 export type Metadata = { title: string; description: string; tags: string[]; hashtags: string[] };
@@ -674,8 +674,19 @@ export type BuildResult = {
   cost_usd: number;
   preview_only_providers: string[];
   warnings?: string[];
-  music?: { source: string; track: string | null; mood: string | null; credits?: MusicCredit[] } | null;
+  music?: MusicUsed | null;
   artifacts?: string[];
+  /** Versão do documento que foi montada. */
+  version?: number;
+};
+
+/** A trilha que tocou: da biblioteca (`track`) ou gerada pelo app. `beds`: várias faixas ao longo do vídeo. */
+export type MusicUsed = {
+  source: string;
+  track: string | null;
+  mood: string | null;
+  credits?: MusicCredit[];
+  beds?: { cue_id: string | null; track: string | null }[];
 };
 
 /** Crédito de uma faixa da trilha com licença (música livre CC BY/CC0 ou faixa sua com o `.json` ao lado). */
@@ -925,16 +936,18 @@ export type VoiceOption = { id: string; label: string; gender: string | null; to
 export type VoiceProvider = { id: string; name: string; available: boolean; reason: string; preview_only: boolean; local: boolean; voices: VoiceOption[] };
 export type VoiceCatalog = { lang: string; sample_text: string; providers: VoiceProvider[] };
 export type VoiceChoice = { provider: string; voice: string };
-/** Voz da prévia: local e grátis (Kokoro) ou a própria voz final. */
+/** Voz do rascunho: local e grátis (Kokoro) ou a própria voz final. */
 export type PreviewVoice = { local: boolean; voice: string | null };
 // `preview` falta quando o servidor ainda roda a versão anterior (antes de reiniciar o app).
-/** O que a próxima prévia ou renderização vai gravar (GET /api/projects/:id/plan). */
+/** O que o próximo rascunho ou vídeo vai gravar (GET /api/projects/:id/plan). */
 export type BuildPlan = {
   mode: 'preview' | 'final';
   tts_missing: { segment_id: string; lang: string; chars: number }[];
   tts_chars: number;
   /** A narração que falta sai da voz local (sem cota). */
   tts_local: boolean;
+  /** Nada a pagar pela voz: a local, a de teste ou tudo já gravado. */
+  tts_free?: boolean;
   tts_provider: string | null;
   tts_voice: string | null;
   images_missing: string[];
@@ -959,7 +972,7 @@ export type BuildPlan = {
   credits_estimate?: { credits: number; per_char: number; usd: number | null } | null;
 };
 
-/** Resposta de POST /ops e /edit/apply: `notice` diz por que a prévia não foi atualizada (job null). */
+/** Resposta de POST /ops e /edit/apply: `notice` diz por que o rascunho não foi atualizado (job null). */
 export type EditResult = { version: number; job: Job | null; notice?: string | null };
 export const LOCAL_VOICE_PROVIDER = 'kokoro_local';
 
@@ -1024,7 +1037,7 @@ export type Channel = {
   glossary?: GlossaryEntry[];
 };
 /** `lang` vazio: vale para todos os idiomas. */
-/** Para quais vozes a troca vale: todas, só as locais (prévia) ou só as de API (vídeo final). */
+/** Para quais vozes a troca vale: todas, só as locais (rascunho) ou só as de API (vídeo final). */
 export type PronunciationVoices = 'all' | 'local' | 'api';
 export type PronunciationEntry = { term: string; say: string; lang: string; voices?: PronunciationVoices };
 /** `keep`: não traduzir; `translations`: tradução fixa por idioma (vale mais que `keep`). */
@@ -1036,7 +1049,7 @@ export type ChannelSlots ={ timezone: string; configured: boolean; slots: string
 /** GET /api/projects/{id}/novelty: imagens, miniatura e título parecidos com os últimos vídeos do canal (só aviso). */
 export type NoveltyReport = {
   enabled: boolean;
-  /** O projeto já tem prévia ou vídeo final (sem isso, só os títulos são comparados). */
+  /** O projeto já tem rascunho com imagens ou vídeo final (sem isso, só os títulos são comparados). */
   ready: boolean;
   window: number;
   reason?: string;
@@ -1271,8 +1284,8 @@ export const STATUS_LABELS: Record<string, string> = {
   script_review: 'Roteiro para revisar',
   storyboard: 'Storyboard pronto',
   storyboard_review: 'Cenas para conferir',
-  preview_ready: 'Prévia pronta',
-  rendered: 'Vídeo renderizado',
+  preview_ready: 'Pronto para criar o vídeo',
+  rendered: 'Vídeo pronto',
 };
 
 export const JOB_LABELS: Record<string, string> = {
@@ -1280,11 +1293,11 @@ export const JOB_LABELS: Record<string, string> = {
   storyboard: 'Storyboard',
   translate: 'Tradução',
   metadata: 'Metadados',
-  preview: 'Prévia',
+  preview: 'Imagens e rascunho',
   sound: 'Som de rascunho',
   scene_ai: 'Pedido à IA',
-  render: 'Render final',
-  autopilot: 'Piloto automático',
+  render: 'Vídeo final',
+  autopilot: 'Criação do vídeo',
   publish_youtube: 'Envio ao YouTube',
   metrics_collect: 'Coleta de métricas',
   shorts_suggest: 'Sugestão de Shorts',

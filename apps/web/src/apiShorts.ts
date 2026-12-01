@@ -7,7 +7,7 @@ export type ShortKind = 'normal' | 'lista' | 'iceberg';
 /** Trecho contínuo do longo: [primeiro segmento, último segmento]. */
 export type ShortRange = [string, string];
 
-/** Segmento do longo com a duração da narração (da timeline do vídeo ou da prévia). */
+/** Segmento do longo com a duração da narração (da timeline do vídeo ou do rascunho). */
 export type ShortSegment = {
   id: string;
   index: number;
@@ -59,9 +59,9 @@ export type ShortOf = {
 export type ShortsOfProject = {
   lang: string | null;
   segments: ShortSegment[];
-  /** De onde vieram as durações: vídeo final ou prévia. */
+  /** De onde vieram as durações: vídeo final ou rascunho. */
   source: 'final' | 'preview' | null;
-  /** Segmentos sem a narração final no cache (prévia com a voz de teste): o render do Short grava a voz. */
+  /** Segmentos sem a narração final no cache (rascunho com a voz de teste): o render do Short grava a voz. */
   voice_missing?: string[];
   /** Cenas com imagem de teste no longo: o Short gera a imagem dele em vez de reaproveitar. */
   images_redo?: string[];
@@ -70,7 +70,7 @@ export type ShortsOfProject = {
   gap_s: number;
   lead_in_s: number;
   tail_out_s: number;
-  /** Por que ainda não dá para cortar (ex.: sem prévia). */
+  /** Por que ainda não dá para cortar (ex.: sem vídeo). */
   blocker: string | null;
   suggestions: { lang: string; items: ShortSuggestion[]; provider: string; created_at: string } | null;
   children: ShortChild[];

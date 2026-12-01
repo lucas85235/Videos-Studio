@@ -80,7 +80,7 @@ export const MusicTracks: React.FC<{ detail: ProjectDetail; busy: boolean }> = (
     }
     return best?.id ?? null;
   }, [doc.music, segIndex]);
-  // a faixa que a última prévia usou em cada trilha (a escolhida pelo clima, quando não há faixa fixada)
+  // a faixa que o último build usou em cada trilha (a escolhida pelo clima, quando não há faixa fixada)
   const beds = ((detail.outputs.preview?.music ?? null) as { beds?: MusicBed[] } | null)?.beds ?? [];
   const trackName = (path: string) => tracks.find((t) => t.path === path)?.name ?? path;
 
@@ -105,9 +105,9 @@ export const MusicTracks: React.FC<{ detail: ProjectDetail; busy: boolean }> = (
           const loopHint = cue.track
             ? (info ?? pending ?? undefined)
             : usedTrack
-              ? `Na última prévia: ${trackName(usedTrack)}. ${info ?? pending ?? ''}`.trim()
+              ? `No último rascunho: ${trackName(usedTrack)}. ${info ?? pending ?? ''}`.trim()
               : cue.loop
-                ? 'Vale para a faixa da biblioteca escolhida pelo clima. Atualize a prévia para ver qual foi.'
+                ? 'Vale para a faixa da biblioteca escolhida pelo clima.'
                 : undefined;
           return (
             <li key={cue.id} className={`flex flex-col gap-2 rounded-md border border-line p-2.5 ${cue.enabled ? '' : 'opacity-60'}`}>
@@ -225,7 +225,6 @@ export const MusicTracks: React.FC<{ detail: ProjectDetail; busy: boolean }> = (
           Trocar a trilha neste segmento
         </Button>
       </div>
-      <p className="text-[13px] text-subtle">Depois de mudar as faixas, atualize a prévia.</p>
       <ErrorBox error={ops.error ?? curate.error ?? curation.error} />
     </section>
   );

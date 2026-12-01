@@ -62,10 +62,12 @@ def test_constantes_espelhadas():
 
 def test_etapa_e_aba_na_tela():
     model = (WEB / "pages" / "project" / "core" / "model.ts").read_text(encoding="utf-8")
-    assert "const STEP_ORDER: StepId[] = ['package', 'script', 'scenes', 'preview', 'video', 'publish'];" in model
+    assert "const STEP_ORDER: StepId[] = ['package', 'script', 'scenes', 'video', 'publish'];" in model
     assert "package: 'Título e thumb'" in model
     types = (WEB / "pages" / "project" / "types.ts").read_text(encoding="utf-8")
     assert "package: 'titulo-thumb'" in types
+    # A prévia deixou de ser etapa (01/12/2026): o link antigo dela abre as cenas.
+    assert "previa: 'scenes'" in types
     meta = (WEB / "pages" / "projects" / "meta.ts").read_text(encoding="utf-8")
     assert f"{PACKAGE_STATUS}:" in meta
 

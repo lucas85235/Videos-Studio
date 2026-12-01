@@ -54,7 +54,7 @@ export const FrameEditor: React.FC<{ projectId: string }> = ({ projectId }) => {
     <Section
       icon={Crop}
       title="Enquadramento vertical"
-      description="As imagens vêm do vídeo longo (16:9). Clique na imagem para mudar o ponto de foco: o recorte e o movimento da câmera seguem ele. Vale na próxima prévia."
+      description="As imagens vêm do vídeo longo (16:9). Clique na imagem para mudar o ponto de foco: o recorte e o movimento da câmera seguem ele. A aba Cenas mostra na hora."
       actions={
         <label className="flex items-center gap-2 text-[13px] text-muted">
           Padrão do Short
@@ -122,10 +122,10 @@ const FrameCard: React.FC<{
         ) : null}
         <span className="px-1 text-muted">
           {follows
-            ? `Reaproveita a imagem da ${follows}, pedida em 9:16${done ? '' : ': sai na próxima prévia'}.`
+            ? `Reaproveita a imagem da ${follows}, pedida em 9:16${done ? '' : ': sai com o Gerar imagens, na aba Cenas'}.`
             : done
               ? 'Imagem vertical (9:16) gerada pela cadeia de imagens do estilo.'
-              : 'Imagem vertical (9:16) pedida: sai na próxima prévia, pela cadeia de imagens do estilo.'}
+              : 'Imagem vertical (9:16) pedida: sai com o Gerar imagens, na aba Cenas.'}
         </span>
         {!follows && frame.source ? (
           <div className="flex flex-wrap gap-1.5">
@@ -214,7 +214,7 @@ const FrameCard: React.FC<{
           icon={ImagePlus}
           disabled={busy}
           onClick={onVertical}
-          title="Gera a imagem desta cena de novo, já em 9:16, na próxima prévia (usa a cota de imagens)"
+          title="Pede a imagem desta cena de novo, já em 9:16: ela sai com o Gerar imagens, na aba Cenas (usa a cota de imagens)"
         >
           Gerar imagem vertical
         </Button>

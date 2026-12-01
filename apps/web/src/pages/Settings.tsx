@@ -560,7 +560,7 @@ const VoiceSamplesSection: React.FC = () => {
       <Section
         title="Ouvir vozes"
         icon={AudioLines}
-        description="A amostra é gerada na primeira vez que você ouve (gasta um pedido da cota do provedor de voz) e fica guardada. A voz de cada vídeo é escolhida no novo projeto ou na aba Prévia."
+        description="A amostra é gerada na primeira vez que você ouve (gasta um pedido da cota do provedor de voz) e fica guardada. A voz de cada vídeo é escolhida no novo projeto ou na aba Cenas."
         actions={
           <label className="flex items-center gap-2 text-[13px] text-muted">
             Idioma
@@ -1001,7 +1001,7 @@ const CachePolicyForm: React.FC<{ policy: CachePolicy }> = ({ policy }) => {
       </Field>
       <Checkbox
         label="Limpar sozinho quando passar do limite"
-        description="Roda depois de cada prévia ou render e ao abrir o app, só quando não há outras tarefas na fila. Para agendar no Windows: videos-studio clean --auto."
+        description="Roda depois de cada rascunho ou vídeo e ao abrir o app, só quando não há outras tarefas na fila. Para agendar no Windows: videos-studio clean --auto."
         checked={autoOn}
         disabled={limitGb <= 0}
         onChange={setAuto}

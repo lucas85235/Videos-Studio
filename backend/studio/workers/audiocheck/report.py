@@ -71,17 +71,39 @@ def sfx_guard(kinds: list[str] | None = None) -> dict[str, Any]:
 # --------------------------------------------------------------------------------------------
 
 
-def _entry(settings: dict[str, Any], source: str, lang: str | None) -> tuple[str, dict[str, Any]]:
-    langs = ((settings.get(f"last_{source}") or {}).get("langs")) or {}
+def _draft_entry(project_id: str, lang: str) -> dict[str, Any] | None:
+    """O som de rascunho do idioma, quando é o áudio mais novo do projeto (o vídeo ainda não tem build com imagens, ou
+    foi editado depois dele)."""
+    from studio.workers.pipeline import draft as draft_mod
+
+    newest = draft_mod.saved_timeline(project_id, lang)
+    if not newest or not newest.get("sound_only") or not newest.get("mix"):
+        return None
+    path = get_settings().outputs_dir / project_id / lang / draft_mod.SOUND_FILE
+    return {"timeline": path.relative_to(get_settings().data_dir).as_posix(), "mix": newest["mix"]}
+
+
+def _entry(row: dict[str, Any], project_id: str, source: str, lang: str | None) -> tuple[str, dict[str, Any]]:
+    langs = (((row.get("settings") or {}).get(f"last_{source}") or {}).get("langs")) or {}
+    if source == "preview":
+        wanted = lang or next(iter(langs), None) or service.get_doc(project_id).primary_language
+        draft = _draft_entry(project_id, wanted)
+        if draft is not None:
+            return wanted, draft
     if not langs:
-        what = "a prévia" if source == "preview" else "o vídeo final"
-        raise AudioCheckError(f"Gere {what} antes de conferir o áudio.")
+        raise AudioCheckError("O som de rascunho ainda não saiu: abra a aba Cenas e espere." if source == "preview"
+                              else "Crie o vídeo final antes de conferir o áudio.")
     if lang is None:
         lang = next(iter(langs))
     entry = langs.get(lang)
     if not entry or not entry.get("timeline") or not entry.get("mix"):
-        raise AudioCheckError(f"Não há {'prévia' if source == 'preview' else 'vídeo final'} em {lang}.")
+        raise AudioCheckError(f"Não há {'rascunho' if source == 'preview' else 'vídeo final'} em {lang}.")
     return lang, entry
+
+
+def check_source(project_id: str, source: str, lang: str | None) -> None:
+    """Levanta `AudioCheckError` (com o motivo) quando não há o áudio pedido para conferir."""
+    _entry(service.get_project_row(project_id), project_id, source, lang)
 
 
 def stale_sfx_item(store: ArtifactStore, mix_rel: str, kinds: set[str], source: str) -> dict[str, Any] | None:
@@ -94,11 +116,11 @@ def stale_sfx_item(store: ArtifactStore, mix_rel: str, kinds: set[str], source: 
     saved = store.lookup("mix", Path(mix_rel).parent.name) or {}
     if int(saved.get("sfx_v") or 0) >= audio_mod.SFX_RETUNED_VERSION:
         return None
-    what = "a prévia" if source == "preview" else "o vídeo final"
+    what = "o rascunho" if source == "preview" else "o vídeo final"
     names = ", ".join(f"'{k}'" for k in retuned)
     return audio_check.item("sfx_stale", "erro", "efeito com apito: versão antiga do efeito",
-                            f"{what.capitalize()} foi montad{'a' if source == 'preview' else 'o'} com a versão antiga "
-                            f"de {names}, que tinha apito. Gere {what} de novo e confira outra vez.")
+                            f"{what.capitalize()} foi montado com a versão antiga de {names}, que tinha apito. Gere "
+                            f"{what} de novo e confira outra vez.")
 
 
 def _scene_at(timeline: dict[str, Any], t: float) -> str | None:
@@ -131,7 +153,7 @@ def measure(project_id: str, lang: str | None = None, source: str = "preview",
         raise AudioCheckError(f"origem inválida: {source}")
     tick = progress or (lambda _f, _m="": None)
     row = service.get_project_row(project_id)
-    lang, entry = _entry(row.get("settings") or {}, source, lang)
+    lang, entry = _entry(row, project_id, source, lang)
     settings = get_settings()
     timeline = json.loads((settings.data_dir / entry["timeline"]).read_text(encoding="utf-8"))
     total = float(timeline["duration"])

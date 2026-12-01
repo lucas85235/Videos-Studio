@@ -271,6 +271,6 @@ def test_rebuild_respects_the_scenes_gate(net, client):
                       data={"rebuild": "true"})
     assert res.status_code == 200, res.text
     body = res.json()
-    assert body["job"] is None and body["notice"] == "Edição salva. Aprove as cenas para gerar as imagens e atualizar a prévia."
+    assert body["job"] is None and body["notice"] == "Edição salva. As imagens novas saem com o botão Gerar imagens, na aba Cenas."
     plan = client.get(f"/api/projects/{pid}/plan", params={"mode": "preview"}).json()
     assert plan["media_scenes"] == [a] and a not in plan["images_missing"] and "media_missing" not in plan

@@ -1,5 +1,5 @@
 // Painel "Shorts deste vídeo" na aba Vídeo final (ADR 0002, bloco B).
-// No longo com prévia ou vídeo: escolhe trechos, confere as regras ao vivo, pede sugestões e cria o Short (projeto
+// No longo com rascunho ou vídeo: escolhe trechos, confere as regras ao vivo, pede sugestões e cria o Short (projeto
 // filho que reaproveita a narração e as imagens). No Short cortado: faixa "Cortado de <longo>" e o enquadramento
 // vertical das imagens 16:9. Short sem pai: nada.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -124,14 +124,14 @@ const LongPanel: React.FC<{ detail: ProjectDetail }> = ({ detail }) => {
         <>
           {data.stale ? (
             <p className="text-[13px] text-amber-200">
-              O projeto mudou depois da última {data.source === 'final' ? 'renderização' : 'prévia'}: as durações podem estar
-              diferentes. Gere a prévia de novo para conferir.
+              O projeto mudou depois {data.source === 'final' ? 'do último vídeo' : 'do último rascunho'}: as durações podem estar
+              diferentes. Crie o vídeo de novo para conferir.
             </p>
           ) : null}
           {data.voice_missing?.length ? (
             <p className="text-[13px] text-amber-200">
-              A narração da prévia é da voz de teste: as durações são estimadas, e o render final do Short vai gravar a voz
-              do canal nos trechos escolhidos. Renderize o vídeo longo antes para medir com a voz final.
+              A narração do rascunho é da voz de teste: as durações são estimadas, e o Short vai gravar a voz do canal nos
+              trechos escolhidos. Crie o vídeo longo antes para medir com a voz final.
             </p>
           ) : null}
           {data.images_redo?.length ? (
@@ -146,7 +146,7 @@ const LongPanel: React.FC<{ detail: ProjectDetail }> = ({ detail }) => {
           </p>
           <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
             <div className="flex min-w-0 flex-col gap-2">
-              <div className="text-sm font-medium text-fg">Segmentos ({data.source === 'final' ? 'do vídeo final' : 'da prévia'})</div>
+              <div className="text-sm font-medium text-fg">Segmentos ({data.source === 'final' ? 'do vídeo final' : 'do rascunho'})</div>
               <SegmentList data={data} selected={selected} onToggle={toggle} />
             </div>
             <div className="flex min-w-0 flex-col gap-4">

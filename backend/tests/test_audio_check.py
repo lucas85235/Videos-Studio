@@ -200,3 +200,23 @@ def test_audio_check_without_music_levels_the_voice_like_the_mix(isolated_settin
     # sem trilha a voz também vai a VOICE_LUFS, como no mix (o `vs_voz` dos efeitos fica na mesma referência)
     assert result["data"]["voice_gain_db"] == pytest.approx(audio.voice_gain_db(voice), abs=0.05)
     assert any(i["code"] == "music_none" for i in result["items"])
+
+
+def test_audio_check_works_on_the_draft_sound(isolated_settings):
+    """Sem build com imagens (elas esperam o usuário), a conferência mede o som de rascunho."""
+    from studio.workers.pipeline import sound
+
+    client = TestClient(create_app())
+    project_id = service.create_project(title="Teste", style_id="misterios-short", topic="o farol abandonado").id
+    _run("script", project_id)
+    _run("storyboard", project_id)
+    early = client.post(f"/api/projects/{project_id}/audio-check", json={})
+    assert early.status_code == 409 and "som de rascunho" in early.json()["detail"]
+    out = sound.build_sound(project_id)
+    result = _run("audio_check", project_id, {"source": "preview"})
+    assert result["lang"] == "pt-BR" and result["status"] in ("ok", "aviso", "erro")
+    with session_scope() as s:
+        row = s.query(QualityReport).filter_by(project_id=project_id, kind="audio").one()
+        assert row.source == out["mix"] and row.version == out["version"]
+    final = client.post(f"/api/projects/{project_id}/audio-check", json={"source": "final"})
+    assert final.status_code == 409 and "Crie o vídeo final" in final.json()["detail"]

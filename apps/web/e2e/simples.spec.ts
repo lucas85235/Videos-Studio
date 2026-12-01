@@ -95,9 +95,10 @@ test('a revisão das cenas cabe na tela, sem a parede de avisos, e já toca com 
   // A cena 1 é imagem de IA sem motivo e a 2 é só texto; a 3 tem motivo.
   await expect(page.getByText('2 de 3 cenas ainda não mostram o assunto do vídeo')).toBeVisible();
 
-  // Tudo (vídeo, pedido, cenas e o aprovar) numa tela de 900 px, sem rolar a página.
-  const aprovar = page.getByRole('button', { name: 'Aprovar e gerar a prévia' });
-  await expect(aprovar).toBeInViewport();
+  // Tudo (vídeo, pedido, cenas, voz, trilha e o botão do fim) numa tela de 900 px, sem rolar a página.
+  await expect(page.getByRole('button', { name: 'Gerar 2 imagens' })).toBeInViewport();
+  await expect(page.getByRole('group', { name: 'Voz do vídeo' })).toBeInViewport();
+  await expect(page.getByRole('group', { name: 'Trilha do vídeo' })).toBeInViewport();
   await expect(caixa(page)).toBeInViewport();
 
   // O som de rascunho sai sozinho: sem aprovar nada e sem gerar imagem.
@@ -118,7 +119,8 @@ test('a Timeline de um projeto por aprovar também toca, e sem avisos técnicos'
   await expect(page.locator('[data-scene="scn_1"]')).toBeVisible({ timeout: 30_000 });
   await terminou(page, id, 'sound');
   await expect(page.locator('audio[src*="mix"]').first()).toHaveCount(1);
-  await expect(page.getByRole('link', { name: 'Aprovar as cenas' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Gerar as imagens' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Criar vídeo' })).toHaveAttribute('href', `/projetos/${id}?aba=cenas`);
   await expect(page.getByRole('complementary', { name: 'Detalhes' }).getByText(/^Avisos \(/)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Ajustar tudo' })).toBeVisible();
 });
@@ -193,20 +195,79 @@ test('clicar na cena leva o vídeo até ela e oferece trocar a imagem', async ({
   await expect(terceira.getByRole('link', { name: 'Editar na Timeline' })).toHaveAttribute('href', `/projetos/${id}/timeline?cena=scn_3`);
 });
 
-test('as opções avançadas continuam lá, e aprovar segue para a prévia', async ({ page }) => {
-  test.setTimeout(180_000);
-  const id = await comCenasPorAprovar(page, 'Aprovar no simples');
+test('as opções avançadas continuam lá, com os cortes e a conferência do áudio', async ({ page }) => {
+  const id = await comCenasPorAprovar(page, 'Painéis no simples');
   await abrir(page, id);
   await page.getByText('Opções avançadas').click();
   await expect(page.getByText('Acervo de material real')).toBeVisible();
+  await expect(page.getByText('Planos e eventos da cena')).toBeVisible();
+  await page.getByRole('tab', { name: 'Voz do rascunho' }).click();
+  await expect(page.getByLabel('Usar a voz local grátis no rascunho')).toBeChecked();
+  await terminou(page, id, 'sound');
+  await page.getByRole('tab', { name: 'Conferir o áudio' }).click();
+  await expect(page.getByRole('button', { name: 'Conferir o áudio (sem renderizar)' })).toBeEnabled();
   await page.getByText('Opções avançadas').click();
   await expect(page.getByText('Acervo de material real')).toHaveCount(0);
+});
 
-  await page.getByRole('button', { name: 'Aprovar e gerar a prévia' }).click();
-  await terminou(page, id, 'autopilot');
-  await page.getByRole('tab', { name: /Prévia/ }).click();
-  await expect(caixa(page)).toBeVisible();
-  await expect(page.getByRole('tab', { name: 'Cortes' })).toHaveCount(0);
+test('as cenas vão até o vídeo: gerar as imagens, conferir e criar', async ({ page }) => {
+  test.setTimeout(240_000);
+  const id = await comCenasPorAprovar(page, 'Das cenas ao vídeo');
+  // O link da prévia de antes abre as cenas, que tocam o mesmo vídeo.
+  await page.goto(`/projetos/${id}?aba=previa`);
+  await expect(cenas(page)).toHaveCount(3, { timeout: 30_000 });
+  for (const aba of ['Título e thumb', 'Roteiro', 'Cenas', 'Timeline', 'Vídeo']) await expect(page.getByRole('tab', { name: new RegExp(`^${aba}`) })).toBeVisible();
+  await expect(page.getByRole('tab', { name: /Prévia/ })).toHaveCount(0);
+
+  // Com imagem por gerar não há como gastar a voz: nem aqui, nem na aba Vídeo, nem pela API.
+  await expect(page.getByRole('button', { name: 'Gerar 2 imagens' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Criar vídeo' })).toHaveCount(0);
+  const negado = await page.request.post(`/api/projects/${id}/approve`, { data: { stage: 'video' } });
+  expect(negado.status()).toBe(409);
+  await page.getByRole('tab', { name: /^Vídeo/ }).click();
+  await expect(page.getByText('Faltam 2 imagens de IA: gere e confira na aba Cenas.')).toBeVisible();
+  await page.getByRole('button', { name: 'Conferir as cenas' }).click();
+
+  await page.getByRole('button', { name: 'Gerar 2 imagens' }).click();
+  await terminou(page, id, 'preview');
+  await expect(page.getByRole('button', { name: 'Criar vídeo' })).toBeEnabled({ timeout: 30_000 });
+  await expect(page.getByText('Pronto para criar o vídeo')).toBeVisible();
+  expect((await projeto(page, id)).jobs.some((j) => j.kind === 'render')).toBeFalsy();
+
+  // Criar o vídeo aprova o que está na tela, começa o render e leva à aba dele (o render em si fica fora do teste).
+  const pedidos: unknown[] = [];
+  await page.route(`**/api/projects/${id}/approve`, (route) => {
+    pedidos.push(route.request().postDataJSON());
+    return route.fulfill({ json: { version: 3, job: null } });
+  });
+  await page.getByRole('button', { name: 'Criar vídeo' }).click();
+  await expect(page).toHaveURL(/aba=video/);
+  expect(pedidos).toEqual([{ stage: 'video', continue_pipeline: true }]);
+  await expect(page.getByText('As cenas estão prontas.')).toBeVisible();
+});
+
+test('a voz e a trilha se escolhem nas cenas, e o som sai de novo sozinho', async ({ page }) => {
+  test.setTimeout(150_000);
+  const id = await comCenasPorAprovar(page, 'Voz e trilha');
+  await abrir(page, id);
+  await terminou(page, id, 'sound');
+  await page.getByRole('button', { name: 'Trocar a voz' }).click();
+  const voz = page.getByRole('dialog', { name: 'Voz do vídeo' });
+  await expect(voz.getByText('Voz do vídeo final:')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(voz).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Trocar a trilha' }).click();
+  const trilha = page.getByRole('dialog', { name: 'Trilha do vídeo' });
+  await expect(trilha.getByRole('button', { name: /^Automática/ })).toHaveAttribute('aria-pressed', 'true');
+  await trilha.getByRole('button', { name: 'Sem música' }).click();
+  await expect(trilha.getByRole('button', { name: 'Sem música' })).toHaveAttribute('aria-pressed', 'true');
+  await trilha.getByRole('button', { name: 'Fechar' }).click();
+  await expect(page.getByRole('group', { name: 'Trilha do vídeo' }).getByText('Sem música')).toBeVisible();
+  // O som com a escolha nova sai sozinho: nada é aprovado e nenhuma imagem é gerada.
+  const jobs = async () => (await projeto(page, id)).jobs;
+  await expect.poll(async () => (await jobs()).filter((j) => j.kind === 'sound' && j.status === 'done').length, { timeout: 60_000, intervals: [500] }).toBe(2);
+  expect((await jobs()).some((j) => j.kind === 'preview' || j.kind === 'autopilot')).toBeFalsy();
 });
 
 test('o roteiro tem um pedido à IA que muda a fala e desfaz', async ({ page }) => {

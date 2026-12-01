@@ -1,6 +1,6 @@
 // Vídeo IA nas cenas-chave (aba Cenas): o painel do projeto (cenas marcadas, custo, gerar com confirmação) e o
 // controle de cada cartão de cena (marcar, movimento, duração). Vídeo IA é pago: nada é gerado sem confirmar o custo,
-// e a prévia só usa os clipes que já existem.
+// e o rascunho só usa os clipes que já existem.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Clapperboard, Film, Sparkles, X } from 'lucide-react';
@@ -90,8 +90,8 @@ export const VideoClipsPanel: React.FC<{ projectId: string; disabled?: boolean; 
         </Badge>
       </div>
       <p className="text-[13px] text-muted">
-        A imagem da cena vira o primeiro quadro de um clipe curto. É pago por segundo, então fica para poucos momentos. A prévia e o
-        vídeo final só usam os clipes já gerados; sem clipe, a cena mostra a imagem com movimento de câmera.
+        A imagem da cena vira o primeiro quadro de um clipe curto. É pago por segundo, então fica para poucos momentos. O vídeo só
+        usa os clipes já gerados; sem clipe, a cena mostra a imagem com movimento de câmera.
       </p>
       {marked.length ? (
         <ul className="flex flex-col gap-1.5">

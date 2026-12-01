@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, FileText, Film, Images, LayoutGrid, MonitorPlay, Play, RotateCw, Settings, TriangleAlert, Upload, Wand2, X } from 'lucide-react';
+import { Check, FileText, Images, LayoutGrid, Play, RotateCw, Settings, TriangleAlert, Upload, Wand2, X } from 'lucide-react';
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { api, type Job, type ProjectDetail } from '../../../api';
@@ -7,7 +7,6 @@ import { readinessOf, useProviders } from '../../../shell/data';
 import { Button, buttonClass, ErrorBox, formatRelative, ProgressBar, Stepper } from '../../../ui';
 import type { ProjectTab } from '../types';
 import {
-  awaitingScenes,
   errorFirstLine,
   failureHint,
   failureTitle,
@@ -37,7 +36,7 @@ const JobProgress: React.FC<{ job: Job }> = ({ job }) => {
   const j = live.data ?? job;
   const kind = JOB_TEXT[j.kind] ?? 'Tarefa';
   const queued = j.status === 'queued';
-  const pct = Math.round(j.progress * 100);
+  const pct = Math.floor(j.progress * 100);
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -60,9 +59,8 @@ const JobProgress: React.FC<{ job: Job }> = ({ job }) => {
  * A aba aberta é a dona desta ação (mostra o botão principal com o contexto dela)? Então a faixa "Próximo passo"
  * omite o botão: uma ação, um lugar, um primário. Regra única, usada pela faixa e pelas abas.
  *  - Roteiro: gerar e aprovar o roteiro;
- *  - Cenas: aprovar as cenas (painel da curadoria) e gerar a prévia;
- *  - Prévia: gerar e aprovar a prévia;
- *  - Vídeo e publicação: ir para a publicação.
+ *  - Cenas: gerar as imagens e criar o vídeo;
+ *  - Vídeo e publicação: ir para a publicação e, com o vídeo por fazer, o caminho até as cenas.
  */
 export const tabOwnsAction = (action: NextAction, tab: ProjectTab): boolean => {
   switch (tab) {
@@ -71,26 +69,24 @@ export const tabOwnsAction = (action: NextAction, tab: ProjectTab): boolean => {
     case 'script':
       return action.kind === 'generate_script' || action.kind === 'approve_script';
     case 'scenes':
-      return action.kind === 'preview' || action.kind === 'approve_scenes';
-    case 'preview':
-      return action.kind === 'preview' || action.kind === 'approve_preview';
+      return action.kind === 'scenes';
     case 'output':
-      // A aba de vídeo tem o próprio botão de renderizar: a faixa não repete a ação aqui.
-      return action.kind === 'publish' || action.kind === 'render';
+      // A aba de vídeo tem o próprio botão (criar de novo, ou ir para as cenas): a faixa não repete a ação aqui.
+      return action.kind === 'publish' || action.kind === 'scenes';
     default:
       return false;
   }
 };
 
 /**
- * A aba aberta tem agora um primário próprio, de outra ação (salvar o roteiro editado, gerar a prévia depois de
+ * A aba aberta tem agora um primário próprio, de outra ação (salvar o roteiro editado, ver as cenas depois de
  * voltar uma versão)? Então o botão da faixa fica secundário, para não haver dois âmbares na tela.
  */
 const tabHasOtherPrimary = (tab: ProjectTab, scriptDrafts: number, restoreNotice: boolean) =>
   (tab === 'script' && scriptDrafts > 0) || (tab === 'versions' && restoreNotice);
 
 /** Aviso de cota de voz/imagens esgotada (tentar agora falharia de novo), ou null. Com `voiceMatters` falso
- *  (prévia narrada pela voz local), só a cota de imagens conta. */
+ *  (rascunho narrado pela voz local), só a cota de imagens conta. */
 const useMediaQuotaNote = (voiceMatters = true): string | null => {
   const providers = useProviders();
   const voice = voiceMatters && readinessOf(providers.data, 'tts').quotaExhausted;
@@ -172,7 +168,7 @@ const FailureBody: React.FC<{
   );
 };
 
-/** Banner "Próximo passo": etapa atual, trilha de 5 etapas e uma única ação principal (ou a falha mais recente). */
+/** Banner "Próximo passo": etapa atual, trilha de etapas e uma única ação principal (ou a falha mais recente). */
 export const NextStepBanner: React.FC<{
   detail: ProjectDetail;
   tab: ProjectTab;
@@ -183,8 +179,6 @@ export const NextStepBanner: React.FC<{
   startBusy: boolean;
   approveScript: () => void;
   approveScriptBusy: boolean;
-  approvePreview: () => void;
-  approvePreviewBusy: boolean;
   /** Falha do job mais recente que o usuário ainda não dispensou (ou null). */
   failure: Job | null;
   onRetry: () => void;
@@ -203,26 +197,24 @@ export const NextStepBanner: React.FC<{
   startBusy,
   approveScript,
   approveScriptBusy,
-  approvePreview,
-  approvePreviewBusy,
   failure,
   onRetry,
   retryBusy,
   onDismissFailure,
 }) => {
-  // Cenas esperando a conferência: o título diz quantas imagens a aprovação gera de fato (com o cache).
-  const plan = usePreviewPlan(detail, awaitingScenes(detail));
+  // Cenas por conferir: o título diz quantas imagens faltam de fato (com o cache).
+  const plan = usePreviewPlan(detail, detail.doc.scenes.length > 0);
   const step = nextStep(detail, { showFailure: Boolean(failure), plannedImages: plan.data?.images_missing.length });
   // Mostra também a busca de mídia por trás (media_find), que não trava nada.
   const active = detail.jobs.filter(isActive);
   const { action } = step;
   const toFinal = detail.project.settings.gates?.preview === false;
-  // Com a parada das cenas, aprovar o roteiro ou continuar só cria as cenas (as imagens esperam a conferência).
+  // Com a parada das cenas, aprovar o roteiro ou continuar só cria as cenas (as imagens esperam o usuário).
   const stopAtScenes = gatesOf(detail).storyboard;
   const owned = tabOwnsAction(action, tab);
   const main = tabHasOtherPrimary(tab, scriptDrafts, restoreNotice) ? 'secondary' : 'primary';
   const showFailure = failure && !active.length ? failure : null;
-  // Prévia com a voz local: a cota da voz de API não impede tentar de novo.
+  // Rascunho com a voz local: a cota da voz de API não impede tentar de novo.
   const localPreview = detail.style?.voice.preview?.local ?? true;
   const quotaNote = useMediaQuotaNote(!(localPreview && showFailure?.kind === 'preview'));
 
@@ -257,7 +249,7 @@ export const NextStepBanner: React.FC<{
       const blocked = scriptDrafts > 0;
       primary = (
         <Button variant={main} icon={Check} busy={approveScriptBusy} disabled={blocked} onClick={approveScript}>
-          {stopAtScenes ? 'Aprovar e criar as cenas' : toFinal ? 'Aprovar e gerar o vídeo' : 'Aprovar e gerar a prévia'}
+          {stopAtScenes || !toFinal ? 'Aprovar e criar as cenas' : 'Aprovar e gerar o vídeo'}
         </Button>
       );
       if (tab !== 'script') {
@@ -274,56 +266,18 @@ export const NextStepBanner: React.FC<{
     case 'continue':
       primary = (
         <Button variant={main} icon={Play} busy={startBusy} onClick={() => startJob('autopilot')}>
-          {stopAtScenes ? 'Continuar: criar as cenas' : toFinal ? 'Continuar: cenas, prévia e vídeo' : 'Continuar: cenas e prévia'}
+          {stopAtScenes ? 'Continuar: criar as cenas' : toFinal ? 'Continuar: cenas e vídeo' : 'Continuar: cenas e imagens'}
         </Button>
       );
       usesMedia = !stopAtScenes;
       break;
-    case 'approve_scenes':
-      // Fora da aba Cenas, só leva até lá: aprovar sem ver as cenas desfaria o sentido da parada.
+    case 'scenes':
+      // Fora da aba Cenas, só leva até lá: gastar imagem ou voz sem ver as cenas desfaria o sentido da conferência.
       primary = (
         <Button variant={main} icon={LayoutGrid} onClick={() => goTo('scenes')}>
           Conferir as cenas
         </Button>
       );
-      break;
-    case 'preview':
-      primary = (
-        <Button variant={main} icon={MonitorPlay} busy={startBusy} onClick={() => startJob('preview')}>
-          Gerar prévia
-        </Button>
-      );
-      if (tab !== 'scenes') {
-        secondary = (
-          <Button variant="ghost" icon={LayoutGrid} onClick={() => goTo('scenes')}>
-            Revisar cenas
-          </Button>
-        );
-      }
-      usesMedia = true;
-      break;
-    case 'approve_preview':
-      primary = (
-        <Button variant={main} icon={Check} busy={approvePreviewBusy} onClick={approvePreview}>
-          Aprovar prévia e renderizar
-        </Button>
-      );
-      if (tab !== 'preview') {
-        secondary = (
-          <Button variant="ghost" icon={MonitorPlay} onClick={() => goTo('preview')}>
-            Abrir prévia
-          </Button>
-        );
-      }
-      usesMedia = true;
-      break;
-    case 'render':
-      primary = (
-        <Button variant={main} icon={Film} busy={startBusy} onClick={() => startJob('render')}>
-          Renderizar vídeo final
-        </Button>
-      );
-      usesMedia = true;
       break;
     case 'publish':
       primary = (
@@ -362,9 +316,10 @@ export const NextStepBanner: React.FC<{
   if (simple) {
     // O pedido à IA mostra o próprio andamento na aba Cenas; o som de rascunho nem precisa aparecer.
     const jobs = active.filter((j) => j.kind !== 'sound' && !(j.kind === 'scene_ai' && tab === 'scenes'));
-    // A falha do pedido à IA aparece na caixa do pedido (abas Cenas e Prévia), com o motivo.
-    const failed = showFailure && !(showFailure.kind === 'scene_ai' && (tab === 'scenes' || tab === 'preview')) ? showFailure : null;
-    if (!failed && !jobs.length && (!primary || action.kind === 'job')) return null;
+    // A falha do pedido à IA aparece na caixa do pedido (aba Cenas), com o motivo.
+    const failed = showFailure && !(showFailure.kind === 'scene_ai' && tab === 'scenes') ? showFailure : null;
+    // As cenas têm o próximo passo no rodapé delas: a faixa aqui só empurraria o vídeo para baixo.
+    if (!failed && !jobs.length && (tab === 'scenes' || !primary || action.kind === 'job')) return null;
     return (
       <section aria-labelledby="proximo-passo-titulo" className={`mb-4 rounded-xl border border-l-4 border-line bg-card px-4 py-3 ${accent}`}>
         {failed ? (
@@ -410,7 +365,7 @@ export const NextStepBanner: React.FC<{
         <FailureBody
           job={showFailure}
           quotaNote={quotaNote}
-          // Se a aba aberta já tem o primário (ex.: Gerar prévia em Cenas), Tentar de novo fica secundário.
+          // Se a aba aberta já tem o primário (ex.: Criar vídeo em Cenas), Tentar de novo fica secundário.
           retryVariant={owned || main === 'secondary' ? 'secondary' : 'primary'}
           onRetry={onRetry}
           retryBusy={retryBusy}

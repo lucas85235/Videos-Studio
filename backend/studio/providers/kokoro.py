@@ -166,7 +166,7 @@ class KokoroTTS(TTSProvider):
         deterministic=True,
         spoken_text=True,
         cost_note="Grátis e sem cota: roda no seu computador",
-        notes="Usada nas prévias para você conferir o conteúdo sem gastar a cota das vozes de API. Português, inglês, "
+        notes="Usada no rascunho para você conferir o conteúdo sem gastar a cota das vozes de API. Português, inglês, "
         f"espanhol, francês, italiano e hindi. Modelo de {MODEL_MB} MB, baixado na primeira vez (licença Apache-2.0).",
     )
 
@@ -180,7 +180,7 @@ class KokoroTTS(TTSProvider):
         except ImportError:
             return False, "pacote kokoro-onnx não instalado (rode scripts\\setup.ps1)"
         if not model_ready():
-            return True, f"ok (o modelo de {MODEL_MB} MB será baixado na primeira prévia)"
+            return True, f"ok (o modelo de {MODEL_MB} MB será baixado na primeira narração de rascunho)"
         return True, "ok"
 
     def voices(self, lang: str) -> list[VoiceOption]:

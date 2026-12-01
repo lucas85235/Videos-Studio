@@ -1,4 +1,4 @@
-// Peças compartilhadas pelas abas Prévia e Vídeo e publicação.
+// Peças compartilhadas pelas abas Cenas e Vídeo e pela Timeline.
 import { useQuery } from "@tanstack/react-query";
 import {
   Check,
@@ -17,7 +17,6 @@ import {
   type ProjectDetail,
   type ProjectDoc,
   toLocalInput,
-  type Version,
 } from "../../../api";
 import { langLabel } from "../../../labels";
 import { Button, formatMoney, ProgressBar } from "../../../ui";
@@ -26,7 +25,7 @@ import { Button, formatMoney, ProgressBar } from "../../../ui";
 /* Idioma compartilhado (?idioma=)                                      */
 /* ------------------------------------------------------------------ */
 
-/** Idioma das abas Prévia e Vídeo: fica na URL (?idioma=), preservando as outras chaves (?aba=…). */
+/** Idioma das abas Cenas e Vídeo: fica na URL (?idioma=), preservando as outras chaves (?aba=…). */
 export const useDeliveryLang = (
   doc: ProjectDoc,
 ): [string, (lang: string) => void] => {
@@ -109,7 +108,7 @@ const hashString = (s: string) => {
  * resultado. Os arquivos de saída têm caminho fixo (timeline.json, <titulo>.mp4, thumbnail.jpg), então o
  * token entra na chave das consultas e como ?b= nas URLs para o navegador não mostrar a versão antiga.
  */
-/** O job mexeu na principal? Um `ab_build` só dos ramos (`branches` sem "main") não regrava a prévia dela. */
+/** O job mexeu na principal? Um `ab_build` só dos ramos (`branches` sem "main") não regrava o rascunho dela. */
 export const buildsMain = (job: Job) => {
   if (job.kind !== "ab_build") return true;
   const branches = job.payload?.branches;
@@ -445,18 +444,9 @@ export const CopyButton: React.FC<{
 /** Mensagem da versão criada ao salvar título/descrição à mão. */
 export const METADATA_EDIT_MESSAGE = "Título e descrição editados";
 
-/** Versões que não mudam a imagem nem o som (não deixam a prévia desatualizada). */
-export const NON_VISUAL_VERSION_MESSAGES = new Set([
-  "Prévia aprovada",
-  "Roteiro aprovado",
-  "Cenas aprovadas",
-  "Metadados (título, descrição, tags)",
-  METADATA_EDIT_MESSAGE,
-]);
-
 /**
  * Um único aviso do navegador ao recarregar ou fechar a janela quando há rascunho destas abas (título e
- * descrição, instrução ou proposta da prévia): os rascunhos sobrevivem à navegação dentro do app.
+ * descrição, instrução ou proposta da edição): os rascunhos sobrevivem à navegação dentro do app.
  */
 const unloadChecks = new Set<() => boolean>();
 export const guardUnload = (check: () => boolean) => {
@@ -481,27 +471,13 @@ export const isFutureLocal = (value: string) => {
 };
 
 /* ------------------------------------------------------------------ */
-/* Estado da prévia e do vídeo final (mesma regra nas duas abas)        */
+/* Builds                                                               */
 /* ------------------------------------------------------------------ */
 
-/**
- * Dispensar ou editar a sugestão de mídia real (routes_media.py) não muda o vídeo: só a mídia anexada muda. O motivo
- * da imagem de IA (set_ai_reason) também não.
- */
-const REAL_HINT_VERSION = /: (sugestão de mídia real (dispensada|editada)|motivo da IA (editado|removido))$/;
-
-const isVisualVersion = (v: Version) =>
-  !NON_VISUAL_VERSION_MESSAGES.has(v.message) && !REAL_HINT_VERSION.test(v.message);
 const parseTime = (iso: string | null | undefined) => (iso ? Date.parse(iso) : NaN);
 
-/** Jobs que regravam o timeline.json da prévia. */
+/** Jobs que regravam o timeline.json do projeto. */
 export const TIMELINE_JOB_KINDS = ["preview", "autopilot", "render", "ab_build"];
-
-/** Versão da linha principal (A)? As versões dos ramos A/B ("b", "c"...) não mudam a prévia nem o vídeo da principal. */
-export const isMainVersion = (v: Version) => !v.branch || v.branch === "main";
-
-/** Só as versões da linha principal. */
-export const mainVersions = (versions: Version[]) => versions.filter(isMainVersion);
 
 /** Job concluído mais recente de um dos tipos. */
 export const lastDoneJob = (
@@ -520,69 +496,15 @@ export const lastDoneJob = (
     )
     .sort((a, b) => parseTime(b.finished_at) - parseTime(a.finished_at))[0];
 
-/** Há versão que muda imagem ou som criada depois deste momento? */
-const visualChangeSince = (detail: ProjectDetail, since: number) =>
-  Number.isFinite(since) &&
-  detail.versions.some(
-    (v) => isMainVersion(v) && isVisualVersion(v) && parseTime(v.created_at) > since,
-  );
-
 /**
- * Prévia desatualizada e aprovada.
- * - Desatualizada: há versão que muda imagem ou som depois da prévia (pela versão do timeline, quando
- *   carregado; senão pelo início do último job que montou a prévia).
- * - Aprovada: `preview_approved`, sem mudanças pendentes e a última "Prévia aprovada" vem depois da última
- *   versão visual (salvar o título durante o render não desfaz a aprovação).
+ * Jobs que geram o vídeo final: o render, e o piloto automático quando ele segue até lá (sem a parada, ou mandado pelo
+ * "Criar vídeo" com tradução por fazer).
  */
-export const previewApproval = (
-  detail: ProjectDetail,
-  timelineVersion?: number,
-): { stale: boolean; approved: boolean } => {
-  // Versões dos ramos A/B não mexem na prévia da principal (a numeração é a mesma, mas a linha é outra).
-  const versions = mainVersions(detail.versions);
-  const hasPreview = Boolean(detail.outputs.preview);
-  let stale = false;
-  if (timelineVersion != null) {
-    const newer = versions.filter((v) => v.number > timelineVersion);
-    // A lista vem cortada (últimas versões): se ela não alcança a versão da prévia, pode faltar mudança no meio.
-    const oldest = detail.versions.reduce((m, v) => Math.min(m, v.number), Infinity);
-    const unlisted =
-      detail.project.current_version > timelineVersion && oldest > timelineVersion + 1;
-    stale = newer.some(isVisualVersion) || unlisted;
-  } else if (hasPreview) {
-    const last = lastDoneJob(detail, TIMELINE_JOB_KINDS);
-    stale = Boolean(
-      last && visualChangeSince(detail, parseTime(last.started_at ?? last.finished_at)),
-    );
-  }
-  const numbers = (list: Version[]) =>
-    list.reduce((m, v) => Math.max(m, v.number), -1);
-  const lastVisual = numbers(versions.filter(isVisualVersion));
-  const lastApproval = numbers(
-    versions.filter((v) => v.message === "Prévia aprovada"),
-  );
-  // A lista vem cortada (últimas versões): sem aprovação nem mudança visual nela, vale o campo do projeto.
-  const approvalInWindow =
-    lastApproval > lastVisual || (lastApproval < 0 && lastVisual < 0);
-  const approved =
-    hasPreview && detail.doc.preview_approved && !stale && approvalInWindow;
-  return { stale, approved };
-};
-
-/** Último job que gerou o vídeo final (render; o piloto automático só conta quando renderiza direto). */
 export const finalJobKinds = (detail: ProjectDetail) =>
-  detail.project.settings.gates?.preview === false
+  detail.project.settings.gates?.preview === false ||
+  detail.jobs.some((j) => j.kind === "autopilot" && j.payload?.finish === true)
     ? ["render", "autopilot"]
     : ["render"];
-
-/** O vídeo final ficou para trás: há mudança de imagem ou som depois do início do último render. */
-export const isFinalStale = (detail: ProjectDetail) => {
-  if (!detail.outputs.final) return false;
-  const last = lastDoneJob(detail, finalJobKinds(detail));
-  return Boolean(
-    last && visualChangeSince(detail, parseTime(last.started_at ?? last.finished_at)),
-  );
-};
 
 /** Token só do manifesto de artefatos (muda quando o conteúdo muda); o fim do job é a reserva. */
 export const artifactsToken = (

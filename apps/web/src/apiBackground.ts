@@ -28,7 +28,7 @@ export type ProjectBackground = {
   channel_files: BackgroundFile[];
 };
 
-/** Resposta das gravações no projeto: cada uma é uma versão nova do documento (a prévia não é refeita sozinha). */
+/** Resposta das gravações no projeto: cada uma é uma versão nova do documento (nenhuma imagem é gerada). */
 export type ProjectBackgroundSaved = ProjectBackground & { version: number; job: Job | null; notice: string | null };
 
 /** GET /api/channels/:id/background */

@@ -590,7 +590,7 @@ const ComparePanel: React.FC<{ detail: ProjectDetail; branch: AbBranch; lang: st
     onSuccess: async (r) => {
       setPicked(new Set());
       await refresh();
-      toast({ tone: 'good', title: `Partes da ${L} levadas para a A (v${r.version})`, description: 'Gere a prévia de novo para ver o resultado.' });
+      toast({ tone: 'good', title: `Partes da ${L} levadas para a A (v${r.version})`, description: 'As cenas já mostram o resultado.' });
     },
   });
 

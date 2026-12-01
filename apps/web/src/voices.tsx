@@ -13,7 +13,7 @@ const GENDER_OPTIONS: { id: Gender; label: string }[] = [
   { id: 'masculina', label: 'Masculinas' },
 ];
 
-/** Para que serve a lista: a voz local da prévia ou as vozes que podem ir para o vídeo final. */
+/** Para que serve a lista: a voz local do rascunho ou as vozes que podem ir para o vídeo final. */
 export type VoicePurpose = 'preview' | 'final';
 
 /** Catálogo de vozes (mesma chave em todos os lugares: o painel e o seletor dividem o cache). */
@@ -26,28 +26,12 @@ export const useVoiceCatalog = (lang: string, opts: { providers?: string[]; purp
   });
 };
 
-/**
- * Lista as vozes dos provedores com um botão para ouvir a amostra. A amostra é gerada pelo provedor na primeira
- * vez (um pedido da cota, exceto na voz local) e fica guardada. Com `onChange`, clicar no nome escolhe a voz.
- */
-export const VoicePicker: React.FC<{
-  lang: string;
-  providers?: string[];
-  purpose?: VoicePurpose;
-  value?: VoiceChoice | null;
-  onChange?: (choice: VoiceChoice) => void;
-  /** Voz padrão do estilo, marcada na lista. */
-  defaultVoice?: string | null;
-  disabled?: boolean;
-}> = ({ lang, providers, purpose, value, onChange, defaultVoice, disabled }) => {
+/** Ouvir a amostra de uma voz (uma por vez). Na primeira vez o provedor gera a amostra, e ela fica guardada. */
+export const useVoiceSample = (lang: string) => {
   const client = useQueryClient();
-  const catalog = useVoiceCatalog(lang, { providers, purpose });
   const audio = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState<string | null>(null);
   const [playError, setPlayError] = useState<string | null>(null);
-  const [gender, setGender] = useState<Gender>('todas');
-  // Mesma consulta da barra lateral (cache compartilhado): avisa antes de "Ouvir" falhar por falta de cota.
-  const providerList = useProviders();
 
   useEffect(() => () => audio.current?.pause(), []);
 
@@ -83,6 +67,30 @@ export const VoicePicker: React.FC<{
     else sample.mutate({ provider, voice }, { onSuccess: (data, v) => playUrl(`${v.provider}:${v.voice}`, data.url) });
   };
 
+  const loading = (provider: string, voice: string) => sample.isPending && sample.variables?.provider === provider && sample.variables?.voice === voice;
+  return { playing, playError, closeError: () => setPlayError(null), sample, listen, loading };
+};
+
+/**
+ * Lista as vozes dos provedores com um botão para ouvir a amostra. A amostra é gerada pelo provedor na primeira
+ * vez (um pedido da cota, exceto na voz local) e fica guardada. Com `onChange`, clicar no nome escolhe a voz.
+ */
+export const VoicePicker: React.FC<{
+  lang: string;
+  providers?: string[];
+  purpose?: VoicePurpose;
+  value?: VoiceChoice | null;
+  onChange?: (choice: VoiceChoice) => void;
+  /** Voz padrão do estilo, marcada na lista. */
+  defaultVoice?: string | null;
+  disabled?: boolean;
+}> = ({ lang, providers, purpose, value, onChange, defaultVoice, disabled }) => {
+  const catalog = useVoiceCatalog(lang, { providers, purpose });
+  const { playing, playError, closeError, sample, listen, loading: sampling } = useVoiceSample(lang);
+  const [gender, setGender] = useState<Gender>('todas');
+  // Mesma consulta da barra lateral (cache compartilhado): avisa antes de "Ouvir" falhar por falta de cota.
+  const providerList = useProviders();
+
   if (catalog.isLoading) return <Loading label="Carregando vozes…" />;
   if (catalog.error) {
     return <ErrorBox error={catalog.error} title="Não foi possível carregar as vozes" onRetry={() => catalog.refetch()} />;
@@ -95,7 +103,7 @@ export const VoicePicker: React.FC<{
   const quotaOut = (id: string) => Boolean(providerList.data?.some((p) => p.id === id && p.quota_exhausted_today));
 
   return (
-    // @container: as colunas da grade seguem a largura do seletor (painel da prévia, Novo projeto, Configurações), não a da janela.
+    // @container: as colunas da grade seguem a largura do seletor (janela da voz, Novo projeto, Configurações), não a da janela.
     <div className="@container flex flex-col gap-3 text-[13px]">
       {hasGender ? <SegmentedControl label="Filtrar vozes por gênero" size="sm" options={GENDER_OPTIONS} value={gender} onChange={setGender} /> : null}
       {anyMissingSample ? (
@@ -132,7 +140,7 @@ export const VoicePicker: React.FC<{
                   {voices.map((v) => {
                     const id = `${g.id}:${v.id}`;
                     const selected = value ? value.provider === g.id && value.voice === v.id : false;
-                    const loading = sample.isPending && sample.variables?.provider === g.id && sample.variables?.voice === v.id;
+                    const loading = sampling(g.id, v.id);
                     const isPlaying = playing === id;
                     const details = [v.tone, v.gender].filter(Boolean).join(', ');
                     const listenLabel = isPlaying
@@ -204,7 +212,7 @@ export const VoicePicker: React.FC<{
         );
       })}
       <ErrorBox error={sample.error} title="Não foi possível gerar a amostra" onClose={() => sample.reset()} />
-      <ErrorBox error={playError} title="Falha ao tocar" onClose={() => setPlayError(null)} />
+      <ErrorBox error={playError} title="Falha ao tocar" onClose={closeError} />
     </div>
   );
 };

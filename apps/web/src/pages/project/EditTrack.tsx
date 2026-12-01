@@ -1,7 +1,7 @@
-// Trilha de edição (ADR 0004 §3.11), no painel "Cortes" da Prévia: o índice "cara de IA" (EditScore), o botão
+// Trilha de edição (ADR 0004 §3.11), no painel "Cortes" das cenas: o índice "cara de IA" (EditScore), o botão
 // "Reeditar" com intensidade e, por cena, os subplanos e eventos que o editor automático pôs, com travar, apagar e
-// mover o gatilho para outra palavra. Tudo grava pelas rotas de `routes_edit.py`; a prévia precisa ser gerada de novo
-// para mostrar a mudança. Apagar é definitivo: o evento apagado fica guardado como do usuário (`params.off`), e o
+// mover o gatilho para outra palavra. Tudo grava pelas rotas de `routes_edit.py`, e o vídeo das cenas já mostra.
+// Apagar é definitivo: o evento apagado fica guardado como do usuário (`params.off`), e o
 // "Reeditar" não põe outro do mesmo tipo ali; o plano apagado deixa os outros planos da cena como seus.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, Lock, LockOpen, RotateCcw, Trash2, Wand2 } from 'lucide-react';
@@ -242,7 +242,7 @@ export const ReeditControl: React.FC<{ projectId: string; current: EditIntensity
         description:
           r.editor === 'off'
             ? 'Ligue em Estilo › Gramática de edição.'
-            : `${r.summary.shots} planos e ${r.summary.fx_total} eventos. Gere a prévia de novo para ver.`,
+            : `${r.summary.shots} planos e ${r.summary.fx_total} eventos.`,
       });
     },
   });
@@ -266,7 +266,7 @@ export const ReeditControl: React.FC<{ projectId: string; current: EditIntensity
   );
 };
 
-/** O painel "Cortes" da Prévia. */
+/** O painel "Cortes" das cenas. */
 export const EditTrackPanel: React.FC<{
   detail: ProjectDetail;
   lang: string;
@@ -345,7 +345,7 @@ export const EditTrackPanel: React.FC<{
         ) : track.data ? (
           <p className="text-[13px] text-subtle">Nenhuma cena com fala.</p>
         ) : null}
-        <p className="text-xs text-subtle">Os tempos são estimados pelo texto; a prévia nova usa a narração de verdade.</p>
+        <p className="text-xs text-subtle">Os tempos desta lista são estimados pelo texto; o vídeo usa a narração de verdade.</p>
       </div>
     </div>
   );

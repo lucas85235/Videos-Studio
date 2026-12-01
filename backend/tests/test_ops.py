@@ -277,10 +277,10 @@ def test_velocity_bottleneck_and_rework(isolated_settings):
     assert preview["n"] == 7 and preview["failures"] == 1 and preview["projects"] == 3
     assert preview["per_project"] == 2.33
     assert rep["total_s"] == 1800 + 420 and rep["failures"] == 1
-    assert rep["rework"] == [{"kind": "preview", "label": "Prévia", "per_project": 2.33, "projects": 3}]
+    assert rep["rework"] == [{"kind": "preview", "label": "Imagens e rascunho", "per_project": 2.33, "projects": 3}]
     assert rep["suggestions"] == [
         "Gargalo: Render final leva 81% do tempo do período (10 min por vez, 3 vezes). Meça uma mudança por vez nele.",
-        "Retrabalho: Prévia roda 2,33 vezes por projeto (3 projetos). Descubra o que faz refazer.",
+        "Retrabalho: Imagens e rascunho roda 2,33 vezes por projeto (3 projetos). Descubra o que faz refazer.",
     ]
 
 

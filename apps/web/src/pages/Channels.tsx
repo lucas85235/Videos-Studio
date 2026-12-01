@@ -505,7 +505,7 @@ const VoiceDefaultField: React.FC<{ lang: string; value: VoiceChoice | null; onC
   return (
     <FieldGroup
       legend="Voz final padrão"
-      hint="O Novo projeto deste canal já vem com esta voz (dá para trocar em cada projeto). A prévia continua com a voz local grátis."
+      hint="O Novo projeto deste canal já vem com esta voz (dá para trocar em cada projeto). O rascunho continua com a voz local grátis."
     >
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <Mic size={16} aria-hidden="true" className="shrink-0 text-muted" />

@@ -1,7 +1,7 @@
 // Vídeo de fundo (gameplay, clipe próprio) que toca mudo e contínuo atrás do texto, da legenda e da narração: o painel
 // do projeto, na aba Cenas, e o painel do canal (página Canais). No projeto o modo pode seguir o canal, e os vídeos do
 // projeto valem mais que os do canal. Os vídeos podem ser enviados aqui ou escolhidos dos Meus vídeos (sem enviar de
-// novo). Cada mudança grava uma versão nova sem refazer a prévia (a próxima já mostra).
+// novo). Cada mudança grava uma versão nova, e as cenas preparam o fundo sozinhas (grátis).
 import { type QueryKey, useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronUp, Film, Gamepad2, Info, RotateCcw, Trash2, Upload, X } from 'lucide-react';
 import React, { useEffect, useId, useRef, useState } from 'react';
@@ -27,7 +27,6 @@ import { videosApi, videosKey, videoUrl } from '../../apiVideos';
 import { Badge, Button, buttonClass, ErrorBox, FieldGroup, formatBytes, IconButton, SegmentedControl, type SegmentOption, Skeleton, useConfirm } from '../../ui';
 import { Sheet } from '../ops/common';
 import { VideoPicker } from '../videos/VideoPicker';
-import { freshness } from './core/model';
 
 /** Escolha do controle de modo no projeto: "channel" é o `mode` null (segue o canal). */
 type Choice = BackgroundMode | 'channel';
@@ -325,7 +324,7 @@ export const BackgroundPanel: React.FC<{ detail: ProjectDetail; disabled?: boole
   const confirm = useConfirm();
   const bodyId = useId();
   const [open, setOpen] = useState(false);
-  /** Quando esta tela gravou a última mudança (a dica some depois de uma prévia mais nova). */
+  /** Quando esta tela gravou a última mudança (a dica some quando o rascunho mais novo sai). */
   const [changedAt, setChangedAt] = useState(0);
   const bg = useBackground<ProjectBackground, ProjectPatch>({
     scope: `projeto:${projectId}`,
@@ -341,7 +340,7 @@ export const BackgroundPanel: React.FC<{ detail: ProjectDetail; disabled?: boole
     remove: (name) => backgroundApi.removeFile(projectId, name),
     onChange: () => {
       setChangedAt(Date.now());
-      // Cada mudança é uma versão nova: a aba Cenas passa a avisar que há mudanças desde a última prévia.
+      // Cada mudança é uma versão nova: o vídeo das cenas prepara o fundo sozinho.
       void client.invalidateQueries({ queryKey: ['project', projectId] });
     },
   });
@@ -375,7 +374,8 @@ export const BackgroundPanel: React.FC<{ detail: ProjectDetail; disabled?: boole
       : []),
     ...MODE_OPTIONS,
   ];
-  const showHint = changedAt > 0 && freshness(detail).lastPreviewAt < changedAt;
+  const ready = detail.jobs.some((j) => (j.kind === 'sound' || j.kind === 'preview') && j.status === 'done' && Date.parse(j.created_at ?? '') > changedAt);
+  const showHint = changedAt > 0 && !ready;
 
   const choose = (next: Choice) => {
     if (next !== choice) bg.save.mutate({ mode: next === 'channel' ? null : next });
@@ -410,7 +410,7 @@ export const BackgroundPanel: React.FC<{ detail: ProjectDetail; disabled?: boole
             {showHint ? (
               <p className="mt-1.5 flex items-center gap-1.5 text-[13px] text-sky-300">
                 <Info size={14} aria-hidden="true" className="shrink-0" />
-                {detail.outputs.preview ? 'Gere a prévia de novo para ver o fundo.' : 'Gere a prévia para ver o fundo.'}
+                O fundo aparece no vídeo das cenas em instantes.
               </p>
             ) : null}
           </div>

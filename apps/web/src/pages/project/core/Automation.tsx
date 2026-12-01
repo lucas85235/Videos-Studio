@@ -2,7 +2,7 @@ import { ArrowRight, Pause, SlidersHorizontal, Wand2 } from 'lucide-react';
 import React from 'react';
 import type { ProjectDetail } from '../../../api';
 import { Button, Checkbox, ErrorBox, Spinner } from '../../../ui';
-import { gatesOf, nextStep, type StepId } from './model';
+import { awaitingScenes, gatesOf, nextStep, type StepId } from './model';
 import { Popover } from './Popover';
 
 /** `storyboard` ausente: vale o salvo no projeto (projeto sem a chave: desligada). */
@@ -20,18 +20,17 @@ export const autopilotBlock = (detail: ProjectDetail, gates: Gates, busy: boolea
   const { doc } = detail;
   const scriptPending = doc.segments.length > 0 && !doc.script_approved && !doc.scenes.length && gates.script;
   if (scriptPending) return 'Aprove o roteiro primeiro: o piloto automático não pula a sua revisão.';
-  // O servidor para nas cenas enquanto elas não forem aprovadas (vale o salvo, não o marcado agora).
-  if (action.kind === 'approve_scenes')
-    return 'Aprove as cenas primeiro (aba Cenas): o piloto automático não pula a sua conferência antes das imagens.';
-  if (action.kind === 'approve_preview' && gates.preview)
-    return 'A prévia está pronta: aprove a prévia primeiro (aba Prévia). O piloto automático não pula a sua revisão.';
+  // O servidor para nas cenas enquanto o usuário não seguir (vale o salvo, não o marcado agora).
+  if (awaitingScenes(detail)) return 'Confira as cenas primeiro (aba Cenas): o piloto automático não pula a sua conferência antes das imagens.';
+  if (action.kind === 'scenes' && gates.preview && detail.outputs.preview)
+    return 'As cenas estão prontas: crie o vídeo na aba Cenas. O piloto automático não pula a sua conferência.';
   return null;
 };
 
 /** O que o botão do piloto faz agora, a partir do próximo passo do projeto. */
 const autopilotLabel = (detail: ProjectDetail, gates: Required<Gates>) => {
   const { action } = nextStep(detail);
-  const afterScript = gates.storyboard ? 'Continuar até as cenas' : gates.preview ? 'Continuar até a prévia' : 'Continuar até o vídeo final';
+  const afterScript = gates.storyboard ? 'Continuar até as cenas' : gates.preview ? 'Continuar até as imagens' : 'Continuar até o vídeo final';
   switch (action.kind) {
     case 'generate_package':
       return 'Gerar título e thumb e parar para escolher';
@@ -40,13 +39,11 @@ const autopilotLabel = (detail: ProjectDetail, gates: Required<Gates>) => {
     case 'approve_script':
     case 'continue':
       return gates.storyboard ? 'Criar as cenas e parar para conferir' : afterScript;
-    case 'approve_preview':
-    case 'render':
     case 'publish':
     case 'done':
       return 'Continuar até o vídeo final';
     default:
-      return gates.preview ? 'Continuar até a prévia' : 'Continuar até o vídeo final';
+      return gates.preview ? 'Gerar as imagens e o rascunho' : 'Continuar até o vídeo final';
   }
 };
 
@@ -120,8 +117,8 @@ export const AutomationMenu: React.FC<{
               onChange={(v) => onGate('storyboard', v)}
             />
             <Checkbox
-              label="Parar para eu revisar a prévia"
-              description="Antes de renderizar o vídeo final."
+              label="Parar antes de criar o vídeo"
+              description="Depois das imagens, antes de gravar a voz do vídeo final."
               checked={gates.preview}
               disabled={gatePending}
               onChange={(v) => onGate('preview', v)}
@@ -146,11 +143,11 @@ export const AutomationMenu: React.FC<{
               </Next>
             ) : null}
             <Next>
-              <PathChip current={isCurrent('preview')}>Prévia</PathChip>
+              <PathChip>Imagens</PathChip>
             </Next>
             {gates.preview ? (
               <Next>
-                <PathChip pause>revisão</PathChip>
+                <PathChip pause>conferência</PathChip>
               </Next>
             ) : null}
             <Next>

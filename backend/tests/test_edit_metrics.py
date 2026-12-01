@@ -237,7 +237,7 @@ def test_route_estimates_without_timeline_and_uses_matching_preview(isolated_set
     # A prévia que bate com as cenas do documento vale mais que a estimativa.
     _write_preview(isolated_settings, doc)
     preview = client.get(f"/api/projects/{doc.id}/edit-metrics").json()
-    assert preview["source"] == "preview" and preview["source_text"] == "Medido na última prévia"
+    assert preview["source"] == "preview" and preview["source_text"] == "Medido no último rascunho"
     assert client.get(f"/api/projects/{doc.id}/edit-metrics", params={"source": "final"}).status_code == 409
     assert client.get("/api/projects/nada/edit-metrics").status_code == 404
 
@@ -338,7 +338,7 @@ def test_cli_reads_without_writing(isolated_settings, capsys):
     before = _digest(isolated_settings.data_dir)
     main(["edit-metrics", "--all"])
     text = capsys.readouterr().out
-    assert doc.id in text and "Cara de IA:" in text and "última prévia" in text
+    assert doc.id in text and "Cara de IA:" in text and "último rascunho" in text
     main(["edit-metrics", doc.id, "--json", "--fonte", "estimate"])
     rows = json.loads(capsys.readouterr().out)
     assert rows[0]["source"] == "estimate" and rows[0]["index"]["score"] > 55

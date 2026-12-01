@@ -1,24 +1,23 @@
-/* Revisão das cenas no modo simples: o vídeo tocando (com som) de um lado, as cenas do outro, uma caixa para pedir
- * mudança à IA e um botão que arruma tudo. O que é técnico (direção de arte, avisos, acervo, cartão por cartão) fica em
- * "Opções avançadas". */
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Check, ImageOff, Images, Lock, MonitorPlay, RotateCw, SquareChartGantt, TriangleAlert, Type } from 'lucide-react';
+/* As cenas são a única tela de revisão do vídeo: ele toca (com som) de um lado, as cenas ficam do outro, com uma caixa
+ * para pedir mudança à IA, um botão que arruma tudo, a voz, a trilha e o "Criar vídeo". O que é técnico (direção de arte,
+ * avisos, acervo, cortes, cartão por cartão) vem embaixo, em "Opções avançadas". */
+import { ImageOff, Images, Lock, RotateCw, SquareChartGantt, TriangleAlert, Type } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api, ApiError, type ProjectDetail } from '../../api';
+import { ApiError, type ProjectDetail } from '../../api';
 import { type EditorScene, type EditorView, thumbUrl } from '../../apiEditor';
-import { Button, buttonClass, ErrorBox, Loading, Skeleton, useConfirm, useToast } from '../../ui';
+import { Button, buttonClass, ErrorBox, Loading, Skeleton, useConfirm } from '../../ui';
 import { useActions } from '../editor/actions';
 import { kindLabel, PROV, secs } from '../editor/model';
 import { Stage } from '../editor/Stage';
 import { EditorProvider, useCurrentSceneId, useEditor, useEditorState, useEditorView } from '../editor/state';
 import { SwapDialogProvider } from '../editor/SwapDialog';
-import { approveKey, useJobStarting, useStartJob } from '../ProjectPage';
-import { useUnsavedCount } from '../project/core/drafts';
-import { awaitingScenes, DIRECTION_MISSING_REASON, directionMissing, DOC_BUSY_REASON, docJobRunning, gatesOf, quotaMinutes, STYLE_MISSING_REASON } from '../project/core/model';
-import { usePreviewPlan } from '../project/core/usePreviewPlan';
+import { useJobStarting, useStartJob } from '../ProjectPage';
+import { DOC_BUSY_REASON, docJobRunning, STYLE_MISSING_REASON } from '../project/core/model';
+import { LangSwitcher, useDeliveryLang } from '../project/delivery/shared';
 import type { ProjectTab } from '../project/types';
 import { AskBox, GapBar } from './AskAi';
+import { CreateButton, SoundRows } from './Finish';
 import { PickMaterial } from './PickMaterial';
 
 const GAP_TEXT = { texto: 'Sem imagem', banco: 'Foto de banco', ia: 'Imagem de IA' } as const;
@@ -50,7 +49,7 @@ const Thumb: React.FC<{ scene: EditorScene; tall: boolean }> = ({ scene, tall })
 const origin = (scene: EditorScene): string => {
   const m = scene.material;
   if (m.type === 'media') return m.video ? `${PROV[m.prov].label} · vídeo` : PROV[m.prov].label;
-  if (m.type === 'ai') return m.missing ? 'IA (gera ao aprovar)' : 'IA';
+  if (m.type === 'ai') return m.missing ? 'IA (falta gerar)' : 'IA';
   if (m.type === 'fixed') return 'Imagem fixa';
   return kindLabel(scene.kind);
 };
@@ -133,32 +132,16 @@ const SceneList: React.FC<{ tall: boolean }> = ({ tall }) => {
 };
 
 /* ------------------------------------------------------------------ */
-/* Rodapé: refazer, Timeline e aprovar                                 */
+/* Rodapé: refazer, Timeline e criar o vídeo                           */
 /* ------------------------------------------------------------------ */
 
-const Footer: React.FC<{ detail: ProjectDetail; busy: boolean; gaps: number; goTo?: (tab: ProjectTab) => void }> = ({ detail, busy, gaps, goTo }) => {
+/** Os caminhos que saem da revisão: refazer tudo ou a edição completa. */
+const SideActions: React.FC<{ detail: ProjectDetail; busy: boolean }> = ({ detail, busy }) => {
   const { doc, style } = detail;
-  const client = useQueryClient();
   const confirm = useConfirm();
-  const { toast } = useToast();
   const startJob = useStartJob(doc.id);
   const starting = useJobStarting(doc.id);
-  const unsaved = useUnsavedCount(doc.id);
-  const awaiting = awaitingScenes(detail);
-  const lost = directionMissing(doc);
-  const toFinal = !gatesOf(detail).preview;
-  const plan = usePreviewPlan(detail);
-  const missing = plan.data?.images_missing.length ?? 0;
-  const approve = useMutation({
-    mutationKey: approveKey(doc.id, 'storyboard'),
-    mutationFn: () => api.post(`/api/projects/${doc.id}/approve`, { stage: 'storyboard', continue_pipeline: true }),
-    onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: ['project', doc.id] });
-      toast({ tone: 'good', title: 'Cenas aprovadas', description: toFinal ? 'Gerando as imagens, a prévia e o vídeo final.' : 'Gerando a prévia.' });
-    },
-  });
   const blocked = !style ? STYLE_MISSING_REASON : docJobRunning(detail) ? DOC_BUSY_REASON : busy || starting ? 'Espere o trabalho em andamento terminar.' : null;
-  const approveBlocked = blocked ?? (lost ? DIRECTION_MISSING_REASON : unsaved.prompts ? 'Há um prompt não salvo nas opções avançadas.' : null);
   const redo = async () => {
     const ok = await confirm({
       title: 'Refazer todas as cenas?',
@@ -167,10 +150,8 @@ const Footer: React.FC<{ detail: ProjectDetail; busy: boolean; gaps: number; goT
     });
     if (ok) startJob.mutate({ kind: 'storyboard' });
   };
-  // Um botão principal por vez: com cena sem imagem, é o "Ajustar tudo".
-  const main = gaps ? 'secondary' : 'primary';
   return (
-    <div className="flex flex-col gap-2">
+    <>
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="ghost" icon={RotateCw} disabled={Boolean(blocked)} title={blocked ?? undefined} busy={startJob.isPending} onClick={() => void redo()}>
           Refazer as cenas
@@ -179,35 +160,9 @@ const Footer: React.FC<{ detail: ProjectDetail; busy: boolean; gaps: number; goT
           <SquareChartGantt size={16} aria-hidden="true" />
           Abrir na Timeline
         </Link>
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-          {awaiting ? (
-            <>
-              {missing ? <span className="text-[13px] text-subtle">{`Gera ${missing === 1 ? '1 imagem' : `${missing} imagens`} de IA (~${quotaMinutes(missing)} min)`}</span> : null}
-              <Button variant={main} icon={Check} busy={approve.isPending} disabled={Boolean(approveBlocked)} title={approveBlocked ?? undefined} onClick={() => approve.mutate()}>
-                Aprovar e gerar a prévia
-              </Button>
-            </>
-          ) : detail.outputs.preview ? (
-            <Button icon={MonitorPlay} onClick={() => goTo?.('preview')}>
-              Ver a prévia
-            </Button>
-          ) : (
-            <Button variant={main} icon={MonitorPlay} busy={startJob.isPending} disabled={Boolean(blocked)} title={blocked ?? undefined} onClick={() => startJob.mutate({ kind: 'preview' })}>
-              Gerar a prévia
-            </Button>
-          )}
-        </div>
       </div>
-      {approveBlocked && approveBlocked !== blocked ? <p className="text-right text-[13px] text-amber-200">{approveBlocked}</p> : null}
-      <ErrorBox
-        error={approve.error ?? startJob.error}
-        title={approve.error ? 'Não foi possível aprovar as cenas' : 'Não foi possível começar'}
-        onClose={() => {
-          approve.reset();
-          startJob.reset();
-        }}
-      />
-    </div>
+      <ErrorBox className="basis-full" error={startJob.error} title="Não foi possível começar" onClose={() => startJob.reset()} />
+    </>
   );
 };
 
@@ -223,21 +178,28 @@ const Ask: React.FC<{ detail: ProjectDetail }> = ({ detail }) => {
   return <AskBox detail={detail} scene={scene ? { id: scene.id, n: scene.n } : null} />;
 };
 
-const Body: React.FC<{ detail: ProjectDetail; busy: boolean; goTo?: (tab: ProjectTab) => void }> = ({ detail, busy, goTo }) => {
+const Body: React.FC<{ detail: ProjectDetail; busy: boolean; lang: string; goTo?: (tab: ProjectTab) => void }> = ({ detail, busy, lang, goTo }) => {
   const { view } = useEditor();
   const tall = view.height > view.width;
+  // A escolha do idioma ocupa uma linha em cima: a revisão cede a altura dela.
+  const height = detail.doc.languages.length > 1 ? 'lg:h-[calc(100dvh-15.75rem)]' : 'lg:h-[calc(100dvh-12.5rem)]';
   return (
-    // Numa tela de computador cabe tudo sem rolar a página: o vídeo de um lado, as cenas e o aprovar do outro. No vídeo
+    // Numa tela de computador cabe tudo sem rolar a página: o vídeo de um lado, as cenas e o criar do outro. No vídeo
     // deitado sobra espaço embaixo do player: o pedido fica lá e a lista de cenas ganha a altura toda.
     <section
       aria-label="Revisão das cenas"
-      className={`grid gap-4 lg:h-[calc(100dvh-12.5rem)] lg:min-h-[540px] ${tall ? 'lg:grid-cols-[minmax(300px,400px)_minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,1.3fr)_minmax(380px,1fr)]'}`}
+      className={`grid gap-4 ${height} lg:min-h-[540px] ${tall ? 'lg:grid-cols-[minmax(300px,400px)_minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,1.3fr)_minmax(380px,1fr)]'}`}
     >
       <div className={`flex min-h-0 flex-col gap-3 ${tall ? '' : 'lg:overflow-y-auto'}`}>
-        <div className={`flex min-h-0 flex-col overflow-hidden rounded-xl border border-line bg-black [&>section]:flex-1 ${tall ? 'flex-1 max-lg:h-[64vh]' : 'shrink-0 max-lg:aspect-video max-lg:min-h-72 lg:aspect-[16/10.4] lg:w-full'}`}>
+        <div className={`flex min-h-0 flex-col overflow-hidden rounded-xl border border-line bg-black [&>section]:flex-1 ${tall ? 'flex-1 max-lg:h-[64vh] max-lg:flex-none' : 'shrink-0 max-lg:aspect-video max-lg:min-h-72 lg:aspect-[16/10.4] lg:w-full'}`}>
           <Stage />
         </div>
-        {tall ? null : <Ask detail={detail} />}
+        {tall ? null : (
+          <>
+            <Ask detail={detail} />
+            <SideActions detail={detail} busy={busy} />
+          </>
+        )}
       </div>
       <div className="flex min-h-0 flex-col gap-3">
         {tall ? <Ask detail={detail} /> : null}
@@ -245,33 +207,67 @@ const Body: React.FC<{ detail: ProjectDetail; busy: boolean; goTo?: (tab: Projec
         <div className="min-h-0 flex-1 rounded-xl border border-line bg-card p-1.5 max-lg:h-[60vh]">
           <SceneList tall={tall} />
         </div>
-        <Footer detail={detail} busy={busy} gaps={view.scenes.filter((s) => s.gap).length} goTo={goTo} />
+        <SoundRows detail={detail} busy={busy} lang={lang} />
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          {tall ? <SideActions detail={detail} busy={busy} /> : null}
+          <div className="ml-auto flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-3 gap-y-2 max-sm:basis-full">
+            {/* Um botão principal por vez: com cena sem imagem, é o "Ajustar tudo". */}
+            <CreateButton detail={detail} busy={busy} lang={lang} quiet={view.scenes.some((s) => s.gap)} goTo={goTo} />
+          </div>
+        </div>
       </div>
     </section>
   );
 };
 
-const Loaded: React.FC<{ detail: ProjectDetail; view: EditorView; lang: string; fresh: boolean; busy: boolean; goTo?: (tab: ProjectTab) => void }> = ({ detail, view, lang, fresh, busy, goTo }) => {
-  const editor = useEditorState(detail.doc.id, lang, () => undefined, detail, view, fresh);
+type Props = {
+  detail: ProjectDetail;
+  busy: boolean;
+  goTo?: (tab: ProjectTab) => void;
+  /** O que vem embaixo da revisão. `ready`: o vídeo está na tela (as ferramentas que andam junto com ele funcionam). */
+  more?: (ready: boolean, lang: string) => React.ReactNode;
+};
+
+const Loaded: React.FC<Props & { view: EditorView; lang: string; setLang: (lang: string) => void; fresh: boolean }> = ({ detail, view, lang, setLang, fresh, busy, goTo, more }) => {
+  const editor = useEditorState(detail.doc.id, lang, setLang, detail, view, fresh);
   return (
     <EditorProvider value={editor}>
       <SwapDialogProvider>
-        <Body detail={detail} busy={busy} goTo={goTo} />
+        <Body detail={detail} busy={busy} lang={lang} goTo={goTo} />
+        {more?.(true, lang)}
       </SwapDialogProvider>
     </EditorProvider>
   );
 };
 
-export const SceneReview: React.FC<{ detail: ProjectDetail; busy: boolean; goTo?: (tab: ProjectTab) => void }> = ({ detail, busy, goTo }) => {
-  const { view, lang, fresh } = useEditorView(detail.doc.id, null);
-  if (view.data && lang) return <Loaded key={`${detail.doc.id}-${lang}`} detail={detail} view={view.data} lang={lang} fresh={fresh} busy={busy} goTo={goTo} />;
-  if (view.error)
-    return <ErrorBox error={view.error} title={view.error instanceof ApiError && view.error.status === 409 ? 'Ainda não dá para mostrar as cenas' : 'Não foi possível abrir as cenas'} onRetry={() => void view.refetch()} />;
+export const SceneReview: React.FC<Props> = (props) => {
+  const { detail, more } = props;
+  const [wanted, setLang] = useDeliveryLang(detail.doc);
+  const { view, lang, fresh } = useEditorView(detail.doc.id, wanted);
+  // Fica fora da tela carregada: um idioma que não abre (tradução por fazer) não pode prender o usuário nele.
+  const switcher =
+    detail.doc.languages.length > 1 ? (
+      <div className="flex">
+        <LangSwitcher languages={detail.doc.languages} value={wanted} onChange={setLang} />
+      </div>
+    ) : null;
   return (
-    <div className="flex flex-col gap-3">
-      <Loading label="Abrindo as cenas…" className="sr-only" />
-      <Skeleton className="h-12 rounded-xl" />
-      <Skeleton className="h-96 rounded-xl" />
+    <div className="flex flex-col gap-4">
+      {switcher}
+      {view.data && lang ? (
+        <Loaded key={`${detail.doc.id}-${lang}`} {...props} view={view.data} lang={lang} setLang={setLang} fresh={fresh} />
+      ) : view.error ? (
+        <>
+          <ErrorBox error={view.error} title={view.error instanceof ApiError && view.error.status === 409 ? 'Ainda não dá para mostrar as cenas' : 'Não foi possível abrir as cenas'} onRetry={() => void view.refetch()} />
+          {more?.(false, wanted)}
+        </>
+      ) : (
+        <>
+          <Loading label="Abrindo as cenas…" className="sr-only" />
+          <Skeleton className="h-12 rounded-xl" />
+          <Skeleton className="h-96 rounded-xl" />
+        </>
+      )}
     </div>
   );
 };

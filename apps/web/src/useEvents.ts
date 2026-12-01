@@ -61,8 +61,16 @@ const firstLine = (text: string | null | undefined, max = 180) => {
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 };
 
+/** O piloto para em cada conferência: o aviso diz em qual, e não só que ele acabou. */
+const STOPPED_LABELS: Record<string, string> = {
+  package: 'Título e thumb para escolher',
+  script: 'Roteiro pronto para revisar',
+  storyboard: 'Cenas prontas para conferir',
+  preview: 'Imagens prontas: confira e crie o vídeo',
+};
+
 const jobToast = (client: QueryClient, job: Job): ToastOptions | null => {
-  // Trabalho que a própria tela começou e acompanha (a prévia que a Timeline refaz sozinha): só a falha avisa.
+  // Trabalho que a própria tela começou e acompanha (o rascunho que a Timeline refaz sozinha): só a falha avisa.
   if (job.status === 'done' && job.payload?.quiet === true) return null;
   // O som de rascunho é de fundo: sem ele o vídeo toca mudo e a própria tela diz.
   if (job.kind === 'sound') return null;
@@ -116,6 +124,11 @@ const jobToast = (client: QueryClient, job: Job): ToastOptions | null => {
       action: window.location.pathname === '/videos' ? undefined : { label: 'Ver meus vídeos', to: '/videos' },
     };
   }
+  if (job.status === 'done' && job.kind === 'autopilot') {
+    const { stopped_at: at, steps } = (job.result ?? {}) as { stopped_at?: string | null; steps?: string[] };
+    const ready = !at && steps?.includes('render');
+    return { tone: 'good', title: at ? (STOPPED_LABELS[at] ?? JOB_DONE_LABELS.autopilot) : ready ? 'Vídeo pronto' : JOB_DONE_LABELS.autopilot, description: title ?? undefined, action };
+  }
   if (job.status === 'done') {
     return { tone: 'good', title: JOB_DONE_LABELS[job.kind] ?? `${kind}: concluído`, description: title ?? undefined, action };
   }
@@ -154,7 +167,7 @@ export const useBackendEvents = () => {
         else if (key === '__agenda') client.invalidateQueries({ queryKey: ['agenda'] });
         else {
           client.invalidateQueries({ queryKey: ['project', key] });
-          // A conta da próxima prévia (imagens que faltam) muda quando um job grava imagens, sem versão nova.
+          // A conta do que falta (imagens, narração) muda quando um job grava, sem versão nova.
           client.invalidateQueries({ queryKey: ['plan', key] });
         }
       }

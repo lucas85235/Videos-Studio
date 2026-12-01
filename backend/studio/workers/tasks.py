@@ -29,6 +29,7 @@ from studio.workers.pipeline import (
     video_clips,
 )
 from studio.workers.pipeline.build import BuildCancelled, Builder
+from studio.workers.pipeline.build import plan as build_plan
 from studio.workers.pipeline.storyboard_check import Issue
 
 log = logging.getLogger(__name__)
@@ -904,7 +905,7 @@ def _auto_fix(ctx: JobContext, project_id: str, doc: Any, style: Any) -> dict[st
 
 def _queue_sound(ctx: JobContext, project_id: str) -> None:
     """Com as cenas esperando a conferência, o som de rascunho sai sozinho (voz local, sem cota): a revisão já abre
-    tocando. Sem a parada das cenas, a prévia vem em seguida e traz o som."""
+    tocando. Sem a parada das cenas, o rascunho com as imagens vem em seguida e traz o som."""
     from studio.config import get_settings
 
     if get_settings().offline or ctx.cancelled() or not _gates(project_id).get("storyboard", False):
@@ -1112,11 +1113,21 @@ def run_scene_ai(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
 @job("sound")
 def run_sound(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
     """O som de rascunho (narração local, trilha e efeitos), sem imagem e sem cota: a Timeline e a revisão das cenas
-    tocam antes de a prévia existir. Não muda o estado do projeto nem a prévia."""
+    tocam antes de qualquer aprovação. Não muda o estado do projeto. O que demora (música livre da internet, vídeo de
+    fundo) vem num segundo job (`extras`): o som já toca enquanto ele roda."""
     from studio.workers.pipeline import sound
 
     assert ctx.project_id
-    return sound.build_sound(ctx.project_id, payload.get("lang"), sink=ctx)  # type: ignore[arg-type]
+    if payload.get("extras"):
+        return sound.build_extras(ctx.project_id, payload.get("lang"), sink=ctx)  # type: ignore[arg-type]
+    done = sound.build_sound(ctx.project_id, payload.get("lang"), sink=ctx,  # type: ignore[arg-type]
+                             keep_voice=bool(payload.get("keep_voice")))
+    if done.pop("extras", False) and not ctx.cancelled():
+        try:
+            get_runner().submit("sound", {"quiet": True, "extras": True, "lang": done["lang"]}, ctx.project_id)
+        except Exception:  # noqa: BLE001 - o som já saiu; a tela pede o resto quando abrir
+            log.warning("o complemento do rascunho não entrou na fila", exc_info=True)
+    return done
 
 
 @job("video_clips")
@@ -1130,15 +1141,17 @@ def run_video_clips(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
     result = video_clips.generate(builder, max_cost)
     if not result["generated"] and not result["reused"] and result["errors"]:
         raise RuntimeError("nenhum clipe de vídeo IA saiu:\n- " + "\n- ".join(result["errors"][:10]))
-    ctx.progress(1.0, "Clipes prontos: atualize a prévia para ver")
+    ctx.progress(1.0, "Clipes prontos: veja nas cenas")
     return result
 
 
 @job("autopilot")
 def run_autopilot(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
-    """Roteiro → cenas → prévia (→ render), parando nos portões de aprovação ativos.
+    """Roteiro → cenas → imagens e rascunho (→ vídeo final), parando nos portões de aprovação ativos.
 
-    O portão das cenas (`gates.storyboard`) só existe nos projetos novos: sem a chave, segue direto.
+    As cenas são a única tela de revisão. `gates.storyboard` para nelas antes de gerar as imagens de IA (só existe nos
+    projetos novos: sem a chave, segue direto); `gates.preview` para nelas antes de gravar a voz do vídeo final.
+    `finish`: o usuário já mandou criar o vídeo (nada mais para).
     """
     project_id = ctx.project_id
     assert project_id
@@ -1178,27 +1191,27 @@ def run_autopilot(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
             extra["warnings"] = [*notes, *board["warnings"]]
         steps.append("storyboard")
         doc = service.get_doc(project_id)
-    if gates.get("storyboard", False) and not doc.storyboard_approved and not payload.get("skip_gates"):
+    go = bool(payload.get("finish") or payload.get("skip_gates"))
+    if gates.get("storyboard", False) and not doc.storyboard_approved and not go:
         service.set_status(project_id, SCENES_REVIEW_STATUS)
         _queue_sound(ctx, project_id)
         return {"steps": steps, "stopped_at": "storyboard", "message": "Cenas aguardando sua aprovação", **extra}
-    other_langs = [lang for lang in doc.languages if lang != doc.primary_language]
-    doc = service.get_doc(project_id)
-    # Narração que falta: tradução completa. Só textos de tela (cartões de cenas refeitas depois da tradução):
-    # traduz só eles, sem refazer a narração nem a voz.
-    full = [lang for lang in other_langs if any(not seg.text_for(lang).strip() for seg in doc.segments)]
-    screen = [lang for lang in other_langs if lang not in full and authoring.needs_translation(doc, lang)]
+    full, screen = authoring.missing_translations(service.get_doc(project_id))
     if full:
         run_translate(ctx, {"langs": full})
     if screen:
         run_translate(ctx, {"langs": screen, "screen_only": True})
     if full or screen:
         steps.append("translate")
-    result = run_preview(ctx, payload)
-    steps.append("preview")
-    if gates.get("preview", True) and not payload.get("skip_gates"):
-        return {"steps": steps, "stopped_at": "preview", "message": "Prévia aguardando sua aprovação", "preview": result,
-                **extra}
+    stop = gates.get("preview", True) and not go
+    # As imagens antes da voz: se a cota delas acabar no meio, nada foi gasto com a narração. Sem imagem a gerar e sem
+    # parada, o rascunho não serve para nada: vai direto ao vídeo.
+    if stop or build_plan(project_id, mode="preview")["images_missing"]:
+        result = run_preview(ctx, payload)
+        steps.append("preview")
+        if stop:
+            return {"steps": steps, "stopped_at": "preview", "message": "Cenas prontas para criar o vídeo",
+                    "preview": result, **extra}
     final = run_render(ctx, payload)
     steps.append("render")
     return {"steps": steps, "stopped_at": None, "render": final, **extra}

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import secrets
+import threading
 from typing import Any
 
 from studio.core.project.document import PackageCandidate, PackageDoc, ProjectDoc
@@ -11,6 +12,10 @@ from studio.core.styles.schema import package_gate_default
 from studio.db import session_scope
 from studio.ids import new_id
 from studio.models import Project, ProjectBranch, ProjectVersion
+
+# Dois jobs do mesmo projeto terminando juntos (o som de rascunho e o render) leem e gravam os mesmos `settings`: um por
+# vez, senão o segundo apaga o que o primeiro acabou de gravar.
+_SETTINGS_LOCK = threading.RLock()
 
 
 class ProjectNotFound(LookupError):
@@ -187,7 +192,7 @@ def set_status(project_id: str, status: str) -> None:
 
 
 def update_settings(project_id: str, patch: dict[str, Any]) -> dict[str, Any]:
-    with session_scope() as s:
+    with _SETTINGS_LOCK, session_scope() as s:
         row = s.get(Project, project_id)
         if row is None:
             raise ProjectNotFound(project_id)
@@ -198,7 +203,7 @@ def update_settings(project_id: str, patch: dict[str, Any]) -> dict[str, Any]:
 
 def update_settings_key(project_id: str, key: str, subkey: str, value: Any) -> dict[str, Any]:
     """Troca só `settings[key][subkey]`, lendo e gravando na mesma transação (jobs em paralelo não se apagam)."""
-    with session_scope() as s:
+    with _SETTINGS_LOCK, session_scope() as s:
         row = s.get(Project, project_id)
         if row is None:
             raise ProjectNotFound(project_id)

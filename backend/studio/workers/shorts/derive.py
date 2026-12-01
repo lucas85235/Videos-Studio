@@ -43,7 +43,7 @@ from studio.workers.shorts.rules import (
     final_title,
 )
 
-NO_TIMELINE = "Renderize o vídeo (ou gere a prévia) antes de cortar Shorts"
+NO_TIMELINE = "Crie o vídeo antes de cortar Shorts"
 TITLE_MAX = 100
 DESCRIPTION_MAX = 5000
 
@@ -65,8 +65,8 @@ FULL_VIDEO_STAMP = {
     "de": "Ganzes Video",
     "it": "Video completo",
 }
-VOICE_WARNING = ("a narração do longo é da voz de teste da prévia: a duração é estimada e o render final do Short vai "
-                 "gravar a voz do canal")
+VOICE_WARNING = ("a narração do longo é a da voz de rascunho: a duração é estimada e o vídeo do Short vai gravar a voz "
+                 "do canal")
 FRAME_WARNING = ("as imagens do longo são 16:9: no Short cada uma é recortada em volta do ponto de foco sugerido (confira "
                  "o enquadramento: dá para mudar o foco, usar o fundo desfocado ou gerar a imagem vertical)")
 
@@ -241,7 +241,7 @@ def expand_ranges(overview: dict[str, Any], ranges: list[list[str]]) -> list[str
         last_end = b
     missing = [i for i in out if next(s for s in overview["segments"] if s["id"] == i)["duration_s"] is None]
     if missing:
-        raise ShortsError("A timeline está desatualizada (falta a narração de algum trecho): gere a prévia de novo", 409)
+        raise ShortsError("A timeline está desatualizada (falta a narração de algum trecho): crie o vídeo de novo", 409)
     return out
 
 
@@ -452,7 +452,7 @@ def derive_short(
     except ShortTooLong as exc:
         raise ShortsError(str(exc), 422) from exc
     if overview["stale"]:
-        warnings.append("o longo mudou depois da última prévia: confira o Short antes de publicar")
+        warnings.append("o longo mudou depois do último vídeo: confira o Short antes de publicar")
     if set(keep) & set(overview["voice_missing"]):
         warnings.append(VOICE_WARNING)
 

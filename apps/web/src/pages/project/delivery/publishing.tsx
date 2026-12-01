@@ -140,7 +140,7 @@ export const NoveltyCheck: React.FC<{ projectId: string; channelId: string | nul
   const compared = r.compared.length;
   const base = compared
     ? `Comparado com ${compared} vídeo${compared === 1 ? "" : "s"} recente${compared === 1 ? "" : "s"} do canal.`
-    : "Ainda não há outros vídeos do canal com prévia ou vídeo final para comparar as imagens.";
+    : "Ainda não há outros vídeos do canal com imagens para comparar.";
   const pending = r.pending?.length ?? 0;
   const pendingNote = pending
     ? ` ${pending} vídeo${pending === 1 ? "" : "s"} do canal ainda sem impressão digital das imagens (entra${pending === 1 ? "" : "m"} na comparação depois de renderizar de novo).`

@@ -327,7 +327,7 @@ def test_no_timeline_is_409(isolated_settings):
     with pytest.raises(derive.ShortsError) as exc:
         derive.segments_overview(parent_id)
     assert exc.value.status == 409
-    assert exc.value.message == "Renderize o vídeo (ou gere a prévia) antes de cortar Shorts"
+    assert exc.value.message == "Crie o vídeo antes de cortar Shorts"
 
 
 def test_suggestions_offline(isolated_settings):
@@ -396,7 +396,7 @@ def test_routes(isolated_settings):
 
         assert client.get("/api/projects/prj_nada/shorts").status_code == 404
         blocked = client.get(f"/api/projects/{no_video}/shorts").json()
-        assert blocked["blocker"] == "Renderize o vídeo (ou gere a prévia) antes de cortar Shorts"
+        assert blocked["blocker"] == "Crie o vídeo antes de cortar Shorts"
         assert client.post(f"/api/projects/{no_video}/shorts/suggest").status_code == 409
 
         data = client.get(f"/api/projects/{parent_id}/shorts").json()

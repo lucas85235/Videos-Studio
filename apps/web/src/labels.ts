@@ -367,7 +367,7 @@ export const PROVIDER_KIND_LABELS: LabelMap = {
 /**
  * Nome curto de cada provedor, para espaços apertados (barra lateral, resumos, painel de voz). O nome completo,
  * que vem do backend, continua nos cartões de Configurações e na dica (title) dos nomes curtos.
- * "De teste" é o termo único para o que serve só para conferir (nunca "prévia", que é a etapa 3 do vídeo).
+ * "De teste" é o termo único para o que serve só para conferir (nunca "rascunho", que é o vídeo tocando nas cenas).
  */
 export const PROVIDER_SHORT: LabelMap = {
   claude_code: 'Claude',
@@ -457,9 +457,9 @@ export const JOB_DONE_LABELS: LabelMap = {
   storyboard: 'Storyboard pronto',
   translate: 'Tradução pronta',
   metadata: 'Títulos e descrição prontos',
-  preview: 'Prévia pronta',
-  render: 'Vídeo renderizado',
-  autopilot: 'Piloto automático concluído',
+  preview: 'Imagens prontas',
+  render: 'Vídeo pronto',
+  autopilot: 'Etapa concluída',
   publish_youtube: 'Vídeo enviado ao YouTube',
   publish_instagram: 'Reel publicado no Instagram',
   ab_build: 'Versões A/B prontas',

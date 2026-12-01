@@ -38,8 +38,8 @@ log = logging.getLogger(__name__)
 
 Source = Literal["auto", "final", "preview", "estimate"]
 SOURCES: tuple[str, ...] = ("auto", "final", "preview", "estimate")
-SOURCE_LABELS = {"final": "vídeo final", "preview": "última prévia", "estimate": "estimada pelo roteiro"}
-SOURCE_TEXT = {"final": "Medido no vídeo final", "preview": "Medido na última prévia",
+SOURCE_LABELS = {"final": "vídeo final", "preview": "último rascunho", "estimate": "estimada pelo roteiro"}
+SOURCE_TEXT = {"final": "Medido no vídeo final", "preview": "Medido no último rascunho",
                "estimate": "Estimado pelo roteiro"}
 """Frase pronta para a tela (o `source_label` fica para o CLI)."""
 RENDER_CODE = "perfil.render"

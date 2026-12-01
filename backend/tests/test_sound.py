@@ -200,3 +200,193 @@ def test_job_route_and_editor_route(client, isolated_settings):
     assert view["audio"]["synced"] and view["timeline"]["mix"] == result["mix"]
     saved = json.loads((_folder(pid) / draft_mod.SOUND_FILE).read_text(encoding="utf-8"))
     assert saved["sound_only"] and saved["version"] == service.get_project_row(pid)["current_version"]
+
+
+# --- o complemento do rascunho: o que demora e não gasta cota -------------------------------------------------------
+
+def _online(b: Builder) -> Builder:
+    b.settings = b.settings.model_copy(update={"offline": False})
+    return b
+
+
+def test_sound_remembers_the_track_that_played(isolated_settings):
+    pid = _project()
+    out = sound.build_sound(pid)
+    last = service.get_project_row(pid)["settings"]["last_sound"]
+    assert last["version"] == out["version"] and last["built_at"]
+    assert last["music"]["beds"] and last["music"]["key"] == Builder(pid).music_key
+    assert out["extras"] is False  # sem rede, sem fundo e sem parallax: não há o que completar
+
+
+def _set(pid: str, **values) -> None:
+    service.update_settings(pid, values)
+
+
+def _stale(pid: str) -> list[str]:
+    return editor_view.editor_view(draft_mod.build_draft(pid))["audio"]["stale"]
+
+
+def test_draft_with_a_track_the_video_would_not_use_is_made_again(isolated_settings):
+    pid = _project(approved=True)
+    result = Builder(pid, mode="preview").run()
+    assert result["music"]["key"] == Builder(pid).music_key
+    _set(pid, last_preview=result)
+    assert _stale(pid) == []
+    # rascunho de antes de o app guardar a escolha: o vídeo final escolheria outra faixa
+    old = {k: v for k, v in result["music"].items() if k != "key"}
+    _set(pid, last_preview={**result, "music": old})
+    assert _stale(pid) == ["music"]
+    sound.build_sound(pid)
+    _later(_folder(pid) / draft_mod.SOUND_FILE)
+    assert _stale(pid) == []
+    assert Builder(pid, mode="final").heard_music  # a faixa que tocou agora é a do vídeo
+    # som de rascunho de antes (sem a trilha guardada): idem
+    path = _folder(pid) / draft_mod.SOUND_FILE
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({k: v for k, v in saved.items() if k != "music_used"}), encoding="utf-8")
+    _later(path)
+    assert _stale(pid) == ["music"]
+    # música desligada: não há faixa a acertar
+    doc = service.get_doc(pid)
+    off = [c.model_copy(update={"enabled": False}) for c in doc.music]
+    service.commit(pid, doc.model_copy(update={"music": off}), "sem música")
+    sound.build_sound(pid)
+    _later(path)
+    assert _stale(pid) == []
+
+
+def test_finished_video_keeps_the_track_it_has(isolated_settings):
+    pid = _project(approved=True)
+    result = Builder(pid, mode="preview").run()
+    old = {k: v for k, v in result["music"].items() if k != "key"}
+    _set(pid, last_preview={**result, "music": old}, last_final={**result, "music": old})
+    draft = draft_mod.build_draft(pid)
+    draft.voice = "final"
+    assert editor_view.editor_view(draft)["audio"]["stale"] == []
+
+
+def test_music_search_happens_once_per_choice_of_tracks(isolated_settings, monkeypatch):
+    from studio.media import music_search
+
+    pid = _project()
+    sound.build_sound(pid)
+    calls: list[str] = []
+    monkeypatch.setattr(music_search, "ensure_mood", lambda mood, avoid=(): calls.append(mood) or 0)
+    real = sound._builder
+    monkeypatch.setattr(sound, "_builder", lambda *a: (_online(real(*a)[0]), "pt-BR"))
+    b = _online(Builder(pid, mode="preview", langs=["pt-BR"]))
+    assert sound._wants_music(b)  # a biblioteca não tem faixa do clima
+    out = sound.build_extras(pid)
+    assert len(calls) == 1 and out["music"] == 0
+    assert not sound._wants_music(_online(Builder(pid, mode="preview", langs=["pt-BR"])))
+    sound.build_sound(pid)  # gravar o som de novo não esquece que já procurou
+    assert service.get_project_row(pid)["settings"]["last_sound"]["searched"] == b.music_key
+    sound.build_extras(pid)
+    assert len(calls) == 1
+    # outro clima: procura de novo
+    doc = service.get_doc(pid)
+    cues = [c.model_copy(update={"mood": "horror"}) for c in doc.music]
+    service.commit(pid, doc.model_copy(update={"music": cues}), "clima")
+    sound.build_extras(pid)
+    assert calls[1:] == ["horror"]
+
+
+def test_new_free_music_is_mixed_into_the_draft(isolated_settings, monkeypatch):
+    from studio.media import music_library, music_search
+    from studio.media.ffmpeg import run_ffmpeg
+
+    pid = _project()
+    before = sound.build_sound(pid)
+    assert service.get_project_row(pid)["settings"]["last_sound"]["music"]["source"] == "procedural"
+
+    def fetch(mood, avoid=()):
+        path = music_library.free_root() / mood / "achada-1234.mp3"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        run_ffmpeg(["-f", "lavfi", "-i", "sine=frequency=300:duration=3", "-ac", "2", str(path)])
+        return 1
+
+    monkeypatch.setattr(music_search, "ensure_mood", fetch)
+    real = sound._builder
+    monkeypatch.setattr(sound, "_builder", lambda *a: (_online(real(*a)[0]), "pt-BR"))
+    assert sound.build_extras(pid)["music"] == 1
+    last = service.get_project_row(pid)["settings"]["last_sound"]["music"]
+    assert last["source"] == "library" and last["track"].endswith("achada-1234.mp3")
+    view = editor_view.editor_view(draft_mod.build_draft(pid))
+    assert view["audio"]["synced"] and view["audio"]["mix"] != before["mix"] and view["music"]["used"]["track"] == last["track"]
+
+
+def test_background_video_is_prepared_without_any_approval(client, isolated_settings):
+    import subprocess
+
+    from studio.core.project.document import BackgroundOverride
+
+    pid = _project()
+    rel = f"uploads/{pid}/background/run.mp4"
+    video = isolated_settings.data_dir / rel
+    video.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run([get_settings().ffmpeg, "-y", "-loglevel", "error", "-f", "lavfi", "-i",
+                    "testsrc=duration=12:size=320x180:rate=30", "-pix_fmt", "yuv420p", str(video)], check=True)
+    doc = service.get_doc(pid)
+    service.commit(pid, doc.model_copy(update={"background": BackgroundOverride(mode="all", files=[rel])}), "fundo")
+    assert client.get(f"/api/projects/{pid}/editor").json()["pending"]["background"] == 1
+    assert sound.build_sound(pid)["extras"] is True
+    assert client.get(f"/api/projects/{pid}/editor").json()["pending"]["background"] == 1  # o som não espera o fundo
+    assert sound.build_extras(pid)["background"] == 1
+    view = client.get(f"/api/projects/{pid}/editor").json()  # a tela guardada vê o que ficou pronto
+    assert view["pending"]["background"] == 0 and all(s["bg"] for s in view["scenes"])
+    assert "last_preview" not in service.get_project_row(pid)["settings"]
+
+
+def test_the_job_queues_the_complement_after_the_sound(isolated_settings, monkeypatch):
+    from studio.workers import tasks
+
+    queued: list[tuple] = []
+
+    class Runner:
+        def submit(self, kind, payload=None, project_id=None):
+            queued.append((kind, payload, project_id))
+            return {"id": "job_x"}
+
+    class Ctx:
+        project_id, job_id = "prj_x", "job_1"
+
+        @staticmethod
+        def cancelled() -> bool:
+            return False
+
+    monkeypatch.setattr(tasks, "get_runner", lambda: Runner())
+    monkeypatch.setattr(sound, "build_sound", lambda *a, **k: {"lang": "pt-BR", "extras": True})
+    monkeypatch.setattr(sound, "build_extras", lambda pid, lang, sink: {"extras_of": (pid, lang)})
+    assert tasks.run_sound(Ctx(), {"quiet": True, "keep_voice": True}) == {"lang": "pt-BR"}
+    assert queued == [("sound", {"quiet": True, "extras": True, "lang": "pt-BR"}, "prj_x")]
+    assert tasks.run_sound(Ctx(), queued[0][1]) == {"extras_of": ("prj_x", "pt-BR")} and len(queued) == 1
+    monkeypatch.setattr(sound, "build_sound", lambda *a, **k: {"lang": "pt-BR", "extras": False})
+    tasks.run_sound(Ctx(), {"quiet": True})
+    assert len(queued) == 1
+
+
+def test_draft_sounds_do_not_push_the_other_jobs_out_of_the_list(client, isolated_settings):
+    from datetime import UTC, datetime, timedelta
+
+    from studio.db import session_scope
+    from studio.models import Job
+
+    pid = _project()
+    now = datetime.now(UTC)
+    with session_scope() as s:
+        s.add(Job(id="job_render", kind="render", project_id=pid, status="done", created_at=now - timedelta(hours=1)))
+        for i in range(40):
+            s.add(Job(id=f"job_som{i}", kind="sound", project_id=pid, status="done",
+                      created_at=now - timedelta(minutes=40 - i)))
+        s.add(Job(id="job_agora", kind="sound", project_id=pid, status="running", created_at=now))
+    kinds = [(j["kind"], j["id"]) for j in client.get(f"/api/projects/{pid}").json()["jobs"]]
+    assert kinds[0] == ("sound", "job_agora") and kinds[-1] == ("render", "job_render")
+    assert [i for k, i in kinds if k == "sound"] == ["job_agora", "job_som39", "job_som38", "job_som37"]
+
+
+def test_two_jobs_saving_settings_do_not_erase_each_other(isolated_settings):
+    pid = _project()
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(lambda i: service.update_settings(pid, {f"k{i}": i}), range(40)))
+    settings = service.get_project_row(pid)["settings"]
+    assert all(settings[f"k{i}"] == i for i in range(40))
