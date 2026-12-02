@@ -1,14 +1,14 @@
 /* O vídeo no meio da tela (na Timeline e nas cenas), com a timeline do documento de agora. O som é a mixagem do rascunho
  * (ou do último build) enquanto a fala é a mesma; se a fala mudou, toca a narração trecho a trecho (no tempo certo), sem a
- * trilha. */
+ * trilha. A velocidade vale para o vídeo e o som juntos, e o navegador mantém o tom da voz. */
 import { Player, type PlayerRef } from '@remotion/player';
 import { VideoTimeline, type TimelineProps } from '@vstudio/renderer';
-import { CircleCheck, CircleX, Info, Maximize, Pause, Play, SkipBack, SkipForward, TriangleAlert, Undo2, Volume2, VolumeX, X } from 'lucide-react';
+import { Check, CircleCheck, CircleX, Info, Maximize, Pause, Play, SkipBack, SkipForward, TriangleAlert, Undo2, Volume2, VolumeX, X } from 'lucide-react';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Audio, Sequence } from 'remotion';
 import { fileUrl } from '../../api';
-import { useLiveJob } from '../../shell/data';
-import { Button, IconButton } from '../../ui';
+import { readLocal, useLiveJob, writeLocal } from '../../shell/data';
+import { Button, buttonClass, IconButton, PLAYBACK_RATES } from '../../ui';
 import { clock as clockText, sceneIndexAt } from './model';
 import { useClock, useEditor } from './state';
 
@@ -118,6 +118,83 @@ const MuteNote: React.FC = () => {
   );
 };
 
+const RATE_KEY = 'vulto.player.velocidade';
+const isRate = (v: unknown): v is number => typeof v === 'number' && PLAYBACK_RATES.includes(v);
+const rateText = (rate: number) => `${String(rate).replace('.', ',')}x`;
+
+/** A velocidade do vídeo: um botão com a de agora e a lista por cima dele. Vale nas Cenas e na Timeline, e fica guardada. */
+const Speed: React.FC<{ value: number; onChange: (rate: number) => void }> = ({ value, onChange }) => {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    box.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus();
+    const away = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [open]);
+  const close = () => {
+    setOpen(false);
+    trigger.current?.focus();
+  };
+  // As setas, o espaço e o Esc ficam no menu: não andam o vídeo nem tocam por baixo dele.
+  const onKey = (e: React.KeyboardEvent) => {
+    const items = [...(box.current?.querySelectorAll<HTMLButtonElement>('[role=menuitemradio]') ?? [])];
+    const at = items.indexOf(document.activeElement as HTMLButtonElement);
+    if (e.key === 'Escape' || e.key === 'Tab') {
+      if (e.key === 'Escape') e.preventDefault();
+      e.stopPropagation();
+      close();
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+      e.preventDefault();
+      e.stopPropagation();
+      const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      items[next]?.focus();
+    } else if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.stopPropagation();
+    }
+  };
+  return (
+    <div ref={box} className="relative" onKeyDown={open ? onKey : undefined}>
+      <button
+        ref={trigger}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`Velocidade: ${rateText(value)}`}
+        title="Velocidade"
+        onClick={() => setOpen((o) => !o)}
+        className={`${buttonClass({ variant: 'ghost', size: 'sm' })} min-w-11 tabular-nums ${value !== 1 ? 'text-accent' : ''}`}
+      >
+        {rateText(value)}
+      </button>
+      {open ? (
+        <div role="menu" aria-label="Velocidade" className="absolute bottom-full right-0 z-30 mb-1.5 flex min-w-28 flex-col rounded-lg border border-line-strong bg-raised p-1 shadow-2xl shadow-black/60">
+          {PLAYBACK_RATES.map((rate) => (
+            <button
+              key={rate}
+              type="button"
+              role="menuitemradio"
+              aria-checked={rate === value}
+              onClick={() => {
+                onChange(rate);
+                close();
+              }}
+              className="flex items-center justify-between gap-3 rounded-md px-2 py-1 text-left text-[13px] tabular-nums text-fg hover:bg-card focus-visible:bg-card"
+            >
+              {rate === 1 ? 'Normal' : rateText(rate)}
+              {rate === value ? <Check size={14} strokeWidth={2.5} aria-hidden="true" className="text-accent" /> : null}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
 export const Stage: React.FC = () => {
   const { view, clock } = useEditor();
   const t = view.timeline;
@@ -126,6 +203,11 @@ export const Stage: React.FC = () => {
   const shell = useRef<HTMLDivElement>(null);
   const { ref: boxRef, size } = useFit(view.width / view.height);
   const [muted, setMuted] = useState(false);
+  const [rate, setRate] = useState(() => readLocal(RATE_KEY, 1, isRate));
+  const changeRate = (value: number) => {
+    setRate(value);
+    writeLocal(RATE_KEY, value);
+  };
 
   const inputProps = useMemo(() => {
     const voices: Voice[] = view.audio.synced
@@ -192,6 +274,7 @@ export const Stage: React.FC = () => {
               clickToPlay={false}
               spaceKeyToPlayOrPause={false}
               moveToBeginningWhenEnded={false}
+              playbackRate={rate}
               style={{ width: size.w, height: size.h, borderRadius: 6, overflow: 'hidden' }}
             />
           ) : null}
@@ -205,6 +288,7 @@ export const Stage: React.FC = () => {
         <span className="rounded-md border border-line-strong px-1.5 py-0.5 text-xs tabular-nums text-muted @max-[430px]:hidden">
           Cena {index + 1} de {view.scenes.length}
         </span>
+        <Speed value={rate} onChange={changeRate} />
         <IconButton label={muted ? 'Ligar o som' : 'Tirar o som'} icon={muted ? VolumeX : Volume2} onClick={toggleMute} />
         <IconButton label="Tela cheia" icon={Maximize} onClick={expand} className="max-sm:hidden" />
       </div>

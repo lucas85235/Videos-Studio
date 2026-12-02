@@ -113,6 +113,39 @@ test('a revisão das cenas cabe na tela, sem a parede de avisos, e já toca com 
   expect(agora.project.current_version).toBe(2); // o som não grava versão
 });
 
+test('a velocidade do vídeo vale para o som, pelo mouse e pelo teclado, e fica guardada', async ({ page }) => {
+  const id = await comCenasPorAprovar(page, 'Velocidade');
+  await abrir(page, id);
+  await terminou(page, id, 'sound');
+  const som = page.locator('audio[src*="mix"]').first();
+  await expect(som).toHaveCount(1);
+  await page.getByRole('button', { name: 'Velocidade: 1x' }).click();
+  await page.getByRole('menuitemradio', { name: '1,5x' }).click();
+  await expect(page.getByRole('menu', { name: 'Velocidade' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Tocar (espaço)' }).click();
+  await expect.poll(() => som.evaluate((el: HTMLAudioElement) => (el.paused ? 0 : el.playbackRate)), { timeout: 15_000 }).toBe(1.5);
+  await page.getByRole('button', { name: 'Pausar (espaço)' }).click();
+
+  // Pelo teclado: o menu abre na velocidade de agora, as setas andam nele e o Esc fecha sem mudar nada.
+  const botao = page.getByRole('button', { name: 'Velocidade: 1,5x' });
+  await botao.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('menuitemradio', { name: '1,5x' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Velocidade: 1,75x' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu', { name: 'Velocidade' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Velocidade: 1,75x' })).toBeFocused();
+
+  // Volta assim na próxima vez (nas Cenas e na Timeline).
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Velocidade: 1,75x' })).toBeVisible({ timeout: 30_000 });
+  await page.goto(`/projetos/${id}/timeline`);
+  await expect(page.getByRole('button', { name: 'Velocidade: 1,75x' })).toBeVisible({ timeout: 30_000 });
+});
+
 test('a Timeline de um projeto por aprovar também toca, e sem avisos técnicos', async ({ page }) => {
   const id = await comCenasPorAprovar(page, 'Timeline com som');
   await page.goto(`/projetos/${id}/timeline`);
