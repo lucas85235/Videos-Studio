@@ -633,13 +633,15 @@ export const Tabs: React.FC<{
 
   return (
     // A linha de base é uma sombra interna (não uma borda): nada passa da caixa, então não surge rolagem vertical.
+    // relative: o texto só para leitor de tela das abas (`sr-only`, que é `absolute`) também é cortado pela lista. Sem
+    // ele, o da aba fora da vista se posicionava pelo `main` e a página rolava para o lado no celular.
     <div
       ref={listRef}
       role="tablist"
       aria-label={ariaLabel}
       onScroll={updateEdges}
       style={mask ? { maskImage: mask, WebkitMaskImage: mask } : undefined}
-      className={`flex gap-1 overflow-x-auto overflow-y-hidden shadow-[inset_0_-1px_0_var(--color-line)] ${className}`}
+      className={`relative flex gap-1 overflow-x-auto overflow-y-hidden shadow-[inset_0_-1px_0_var(--color-line)] ${className}`}
     >
       {tabs.map((tab) => {
         const selected = tab.id === active;
@@ -837,7 +839,8 @@ export const Stepper: React.FC<{
   return (
     // w-full: com container-type a largura não vem do conteúdo; sem largura explícita, num pai flex ela vira 0.
     <div className={`@container w-full min-w-0 ${className}`}>
-      <ol ref={listRef} className="flex min-w-0 items-center gap-1 overflow-x-auto" aria-label="Etapas">
+      {/* relative: como na lista das abas, para o `sr-only` da etapa fora da vista não alargar a página. */}
+      <ol ref={listRef} className="relative flex min-w-0 items-center gap-1 overflow-x-auto" aria-label="Etapas">
         {steps.map((step, i) => {
           const dot = {
             done: 'border-emerald-400/50 bg-emerald-400/15 text-emerald-300',

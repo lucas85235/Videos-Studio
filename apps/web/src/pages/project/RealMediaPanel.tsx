@@ -184,7 +184,7 @@ const SavedInput: React.FC<{
         className="w-full min-w-0 text-[13px]"
       />
       {help ? (
-        <p id={`${id}-ajuda`} className="text-xs text-subtle">
+        <p id={`${id}-ajuda`} className="text-xs text-subtle max-lg:break-words">
           {help}
         </p>
       ) : null}

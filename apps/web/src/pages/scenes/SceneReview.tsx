@@ -188,7 +188,7 @@ const Body: React.FC<{ detail: ProjectDetail; busy: boolean; lang: string; goTo?
     // deitado sobra espaço embaixo do player: o pedido fica lá e a lista de cenas ganha a altura toda.
     <section
       aria-label="Revisão das cenas"
-      className={`grid gap-4 ${height} lg:min-h-[540px] ${tall ? 'lg:grid-cols-[minmax(300px,400px)_minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,1.3fr)_minmax(380px,1fr)]'}`}
+      className={`grid grid-cols-1 gap-4 ${height} lg:min-h-[540px] ${tall ? 'lg:grid-cols-[minmax(300px,400px)_minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,1.3fr)_minmax(380px,1fr)]'}`}
     >
       <div className={`flex min-h-0 flex-col gap-3 ${tall ? '' : 'lg:overflow-y-auto'}`}>
         <div className={`flex min-h-0 flex-col overflow-hidden rounded-xl border border-line bg-black [&>section]:flex-1 ${tall ? 'flex-1 max-lg:h-[64vh] max-lg:flex-none' : 'shrink-0 max-lg:aspect-video max-lg:min-h-72 lg:aspect-[16/10.4] lg:w-full'}`}>
