@@ -363,6 +363,26 @@ def _swap_pose(layers: Any, poses: list[dict[str, Any]], cost: Any,
     return out, str(pick["id"])
 
 
+def preview_name(doc: Any, candidate: Any, layers: Any, built: dict[str, str], allow: bool) -> str:
+    """O nome do arquivo da prévia do candidato. Segue o que ela mostra: com outra imagem do vídeo atrás das mesmas
+    camadas, o endereço muda (senão o navegador mostraria a prévia velha)."""
+    from studio.workers.visual import thumbs as visual_thumbs
+
+    drawn = visual_thumbs.video_background(doc, layers, built, allow=allow) if built else None
+    return f"{candidate.id}-{layers_hash(candidate.model_copy(update={'layers': drawn or layers}))}.jpg"
+
+
+def outdated_previews(doc: Any, style: Any, built: dict[str, str]) -> list[dict[str, str]]:
+    """Os candidatos cuja prévia não é mais a capa que sairia (as imagens do vídeo chegaram depois dela), com o nome que
+    a prévia nova vai ter."""
+    from studio.workers.visual import thumbs as visual_thumbs
+
+    allow = visual_thumbs.allow_editorial(doc, style)
+    names = {c.id: preview_name(doc, c, c.layers, built, allow) for c in doc.package.candidates if c.image}
+    return [{"id": c.id, "name": names[c.id]} for c in doc.package.candidates
+            if c.image and c.image.rsplit("/", 1)[-1] != names[c.id]]
+
+
 def render_package_thumbs(project_id: str, candidate_ids: list[str] | None = None,
                           progress: Any = None, *, demote: bool = False, history: Any = None) -> dict[str, Any]:
     """Prévia (1280×720 no longo, 1080×1920 no Short) e checagem de cada candidato (ou só de `candidate_ids`). Não
@@ -389,6 +409,7 @@ def render_package_thumbs(project_id: str, candidate_ids: list[str] | None = Non
     size = package_size(style)
     palette = dict(style.thumbnail.palette)
     resolver = visual_thumbs.resolver_for(doc, style)
+    allow = visual_thumbs.allow_editorial(doc, style)
     logo = style.thumbnail.logo_asset
     # Imagens do último build (a mesma fonte do `media:<cena>` do resolvedor): vazio antes da 1ª prévia.
     built: dict[str, str] = {}
@@ -475,7 +496,7 @@ def render_package_thumbs(project_id: str, candidate_ids: list[str] | None = Non
                                                    cost_of("background"))
         # Canal sem kit e vídeo que já tem imagens: a prévia mostra a capa como ela vai sair (fundo pela imagem do
         # vídeo, `video_background`); as camadas guardadas do candidato não mudam.
-        shown = visual_thumbs.video_background(doc, layers, built) if built else None
+        shown = visual_thumbs.video_background(doc, layers, built, allow=allow) if built else None
         img, notes = _compose(shown or layers, size, resolver=resolver, palette=palette, logo_asset=logo)
         digest, dup = dup_of(img)
         if dup < DUP_MIN_DISTANCE and may_fix and layers.background.kind == "frame" and frames:
@@ -544,7 +565,7 @@ def render_package_thumbs(project_id: str, candidate_ids: list[str] | None = Non
         score["warnings"] = list(dict.fromkeys([*score["warnings"], *fixed_notes, *notes, *cand_notes]))
         if cand_notes:
             score["notes"] = cand_notes
-        name = f"{cand.id}-{layers_hash(probe)}.jpg"
+        name = preview_name(doc, cand, layers, built, allow)
         for old in out_dir.glob(f"{cand.id}-*.jpg"):
             if old.name != name:
                 old.unlink(missing_ok=True)
@@ -698,10 +719,13 @@ def run_package(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
 
 @job("package_thumbs")
 def run_package_thumbs(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
-    """Prévia e checagem das thumbs do pacote (todas ou `candidate_ids`). Não depende de cenas."""
+    """Prévia e checagem das thumbs do pacote (todas ou `candidate_ids`). Não depende de cenas. `cover`: a capa do vídeo
+    pronto também foi refeita (`build.refresh_cover`), e a impressão digital dele (novidade) é refeita junto."""
     project_id = ctx.project_id
     assert project_id
     result = render_package_thumbs(project_id, payload.get("candidate_ids") or None, progress=ctx.progress)
+    if payload.get("cover"):
+        novelty.refresh(project_id)
     ctx.progress(1.0, "Thumbs atualizadas")
     return result
 

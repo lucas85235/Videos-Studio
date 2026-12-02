@@ -2662,7 +2662,7 @@ def thumbkit_manifest(channel_id: str | None) -> list[dict[str, Any]]:
 def package_assets(doc: ProjectDoc, style: StyleSpec, bible: dict[str, Any] | None) -> PackageAssets:
     """Ativos que a thumb deste projeto pode usar: a biblioteca do canal (sem o material oficial quando o canal não o
     libera) e as poses do avatar, só com o avatar ligado (canal ou projeto) e o estilo pedindo avatar na thumb."""
-    allow = effective_allow_editorial(style.thumbnail.allow_editorial, bible)
+    allow = effective_allow_editorial(style.thumbnail.allow_editorial, bible, doc.thumbnail.allow_editorial)
     items = [i for i in thumbkit_manifest(doc.channel_id) if allow or not i.get("editorial")]
     by_kind: dict[str, list[dict[str, Any]]] = {"frame": [], "cutout": [], "logo": [], "object": []}
     from studio.media.thumb_assets import cutout_defect

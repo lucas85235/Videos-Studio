@@ -32,6 +32,7 @@ import { ShortsFromLong } from "./delivery/ShortsFromLong";
 import { PreflightPanel } from "./delivery/PreflightPanel";
 import { PreflightBadge } from "./delivery/preflight/state";
 import { ThumbVariants } from "./delivery/ThumbVariants";
+import { VideoCoverNotice } from "./package/CoverNotice";
 import { MultiTrackPanel } from "./delivery/MultiTrackPanel";
 import { tabOwnsAction } from "./core/NextStep";
 import {
@@ -193,9 +194,10 @@ export const OutputTab: React.FC<
         : null;
 
   const previewOnly = final?.preview_only_providers ?? [];
-  // Os avisos de novidade aparecem na conferência ao vivo (NoveltyCheck), não repetidos aqui.
+  // Os avisos de novidade aparecem na conferência ao vivo (NoveltyCheck) e o da capa lisa no topo, com o botão
+  // (VideoCoverNotice): não repetidos aqui.
   const finalWarnings = (final?.warnings ?? [])
-    .filter((w) => !w.startsWith("Novidade:"))
+    .filter((w) => !w.startsWith("Novidade:") && !w.startsWith("A capa saiu sem imagem"))
     .map((w) => humanizeWarning(w, doc));
   // Modo B: este idioma é só a faixa de áudio do vídeo do idioma principal (não tem MP4 próprio, e está pronto).
   const dubOf = entry?.dub_of && !entry.video ? entry.dub_of : null;
@@ -363,6 +365,9 @@ export const OutputTab: React.FC<
                 crie o vídeo de novo.
               </Notice>
             ) : null}
+            {entry?.dub_of ? null : (
+              <VideoCoverNotice projectId={doc.id} lang={lang} disabled={busy} />
+            )}
 
             {renderJob && !advanced ? (
               // No simples o andamento (com o Cancelar) está na faixa do topo: não repete aqui.

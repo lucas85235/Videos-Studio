@@ -3,6 +3,8 @@ e o pacote automático do Short não trava o título de trabalho sem texto."""
 
 from __future__ import annotations
 
+import pytest
+
 from studio.core.project.document import (
     BgLayer,
     PackageCandidate,
@@ -13,6 +15,7 @@ from studio.core.project.document import (
     ThumbLayers,
     Visual,
 )
+from studio.media import thumb_compose
 from studio.workers import tasks
 from studio.workers.pipeline import authoring
 from studio.workers.visual import thumbs
@@ -56,6 +59,23 @@ def test_video_background_keeps_what_was_a_choice(monkeypatch):
     assert thumbs.video_background(doc, _gradient(), {}) is None  # vídeo ainda sem imagem: fica a prévia
     monkeypatch.setattr(authoring, "thumbkit_manifest", lambda _channel: [{"id": "f1", "kind": "frame"}])
     assert thumbs.video_background(doc, _gradient(), IMAGES) is None  # canal com quadros: o degradê foi escolha
+
+
+@pytest.mark.parametrize("canvas", [(1080, 1920), (1280, 720)])
+def test_cover_window_never_leaves_the_image(canvas):
+    """A janela do recorte não passa da imagem nem por arredondamento: 1 em cada 18 tamanhos dava posição -2e-13 (o
+    pôster de clipe depois de tirar a tarja preta, por exemplo) e o Pillow recusava ("box offset can't be negative"),
+    derrubando a capa."""
+    for w in range(400, 2000, 23):
+        for h in range(400, 2400, 29):
+            left, top, cw, ch = thumb_compose._cover_box((w, h), canvas, 1.0, (0.5, 0.42), (0.5, 0.42))
+            assert left >= 0 and top >= 0 and left + cw <= w + 1e-6 and top + ch <= h + 1e-6, (w, h)
+    from PIL import Image
+
+    sizes = [(400, 411), (638, 400)]  # (largura, altura) que quebravam
+    for size in sizes:
+        out, _ = thumb_compose._cover(Image.new("RGB", size), canvas, 1.0, (0.5, 0.42), (0.5, 0.42))
+        assert out.size == canvas
 
 
 def test_auto_package_does_not_lock_the_working_title_without_thumb_text():

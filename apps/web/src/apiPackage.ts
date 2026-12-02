@@ -30,6 +30,18 @@ export type PackageReference = {
 /** Pose do avatar que o servidor libera para a thumb deste projeto (canal + projeto + estilo já aplicados). */
 export type PackagePose = { id: string; emotions: string[]; aliases: string[]; facing: string };
 
+/** A capa e o material de terceiros do próprio vídeo (espelho de `thumbs.shown_cover`). */
+export type CoverState = {
+  /** `blocked`: está lisa, porque o único fundo é material de terceiros não liberado; `official`: usa esse material. */
+  state: 'ok' | 'official' | 'blocked';
+  /** Quem decidiu: este vídeo, o canal ou o estilo. */
+  by: 'project' | 'channel' | 'style';
+  /** De quem é a imagem ("Blizzard Entertainment, Inc."). */
+  credit: string;
+  /** Imagem de um jogo, outro material oficial, ou de terceiros em geral (foto de imprensa). */
+  what: 'game' | 'official' | 'other';
+};
+
 /** Resposta normalizada de GET /api/projects/{id}/package. */
 export type PackageState = {
   package: PackageDoc;
@@ -38,6 +50,10 @@ export type PackageState = {
   allow_editorial: boolean | null;
   /** Texto do aviso de direitos (servidor); a tela tem um padrão. */
   editorial_notice: string | null;
+  /** A capa do escolhido (ou do 1º candidato) e o material oficial. null: servidor antigo. */
+  cover: CoverState | null;
+  /** Candidatos cuja prévia é de antes das imagens do vídeo, com o nome do arquivo da nova (só com a capa oficial). */
+  outdated: { id: string; name: string }[];
   /** Avisos do servidor (ex.: "o gancho foi escrito antes do pacote"). */
   warnings: string[];
   /** Templates oferecidos (estilo; sem avatar, sem `avatar-reage`; Short: só `livre`). null: o servidor não disse. */
@@ -133,6 +149,16 @@ export const normalizeReference = (raw: unknown): PackageReference | null => {
   };
 };
 
+const normalizeCover = (raw: unknown): CoverState | null =>
+  isObj(raw)
+    ? {
+        state: raw.state === 'blocked' || raw.state === 'official' ? raw.state : 'ok',
+        by: raw.by === 'project' || raw.by === 'channel' ? raw.by : 'style',
+        credit: str(raw.credit),
+        what: raw.what === 'game' || raw.what === 'official' ? raw.what : 'other',
+      }
+    : null;
+
 const normalizeDoc = (raw: unknown, fallback: PackageDoc): PackageDoc => {
   const src = isObj(raw) && isObj(raw.package) ? raw.package : raw;
   if (!isObj(src) || !Array.isArray(src.candidates)) return fallback;
@@ -166,6 +192,11 @@ export const normalizePackageState = (raw: unknown, fallback: PackageDoc = EMPTY
     }),
     allow_editorial: typeof obj.allow_editorial === 'boolean' ? obj.allow_editorial : null,
     editorial_notice: str(obj.editorial_notice) || null,
+    cover: normalizeCover(obj.cover),
+    outdated: asList(obj.outdated)
+      .filter(isObj)
+      .map((o) => ({ id: str(o.id), name: str(o.name) }))
+      .filter((o) => o.id && o.name),
     warnings: [...strings(obj.warnings), ...(str(obj.notice) ? [str(obj.notice)] : [])],
     templates: Array.isArray(obj.templates) ? strings(obj.templates) : null,
     title_candidates: num(obj.title_candidates),
@@ -301,15 +332,23 @@ export const packageApi = {
     return isObj(cand) ? str(cand.id) || null : null;
   },
   deleteCandidate: (projectId: string, candidateId: string) => api.del<unknown>(`${base(projectId)}/candidates/${encodeURIComponent(candidateId)}`),
-  /** Re-renderiza as prévias (todas ou só `candidate_ids`). */
-  renderThumbs: (projectId: string, candidateIds?: string[]) =>
-    api.post<{ job?: Job }>(`${base(projectId)}/thumbs`, candidateIds?.length ? { candidate_ids: candidateIds } : {}),
+  /** Re-renderiza as prévias (todas ou só `candidate_ids`). `quiet`: a tela pediu sozinha, só a falha avisa. */
+  renderThumbs: (projectId: string, candidateIds?: string[], quiet = false) =>
+    api.post<{ job?: Job }>(`${base(projectId)}/thumbs`, { ...(candidateIds?.length ? { candidate_ids: candidateIds } : {}), ...(quiet ? { quiet } : {}) }),
   /** Escolhido (vai para a capa) e aprovados (entram no A/B). */
   setChoice: (projectId: string, chosenId: string | null, approvedIds: string[]) =>
     api.put<unknown>(`${base(projectId)}/choice`, { chosen_id: chosenId, approved_ids: approvedIds }),
   /** Trava o pacote, copia o texto para a thumb e segue o piloto automático para o roteiro. */
   approve: (projectId: string) => api.post<unknown>(`${base(projectId)}/approve`, {}),
   unlock: (projectId: string) => api.post<unknown>(`${base(projectId)}/unlock`, {}),
+  /**
+   * "Usar imagem do jogo" (true) ou tirar (false): um quadro oficial do próprio vídeo na capa. Devolve se a capa de um
+   * vídeo já pronto foi refeita (sem vídeo, vale para quando ele for criado).
+   */
+  setOfficialCover: async (projectId: string, official: boolean): Promise<boolean> => {
+    const raw = await api.put<unknown>(`${base(projectId)}/cover`, { official });
+    return isObj(raw) && strings(raw.langs).length > 0;
+  },
   /**
    * Envia uma imagem para a biblioteca de thumbs do canal (multipart `file` + `kind`; recorte e logo só PNG com alfa).
    * `path` é o caminho relativo ao diretório de dados (vira `upload:<path>` no fundo).

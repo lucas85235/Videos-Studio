@@ -16,6 +16,7 @@ import logging
 import threading
 from collections.abc import Callable
 from datetime import UTC, date, datetime
+from functools import lru_cache
 from pathlib import Path
 from statistics import median
 from typing import Any
@@ -23,6 +24,7 @@ from typing import Any
 from studio.config import get_settings
 from studio.core.project import service
 from studio.core.project.document import (
+    ChannelThumbs,
     PackageCandidate,
     ProjectDoc,
     ThumbLayers,
@@ -44,6 +46,7 @@ CTR_HOURS = 48
 LABELS = ("Recomendada", "Outra cena", "Outro modelo")
 PACKAGE_LABELS = ("Escolhida no pacote", "Aprovada (A/B)", "Aprovada (A/B)")
 CARD_KINDS = ("stat", "compare", "title")
+GAME_STORES = ("://www.gog.com/", "://gog.com/", "://store.steampowered.com/")
 RULE_AB = ("Teste A/B: use o 'Testar e comparar' do YouTube Studio com as 3 (a API não faz o teste).")
 STALE_WARNING = ("As miniaturas são de antes da última mudança na capa ou nas imagens: gere de novo. "
                  "Até lá vai a capa do vídeo final.")
@@ -238,37 +241,108 @@ def _editorial(doc: ProjectDoc, scene_id: str, allow: bool = False) -> bool:
 
 VIDEO_BG_DARKEN = 0.15
 """Escurecimento do fundo pela imagem do vídeo: o texto grande da thumb continua legível em cima de foto clara."""
+FRAME_LUMA_MIN = 40
+"""Brilho médio (0 a 255) abaixo do qual o quadro vira uma mancha preta na capa."""
+FRAME_CONTRAST_MIN = 20
+"""Contraste (desvio do brilho) abaixo do qual o quadro é chapado: fade, tela de carregamento, céu liso."""
+COVER_BLOCKED = "A capa saiu sem imagem: as imagens deste vídeo são de terceiros, que não estão liberadas na capa."
+"""Aviso do build. A tela mostra o dela, com o botão que resolve (`cover_state`)."""
 
 
-def cover_scene(doc: ProjectDoc, images: dict[str, str]) -> str | None:
+@lru_cache(maxsize=512)
+def _frame_look(path: str, size: int, mtime_ns: int) -> tuple[float, float, float] | None:
+    """(largura ÷ altura, brilho médio, contraste) do quadro, medidos numa cópia pequena."""
+    from PIL import Image, ImageStat
+
+    try:
+        with Image.open(path) as im:
+            ratio = im.width / max(1, im.height)
+            im.draft("L", (96, 96))  # o JPEG já abre reduzido: medir 20 quadros leva menos de 1 s
+            stat = ImageStat.Stat(im.convert("L").resize((48, 48)))
+    except (OSError, ValueError):
+        return None
+    return ratio, stat.mean[0], stat.stddev[0]
+
+
+def _third_party_frame(doc: ProjectDoc, scene_ids: list[str], images: dict[str, str]) -> str | None:
+    """O quadro de terceiros que vira capa: o 1º que enche a tela e se lê (não é escuro nem chapado), para ficar perto
+    do gancho; sem ele, o 1º que se lê; sem nenhum, o mais claro. O material oficial vem antes; o resto (foto de
+    imprensa) só entra quando o usuário pediu neste vídeo: o canal e o estilo liberam só o oficial."""
+    from studio.core.sources import prov_of_media
+
+    official = [sid for sid in scene_ids
+                if (m := doc.shown_media(doc.scene(sid))) is not None and prov_of_media(m) == "official"]
+    if official or not doc.thumbnail.allow_editorial:
+        scene_ids = official
+    try:
+        portrait = get_style(doc.style_id, doc.style_overrides).format.type == "short"
+    except LookupError:  # estilo removido: a capa sai pelo formato padrão
+        portrait = False
+    find = _media_finder(doc, images, True)
+    seen: list[tuple[float, str]] = []
+    readable: str | None = None
+    for sid in scene_ids:
+        path = find(sid)
+        stat = path.stat() if path is not None else None
+        look = _frame_look(str(path), stat.st_size, stat.st_mtime_ns) if stat is not None else None
+        if look is None:
+            continue
+        ratio, luma, contrast = look
+        if luma >= FRAME_LUMA_MIN and contrast >= FRAME_CONTRAST_MIN:
+            fills = ratio <= 1.2 if portrait else ratio >= 1.0  # no Short, o quadro deitado vira só uma faixa
+            if fills:
+                return sid
+            readable = readable or sid
+        seen.append((luma, sid))
+    return readable or (max(seen)[1] if seen else None)
+
+
+def cover_scene(doc: ProjectDoc, images: dict[str, str], *, allow: bool = False) -> str | None:
     """A cena cuja imagem vira o fundo da capa: a fixada (`doc.thumbnail.scene_id`) ou, sem ela, a primeira com
-    imagem que não é material de terceiros (o que mais chama reivindicação de direitos); sem nenhuma, a primeira."""
-    if doc.thumbnail.scene_id and images.get(doc.thumbnail.scene_id):
-        return doc.thumbnail.scene_id
+    imagem que não é material de terceiros (o que mais chama reivindicação de direitos). Só com material de terceiros,
+    um quadro dele quando está liberado (`allow`); senão None (a capa fica lisa e `cover_state` avisa)."""
     with_image = [s.id for s in doc.ordered_scenes() if images.get(s.id)]
-    return next((sid for sid in with_image if not _editorial(doc, sid)), with_image[0] if with_image else None)
+    pinned = doc.thumbnail.scene_id
+    if pinned in with_image and not _editorial(doc, pinned, allow):
+        return pinned
+    free = next((sid for sid in with_image if not _editorial(doc, sid)), None)
+    if free is not None or not allow:
+        return free
+    return _third_party_frame(doc, with_image, images)
+
+
+def _kit_had_frames(doc: ProjectDoc) -> bool:
+    """O kit do canal tinha quadro para o pacote usar quando montou os candidatos (o oficial, só com o canal ou o estilo
+    liberando): o degradê foi escolha dele. O botão deste vídeo vem depois e não conta."""
+    from studio.workers.pipeline import authoring
+
+    frames = [item for item in authoring.thumbkit_manifest(doc.channel_id) if (item.get("kind") or "frame") == "frame"]
+    if not frames or any(not item.get("editorial") for item in frames):
+        return bool(frames)
+    style = get_style(doc.style_id, doc.style_overrides)
+    return effective_allow_editorial(style.thumbnail.allow_editorial, channel_bible(doc.channel_id))
 
 
 def video_background(doc: ProjectDoc, layers: ThumbLayers, images: dict[str, str],
-                     fallback: str | None = None) -> ThumbLayers | None:
+                     fallback: str | None = None, *, allow: bool | None = None) -> ThumbLayers | None:
     """As camadas com o fundo pela imagem do próprio vídeo, quando o candidato ficou no degradê só porque o canal não
     tem quadros na biblioteca de thumbs (canal novo, sem kit). O pacote nasce antes das imagens, então o degradê
     "vice" era só a prévia — e virava a capa: no QA de 25/11 o Short do Atlas saiu com a capa roxo-laranja lisa e os
     longos dos 5 canais novos iam pelo mesmo caminho. Não gasta cota (usa a imagem que o vídeo já tem).
 
     `fallback`: imagem (caminho na pasta de dados) para quando o vídeo não tem imagem de cena: o quadro do vídeo de
-    fundo (gameplay) no modo em que ele toma o lugar das imagens.
+    fundo (gameplay) no modo em que ele toma o lugar das imagens. `allow`: material oficial liberado na capa (None: lê
+    do projeto, do canal e do estilo).
 
-    None quando não se aplica: fundo escolhido (quadro, mídia, envio), canal com quadros no kit (o degradê foi
-    escolha do pacote) ou vídeo ainda sem imagem."""
+    None quando não se aplica: fundo escolhido (quadro, mídia, envio), canal com quadros no kit (o degradê foi escolha
+    do pacote), vídeo ainda sem imagem ou só com material oficial não liberado."""
     from studio.core.project.document import BgLayer
-    from studio.workers.pipeline import authoring
 
-    if layers.background.kind != "gradient" or not (images or fallback):
+    if layers.background.kind != "gradient" or not (images or fallback) or _kit_had_frames(doc):
         return None
-    if any((item.get("kind") or "frame") == "frame" for item in authoring.thumbkit_manifest(doc.channel_id)):
-        return None
-    scene_id = cover_scene(doc, images) if images else None
+    if allow is None:
+        allow = allow_editorial(doc, get_style(doc.style_id, doc.style_overrides))
+    scene_id = cover_scene(doc, images, allow=allow) if images else None
     out = layers.model_copy(deep=True)
     if scene_id is not None:
         out.background = BgLayer(kind="media", ref=f"media:{scene_id}", darken=VIDEO_BG_DARKEN)
@@ -293,9 +367,74 @@ def channel_bible(channel_id: str | None) -> dict[str, Any]:
 
 
 def allow_editorial(doc: ProjectDoc, style: Any, bible: dict[str, Any] | None = None) -> bool:
-    """Material oficial liberado na thumb deste projeto: o canal (`style_bible["thumbs"]`) vale mais que o estilo."""
+    """Material oficial liberado na thumb deste projeto: a decisão deste vídeo vale mais que o canal
+    (`style_bible["thumbs"]`), que vale mais que o estilo."""
     style_allow = bool(getattr(getattr(style, "thumbnail", None), "allow_editorial", False))
-    return effective_allow_editorial(style_allow, channel_bible(doc.channel_id) if bible is None else bible)
+    return effective_allow_editorial(style_allow, channel_bible(doc.channel_id) if bible is None else bible,
+                                     doc.thumbnail.allow_editorial)
+
+
+def cover_layers(doc: ProjectDoc, candidate: PackageCandidate, lang: str | None, images: dict[str, str], *,
+                 allow: bool, fallback: str | None = None) -> ThumbLayers:
+    """As camadas do candidato como a capa sai: com a imagem do próprio vídeo no lugar do degradê, quando é o caso
+    (`video_background`)."""
+    layers = candidate_layers(doc, candidate, lang)
+    return video_background(doc, layers, images, fallback, allow=allow) or layers
+
+
+def cover_state(doc: ProjectDoc, style: Any, images: dict[str, str], candidate: PackageCandidate | None, *,
+                bible: dict[str, Any] | None = None) -> dict[str, Any]:
+    """A capa do candidato e o material de terceiros do próprio vídeo, para a tela avisar com o botão que resolve.
+    `state`: "blocked" (sai lisa: o único fundo é material de terceiros não liberado), "official" (o fundo é material
+    de terceiros, liberado) ou "ok" (nada a dizer). `by`: quem decidiu (project, channel, style); `credit`: de quem é a
+    imagem; `what`: ela é de um jogo ("game"), material oficial ("official") ou outra, como foto de imprensa
+    ("other")."""
+    from studio.core.sources import prov_of_media
+
+    bible = channel_bible(doc.channel_id) if bible is None else bible
+    channel = ChannelThumbs.from_bible(bible).allow_editorial
+    by = "project" if doc.thumbnail.allow_editorial is not None else "style" if channel is None else "channel"
+    ok = {"state": "ok", "by": by, "credit": "", "what": "other"}
+    if candidate is None:
+        return ok
+    allow = allow_editorial(doc, style, bible)
+    free, every = _media_finder(doc, images, False), _media_finder(doc, images, True)
+
+    def third_party(layers: ThumbLayers) -> str | None:
+        """A mídia de terceiros que estas camadas põem no fundo."""
+        ref = (layers.background.ref or "").removeprefix("media:")
+        is_it = layers.background.kind == "media" and free(ref) is None and every(ref) is not None
+        return ref if is_it else None
+
+    # Como a capa sai agora; se ela fica lisa, como sairia com o botão deste vídeo.
+    layers = cover_layers(doc, candidate, None, images, allow=allow)
+    ref = third_party(layers)
+    state = "official" if ref is not None and allow else "blocked"
+    if ref is None and layers.background.kind == "gradient":
+        asked = doc.thumbnail.model_copy(update={"allow_editorial": True})
+        ref = third_party(cover_layers(doc.model_copy(update={"thumbnail": asked}), candidate, None, images, allow=True))
+    if ref is None:
+        return ok
+    scene = next((s for s in doc.scenes if s.id == ref), None)
+    media = doc.shown_media(scene) if scene is not None else next(
+        (m for s in doc.scenes if (m := s.visual.media) is not None and m.asset == ref), None)
+    page = (media.page_url if media is not None else "").lower()
+    what = "other" if media is None or prov_of_media(media) != "official" else "official"
+    return {"state": state, "by": by, "credit": " ".join(media.credit.split()) if media is not None else "",
+            "what": "game" if any(store in page for store in GAME_STORES) else what}
+
+
+def shown_cover(row: dict[str, Any], doc: ProjectDoc, style: Any, lang: str, images: dict[str, str],
+                candidate: PackageCandidate | None, *, bible: dict[str, Any] | None = None) -> dict[str, Any]:
+    """`cover_state`, contando a capa do vídeo pronto: com o material liberado no canal ou no estilo depois do render, a
+    que está no vídeo continua lisa, e o aviso fica (o botão dele refaz a capa). Vídeo de antes do registro (`cover` no
+    resultado): só o canal liberava, então com ele a capa já saiu com a imagem."""
+    out = cover_state(doc, style, images, candidate, bible=bible)
+    final = (((row.get("settings") or {}).get("last_final") or {}).get("langs") or {}).get(lang) or {}
+    if out["state"] == "official" and final.get("video"):
+        made = final.get("cover") or ("official" if out["by"] == "channel" else "blocked")
+        out["state"] = "blocked" if made == "blocked" else "official"
+    return out
 
 
 def _media_finder(doc: ProjectDoc, images: dict[str, str] | None, allow: bool) -> Callable[[str], Path | None]:
@@ -498,7 +637,9 @@ def default_specs(doc: ProjectDoc, template: str, lang: str, images: dict[str, s
     ordered = [s for s in doc.ordered_scenes() if s.id in images]
     first = doc.thumbnail.scene_id if doc.thumbnail.scene_id in {s.id for s in doc.scenes} else None
     if first is None:  # como o build: a primeira com imagem que não é material de terceiros
-        first = next((s.id for s in ordered if not _editorial(doc, s.id, allow)), ordered[0].id if ordered else None)
+        first = next((s.id for s in ordered if not _editorial(doc, s.id, allow)), None)
+        if first is None and ordered and doc.thumbnail.allow_editorial is not False:  # "Tirar da capa" vale aqui também
+            first = ordered[0].id
     text = doc.thumbnail.text.get(lang) or doc.thumbnail.text.get(doc.primary_language) or ""
     roles = {seg.id: seg.role for seg in doc.segments}
     first_digest = _image_digest(images.get(first)) if first else None
@@ -540,7 +681,7 @@ def get_state(project_id: str, lang: str | None = None) -> dict[str, Any]:
     count = min(3, style.thumbnail.variations)
     images = scene_images(row, doc, lang)
     spec_base = saved.get("spec_base") or saved.get("base")
-    base_changed = bool(spec_base) and spec_base != _base(doc, style, lang)
+    base_changed = bool(spec_base) and spec_base != _base(doc, style, lang, images)
     allow = allow_editorial(doc, style)
     if doc.locked_package() is not None:
         # Pacote escolhido: as miniaturas são o escolhido e os aprovados (editados na etapa "Título e thumb").
@@ -570,6 +711,9 @@ def get_state(project_id: str, lang: str | None = None) -> dict[str, Any]:
         "max": count,
         "package": _package_view(doc, lang, count),
         "allow_editorial": allow,
+        # Só com o pacote travado a capa segue o candidato (sem ele, é a capa antiga, pela cena).
+        "cover": (shown_cover(row, doc, style, lang, images, doc.locked_package())
+                  if doc.locked_package() is not None else None),
     }
 
 
@@ -586,13 +730,30 @@ def _package_view(doc: ProjectDoc, lang: str, count: int) -> dict[str, Any] | No
                             "warnings": list((c.score or {}).get("warnings") or [])} for c in picked]}
 
 
-def _base(doc: ProjectDoc, style: Any, lang: str) -> dict[str, Any]:
+def _cover_stamp(doc: ProjectDoc, style: Any, lang: str, images: dict[str, str]) -> list[Any]:
+    """Impressão da imagem do vídeo que as miniaturas do pacote usam no lugar do degradê, e da escolhida à mão quando
+    este vídeo decidiu sobre o material de terceiros: muda quando a cena troca de imagem ou ele é liberado. Vazia quando
+    nenhuma usa."""
+    allow = allow_editorial(doc, style)
+    find = _media_finder(doc, images, allow)
+    out: list[Any] = []
+    for cand in doc.package.approved()[: min(3, style.thumbnail.variations)]:
+        bg = cover_layers(doc, cand, lang, images, allow=allow).background
+        if bg != cand.layers.background or (bg.kind == "media" and doc.thumbnail.allow_editorial is not None):
+            out.append([cand.id, bg.ref, *_file_stamp(find((bg.ref or "").removeprefix("media:")))])
+    return out
+
+
+def _base(doc: ProjectDoc, style: Any, lang: str, images: dict[str, str]) -> dict[str, Any]:
     """A capa do projeto (texto, cena e modelo do estilo) de que as miniaturas partiram."""
     text = doc.thumbnail.text.get(lang) or doc.thumbnail.text.get(doc.primary_language) or ""
     base: dict[str, Any] = {"text": text, "scene_id": doc.thumbnail.scene_id, "template": style.thumbnail.template}
     stamp = package_stamp(doc, lang, min(3, style.thumbnail.variations))
     if stamp is not None:  # só com pacote: o projeto sem pacote mantém a mesma base (não fica "desatualizado")
         base["package"] = stamp
+        cover = _cover_stamp(doc, style, lang, images)
+        if cover:
+            base["cover"] = cover
     return base
 
 
@@ -614,7 +775,7 @@ def _is_stale(saved: dict[str, Any], doc: ProjectDoc, style: Any, lang: str, ima
     """As miniaturas são de antes da última mudança na capa do projeto ou nas imagens das cenas usadas."""
     if "base" not in saved:  # gerada antes deste controle: não dá para saber
         return False
-    if saved.get("base") != _base(doc, style, lang):
+    if saved.get("base") != _base(doc, style, lang, images):
         return True
     specs = [{"scene_id": v.get("scene_id")} for v in saved.get("variants") or []]
     return saved.get("images") != _images_stamp(specs, images)
@@ -647,7 +808,7 @@ def set_spec(project_id: str, lang: str | None, variants: list[dict[str, Any]]) 
             raise ThumbsError("Cena não encontrada.")
         clean.append({"scene_id": scene_id, "text": " ".join(str(item.get("text") or "").split())[:120],
                       "template": template})
-    _save(project_id, lang, {"spec": clean, "spec_base": _base(doc, style, lang)})
+    _save(project_id, lang, {"spec": clean, "spec_base": _base(doc, style, lang, scene_images(row, doc, lang))})
     return get_state(project_id, lang)
 
 
@@ -680,6 +841,7 @@ def make_variants(project_id: str, lang: str | None = None,
     has_package = doc.locked_package() is not None
     fallback = None if has_package else default_specs(doc, style.thumbnail.template, lang, images, 1)[0].get("scene_id")
     resolver = resolver_for(doc, style, images=images) if has_package else None
+    allow = allow_editorial(doc, style)
     palette = dict(style.thumbnail.palette)
     for old in folder.glob("miniatura-*.jpg"):  # menos variantes que da última vez: as sobras não ficam
         if not any(old.name in (f"miniatura-{i}.jpg", f"miniatura-{i}-previa.jpg") for i in range(1, len(specs) + 1)):
@@ -689,11 +851,11 @@ def make_variants(project_id: str, lang: str | None = None,
         note = None
         cand = doc.package.candidate(spec["candidate_id"]) if spec.get("candidate_id") else None
         if cand is not None:
-            # Pacote: o mesmo desenho da prévia do candidato, no tamanho do YouTube (compositor por camadas).
+            # Pacote: o mesmo desenho da capa (a imagem do vídeo no lugar do degradê), no tamanho do YouTube.
             done = tv.render_variant(None, folder / f"miniatura-{i}.jpg", text=spec.get("text") or "",
                                      template=style.thumbnail.template, is_long=is_long,
-                                     layers=candidate_layers(doc, cand, lang), assets=resolver, palette=palette,
-                                     logo_asset=style.thumbnail.logo_asset)
+                                     layers=cover_layers(doc, cand, lang, images, allow=allow), assets=resolver,
+                                     palette=palette, logo_asset=style.thumbnail.logo_asset)
         else:
             base_rel = images.get(spec.get("scene_id") or "")
             if spec.get("scene_id") and not base_rel:
@@ -725,8 +887,9 @@ def make_variants(project_id: str, lang: str | None = None,
                              "spec": [] if has_package else [{k: s.get(k) for k in ("scene_id", "text", "template")}
                                                              for s in specs],
                              "sheet_big": _rel(big), "sheet_small": _rel(small),
-                             "made_at": datetime.now(UTC).isoformat(), "ab": ab, "base": _base(doc, style, lang),
-                             "spec_base": _base(doc, style, lang), "images": _images_stamp(variants, images)})
+                             "made_at": datetime.now(UTC).isoformat(), "ab": ab,
+                             "base": _base(doc, style, lang, images), "spec_base": _base(doc, style, lang, images),
+                             "images": _images_stamp(variants, images)})
     say(1.0, "Miniaturas prontas")
     return get_state(project_id, lang)
 

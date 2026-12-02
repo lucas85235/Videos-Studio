@@ -81,7 +81,9 @@ audio:
   sfx: { auto: true, pack: basic, volume_db: -8 }
   loudness_lufs: -14
 
-thumbnail: { template: sem-texto, variations: 1, per_language: false }
+# `allow_editorial`: num vídeo só com material oficial, a capa usa um quadro dele em vez de sair lisa (o dono pode
+# reivindicar os direitos da capa; em cada vídeo dá para tirar em "Título e thumb").
+thumbnail: { template: sem-texto, variations: 1, per_language: false, allow_editorial: true }
 
 publish:
   targets:

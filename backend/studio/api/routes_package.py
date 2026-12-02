@@ -21,18 +21,23 @@ from studio.core.project.document import (
     ThumbLayers,
 )
 from studio.core.styles.library import StyleNotFound, get_style
+from studio.core.styles.schema import StyleSpec
 from studio.db import session_scope
 from studio.ids import new_id
 from studio.models import Channel
 from studio.workers import tasks
-from studio.workers.jobs import get_runner
-from studio.workers.pipeline import authoring
+from studio.workers.jobs import ACTIVE_STATUSES, get_runner, list_jobs
+from studio.workers.pipeline import authoring, build
+from studio.workers.visual import thumbs as visual_thumbs
 
 router = APIRouter(prefix="/api", tags=["pacote"])
 
 UNLOCK_NOTICE = ("O roteiro foi escrito para o título e a thumb anteriores: confira se o gancho ainda cumpre a promessa "
                  "do novo par (ou reescreva o gancho).")
 LOCKED_DETAIL = "o pacote está aprovado: destrave para mudar título, texto ou escolha"
+COVER_BUSY_KINDS = frozenset({"script", "storyboard", "scene_ai", "translate", "metadata", "package", "package_thumbs",
+                              "autopilot", "render", "ab_build"})
+"""Jobs que regravam o documento, as prévias ou o vídeo final: trocar a capa no meio deles seria desfeito no fim."""
 THUMBKIT_KINDS = ("frame", "cutout", "logo", "object")
 THUMBKIT_MAX_BYTES = 25 * 1024 * 1024
 _SAFE_ID = re.compile(r"[^a-z0-9_\-]+")
@@ -67,11 +72,18 @@ class CandidateCreate(BaseModel):
 
 class ThumbsBody(BaseModel):
     candidate_ids: list[str] | None = None
+    quiet: bool = False
+    """A tela pediu sozinha (prévia de antes das imagens): só a falha avisa."""
 
 
 class ChoiceBody(BaseModel):
     chosen_id: str | None = None
     approved_ids: list[str] = []
+
+
+class CoverBody(BaseModel):
+    official: bool
+    """True: usa um quadro oficial do próprio vídeo na capa; False: tira."""
 
 
 class ApproveBody(BaseModel):
@@ -110,8 +122,9 @@ def _validated(doc: ProjectDoc) -> ProjectDoc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-def _queue_thumbs(project_id: str, candidate_ids: list[str] | None = None) -> dict[str, Any]:
-    return get_runner().submit("package_thumbs", {"candidate_ids": candidate_ids} if candidate_ids else {}, project_id)
+def _queue_thumbs(project_id: str, candidate_ids: list[str] | None = None, quiet: bool = False) -> dict[str, Any]:
+    payload = {**({"candidate_ids": candidate_ids} if candidate_ids else {}), **({"quiet": True} if quiet else {})}
+    return get_runner().submit("package_thumbs", payload, project_id)
 
 
 def _resolve_refs(ids: list[str], channel_id: str | None, topic: str) -> list[dict[str, Any]]:
@@ -123,6 +136,14 @@ def _resolve_refs(ids: list[str], channel_id: str | None, topic: str) -> list[di
         out.append({**ref, "thumbnail_url": f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg",
                     "url": f"https://www.youtube.com/watch?v={vid}"})
     return out
+
+
+def _cover(doc: ProjectDoc, style: StyleSpec, row: dict[str, Any]) -> dict[str, Any]:
+    """A capa e o material oficial (`thumbs.shown_cover`): a do escolhido ou, sem escolha, a do 1º candidato."""
+    candidate = doc.chosen_package() or next(iter(doc.package.candidates), None)
+    lang = doc.primary_language
+    images = visual_thumbs.scene_images(row, doc, lang)
+    return visual_thumbs.shown_cover(row, doc, style, lang, images, candidate, bible=_bible(doc.channel_id))
 
 
 def package_view(project_id: str) -> dict[str, Any]:
@@ -137,6 +158,7 @@ def package_view(project_id: str) -> dict[str, Any]:
     assets = authoring.package_assets(doc, style, _bible(doc.channel_id))
     is_long = style.format.type != "short"
     templates = authoring.thumb_templates_for(style, assets)
+    cover = _cover(doc, style, row)
     data = doc.package.model_dump(mode="json")
     for cand in data["candidates"]:
         cand["image_url"] = f"/files/{cand['image']}" if cand.get("image") else None
@@ -154,6 +176,10 @@ def package_view(project_id: str) -> dict[str, Any]:
         "thumb_candidates": style.thumbnail.thumb_candidates if is_long else 1,
         "allow_editorial": assets.allow_editorial,
         "editorial_notice": EDITORIAL_NOTICE if assets.allow_editorial else None,
+        "cover": cover,
+        # A capa usa material oficial e a prévia é de antes das imagens: a tela pede só essas de novo, sozinha.
+        "outdated": (tasks.outdated_previews(doc, style, visual_thumbs.scene_images(row, doc, doc.primary_language))
+                     if cover["state"] == "official" else []),
         "presenter": {"enabled": bool(assets.poses), "poses": assets.poses},
         "assets": {"frames": assets.frames, "cutouts": assets.cutouts, "logos": assets.logos,
                    "objects": assets.objects, "proofs": assets.proofs},
@@ -251,7 +277,7 @@ def rerender(project_id: str, body: ThumbsBody | None = None) -> dict[str, Any]:
             _candidate(doc, cid)
     elif not doc.package.candidates:
         raise HTTPException(status_code=400, detail="o pacote não tem candidatos")
-    return {"job": _queue_thumbs(project_id, ids)}
+    return {"job": _queue_thumbs(project_id, ids, bool(body and body.quiet))}
 
 
 @router.put("/projects/{project_id}/package/choice")
@@ -270,6 +296,29 @@ def choose(project_id: str, body: ChoiceBody) -> dict[str, Any]:
     version = service.commit(project_id, _validated(doc), "Pacote: escolha")
     return {"version": version, "chosen_id": doc.package.chosen_id,
             "approved_ids": [c.id for c in doc.package.approved()]}
+
+
+@router.put("/projects/{project_id}/package/cover")
+def set_cover(project_id: str, body: CoverBody) -> dict[str, Any]:
+    """"Usar imagem do jogo": libera (ou tira) o material oficial do próprio vídeo na capa deste projeto; vale mais que
+    o canal e o estilo. A capa do vídeo pronto sai aqui mesmo (no computador, sem cota); as prévias, num job."""
+    doc = _doc(project_id)
+    if any(j["status"] in ACTIVE_STATUSES and j["kind"] in COVER_BUSY_KINDS for j in list_jobs(project_id)):
+        raise HTTPException(status_code=409, detail="Espere o trabalho em andamento terminar para trocar a capa.")
+    doc.thumbnail.allow_editorial = body.official
+    try:
+        langs = build.refresh_cover(project_id, doc)
+    except build.BuildError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    doc = _doc(project_id)  # desenhar leva um instante: uma edição salva nesse meio tempo não pode ser desfeita
+    doc.thumbnail.allow_editorial = body.official
+    version = service.commit(project_id, doc, "Pacote: imagem oficial liberada na capa" if body.official
+                             else "Pacote: capa sem imagem oficial")
+    job = None
+    if doc.package.candidates:
+        job = get_runner().submit("package_thumbs", {"cover": True, "quiet": True}, project_id)
+    cover = _cover(doc, get_style(doc.style_id, doc.style_overrides), service.get_project_row(project_id))
+    return {"version": version, "job": job, "langs": langs, "cover": cover}
 
 
 def approve_package(project_id: str, chosen_id: str | None = None, approved_ids: list[str] | None = None,

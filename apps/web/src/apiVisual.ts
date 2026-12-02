@@ -1,5 +1,6 @@
 /* Cliente do bloco I (ADR 0003): provas na tela (captura com marca-texto), vídeos de referência e miniaturas A/B. */
 import { api, type Job, type StyleSpec } from './api';
+import type { CoverState } from './apiPackage';
 
 export type ToolStatus = { ok: boolean; message: string };
 export type VisualCapabilities = { browser: ToolStatus; ytdlp: ToolStatus };
@@ -118,9 +119,13 @@ export type ThumbsState = {
   max: number;
   /** Com pacote escolhido, as miniaturas são o escolhido e os aprovados (editados na etapa "Título e thumb"). */
   package?: ThumbsPackage | null;
-  /** Material oficial liberado nas thumbs deste projeto (canal ou estilo). */
+  /** Material oficial liberado nas thumbs deste projeto (projeto, canal ou estilo). */
   allow_editorial?: boolean;
+  /** A capa e o material oficial (null sem pacote travado: a capa é a antiga, pela cena). */
+  cover?: CoverState | null;
 };
+
+export const thumbsQueryKey = (projectId: string, lang: string) => ['thumbs', projectId, lang] as const;
 
 /** De onde veio cada valor do estilo criado a partir da referência. */
 export type RefStyleOrigin = {

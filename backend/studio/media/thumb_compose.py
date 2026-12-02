@@ -264,9 +264,10 @@ def _cover_box(src: tuple[int, int], size: tuple[int, int], zoom: float, focus: 
     W, H = size
     iw, ih = src
     scale = max(W / iw, H / ih) * max(1.0, zoom)
-    cw, ch = W / scale, H / scale
-    left = min(max(0.0, focus[0] * iw - target[0] * cw), iw - cw)
-    top = min(max(0.0, focus[1] * ih - target[1] * ch), ih - ch)
+    # a janela nunca passa da imagem, nem pelo arredondamento da conta (-2e-13 já faz o Pillow recusar o recorte)
+    cw, ch = min(W / scale, float(iw)), min(H / scale, float(ih))
+    left = max(0.0, min(focus[0] * iw - target[0] * cw, iw - cw))
+    top = max(0.0, min(focus[1] * ih - target[1] * ch, ih - ch))
     return left, top, cw, ch
 
 

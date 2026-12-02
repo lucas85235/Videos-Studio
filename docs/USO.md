@@ -29,7 +29,7 @@ O app abre no **modo simples**: só o que serve para fazer o vídeo. Painéis t�
 1. **Novo vídeo**: escreva sobre o que é o vídeo, escolha Curto ou Longo e o canal, e clique em **Criar vídeo**. O estilo é o do canal (ou o último que você usou); *Trocar* mostra os outros. Título de trabalho, orientações, idiomas e voz ficam em *Mais opções*.
 2. **Roteiro**: leia e edite, ou peça a mudança na caixa do topo ("conte primeiro o que aconteceu no fim"). Roteiro comprido demais ganha o botão **Encurtar**. Aprove para criar as cenas.
 3. **Cenas**: o vídeo toca de um lado (com a narração de rascunho) e as cenas ficam do outro. Se alguma ainda não mostra o assunto, **Ajustar tudo** busca imagens e vídeos e preenche; ou peça com as suas palavras. Escolha a voz e a trilha embaixo da lista. Se faltar imagem de IA, **Gerar imagens** vem antes; depois, **Criar vídeo** grava a narração com a voz escolhida e gera o MP4, a capa e as legendas.
-4. **Vídeo**: baixe, envie ao YouTube pela API oficial ou prepare o pacote para as outras redes.
+4. **Vídeo**: baixe, envie ao YouTube pela API oficial ou prepare o pacote para as outras redes. Se toda imagem do vídeo é material oficial (games, filmes), no estilo **Games e Cultura Pop** a capa usa um quadro dele, com o crédito na descrição (o dono pode reivindicar os direitos); dá para tirar em **Título e thumb**. Nos outros estilos ela sai sem imagem e a tela avisa, com o botão **Usar imagem do jogo**.
 
 ## 4. Rascunho × conteúdo real
 

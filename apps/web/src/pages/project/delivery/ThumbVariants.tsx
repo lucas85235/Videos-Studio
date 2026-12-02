@@ -7,13 +7,11 @@ import { Images, RefreshCw } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { fileUrl, type PackageCandidate, type ProjectDetail } from '../../../api';
 import { packageApi, packageQueryKey } from '../../../apiPackage';
-import { visualApi, type ThumbSpec } from '../../../apiVisual';
+import { thumbsQueryKey, visualApi, type ThumbSpec } from '../../../apiVisual';
 import { isActiveJob } from '../../../shell/data';
 import { Button, ErrorBox, formatRelative, Section, Skeleton, useToast } from '../../../ui';
 import { useJobDone } from '../proof/useJobDone';
 import { ThumbCard, type SceneOption } from './thumbs/ThumbCard';
-
-const thumbsKey = (projectId: string, lang: string) => ['thumbs', projectId, lang] as const;
 
 /** Trocar o fundo do candidato por um frame do próprio vídeo (a imagem de uma cena): `media:<id da cena>`. */
 const BackgroundFromScene: React.FC<{
@@ -65,7 +63,7 @@ export const ThumbVariants: React.FC<{ detail: ProjectDetail; lang: string; onEd
   const client = useQueryClient();
   const { toast } = useToast();
   const [jobId, setJobId] = useState<string | null>(null);
-  const state = useQuery({ queryKey: thumbsKey(projectId, lang), queryFn: () => visualApi.thumbs(projectId, lang) });
+  const state = useQuery({ queryKey: thumbsQueryKey(projectId, lang), queryFn: () => visualApi.thumbs(projectId, lang) });
 
   const scenes: SceneOption[] = useMemo(() => {
     const order = new Map(detail.doc.segments.map((s, i) => [s.id, i]));
@@ -74,7 +72,7 @@ export const ThumbVariants: React.FC<{ detail: ProjectDetail; lang: string; onEd
       .map((s, i) => ({ id: s.id, label: `Cena ${i + 1}` }));
   }, [detail.doc.scenes, detail.doc.segments]);
 
-  const refresh = () => client.invalidateQueries({ queryKey: thumbsKey(projectId, lang) });
+  const refresh = () => client.invalidateQueries({ queryKey: thumbsQueryKey(projectId, lang) });
   const job = useJobDone(jobId, (j) => {
     setJobId(null);
     void refresh();
@@ -89,11 +87,11 @@ export const ThumbVariants: React.FC<{ detail: ProjectDetail; lang: string; onEd
   });
   const choose = useMutation({
     mutationFn: (n: number) => visualApi.chooseThumb(projectId, lang, n),
-    onSuccess: (data) => client.setQueryData(thumbsKey(projectId, lang), data),
+    onSuccess: (data) => client.setQueryData(thumbsQueryKey(projectId, lang), data),
   });
   const save = useMutation({
     mutationFn: (spec: ThumbSpec[]) => visualApi.setThumbSpec(projectId, lang, spec),
-    onSuccess: (data) => client.setQueryData(thumbsKey(projectId, lang), data),
+    onSuccess: (data) => client.setQueryData(thumbsQueryKey(projectId, lang), data),
   });
 
   const data = state.data;

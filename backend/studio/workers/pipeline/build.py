@@ -366,6 +366,8 @@ def music_key(doc: ProjectDoc, style: StyleSpec) -> str:
 
 class Builder:
     _lean: bool | None = None
+    cover_error = ""
+    """Por que a capa pelo pacote não saiu (`package_thumbnail`)."""
     pending_media: tuple[str, ...] | list[str] = ()
     """Cenas cuja mídia do acervo ainda não foi anexada (o build mostra a reserva delas)."""
     keep_voice: bool = False
@@ -398,6 +400,7 @@ class Builder:
         self.free_music_checked: set[str] = set()  # climas já conferidos neste build (`fetch_free_music`)
         self.pace: dict[str, dict[str, Any]] = {}  # ritmo da prévia pela voz final, por idioma (`voice_pace`)
         self.bg_proxies: list[dict[str, Any]] = []  # proxies do vídeo de fundo (a capa sem imagem usa um quadro)
+        self.covers: dict[str, str] = {}  # como a capa de cada idioma saiu (`thumbs.cover_state`): vai no resultado
         self._done = 0
         self._total = 1
         self._progress_lock = threading.Lock()
@@ -1906,16 +1909,19 @@ class Builder:
 
     def default_thumbnail_scene(self, images: dict[str, str | None]) -> str | None:
         """Base padrão da thumbnail: a primeira cena com imagem que não é material de terceiros (a capa é o que mais
-        chama reivindicação de direitos); sem nenhuma, a primeira com imagem."""
+        chama reivindicação de direitos); sem nenhuma, a primeira com imagem, a não ser que o usuário tenha tirado o
+        material de terceiros da capa deste vídeo."""
         doc = self.doc
         with_image = [s for s in doc.ordered_scenes() if images.get(s.id)]
         free = next((s.id for s in with_image if not ((m := doc.shown_media(s)) is not None and m.editorial)), None)
+        if free is None and doc.thumbnail.allow_editorial is False:
+            return None
         return free or (with_image[0].id if with_image else None)
 
     def package_thumbnail(self, lang: str, images: dict[str, str | None]) -> str | None:
         """Capa pelo candidato escolhido no pacote: o mesmo desenho da prévia (compositor por camadas), no tamanho que
         a capa já usa (1280 x 720 no longo, 1080 x 1920 no Short), com o texto da thumb no idioma. None sem pacote
-        escolhido ou se o compositor falhar (vale a capa antiga, pela cena)."""
+        escolhido ou se o compositor falhar (vale a capa antiga, pela cena; o motivo fica em `cover_error`)."""
         doc, style = self.doc, self.style
         chosen = doc.locked_package()
         if chosen is None:
@@ -1926,21 +1932,23 @@ class Builder:
         try:
             from studio.media import thumb_compose
 
-            layers = visual_thumbs.candidate_layers(doc, chosen, lang)
+            bible = visual_thumbs.channel_bible(doc.channel_id)
+            allow = visual_thumbs.allow_editorial(doc, style, bible)
+            shown = {k: v for k, v in images.items() if v}
             # Canal sem kit de thumb: o degradê do pacote era só a prévia; a capa sai com a imagem do próprio vídeo.
             # Sem imagem de cena (vídeo de fundo no lugar das imagens): um quadro do gameplay.
             proxies = self.bg_proxies
             fallback = None
-            if proxies and not any(images.values()):
+            if proxies and not shown:
                 from studio.media import background_video
 
                 fallback = background_video.poster(proxies[0])
-            layers = visual_thumbs.video_background(doc, layers, {k: v for k, v in images.items() if v},
-                                                    fallback=fallback) or layers
-            bible = visual_thumbs.channel_bible(doc.channel_id)
-            allow = visual_thumbs.allow_editorial(doc, style, bible)
-            resolver = visual_thumbs.resolver_for(doc, style, bible=bible,
-                                                  images={k: v for k, v in images.items() if v})
+            layers = visual_thumbs.cover_layers(doc, chosen, lang, shown, allow=allow, fallback=fallback)
+            # Só há material de terceiros e ele não está liberado: a capa sai lisa, e o usuário precisa saber.
+            self.covers[lang] = visual_thumbs.cover_state(doc, style, shown, chosen, bible=bible)["state"]
+            if self.covers[lang] == "blocked":
+                self.warnings.append(visual_thumbs.COVER_BLOCKED)
+            resolver = visual_thumbs.resolver_for(doc, style, bible=bible, images=shown)
             # A chave inclui o conteúdo do que as camadas usam (imagem da cena em `media:`, quadros, poses, o
             # manifesto da biblioteca) e a versão do compositor: trocar qualquer um refaz a capa.
             inputs = {"layers": layers.model_dump(mode="json"), "title": doc.effective_title(), "size": [width, height],
@@ -1955,6 +1963,7 @@ class Builder:
                                        logo_asset=style.thumbnail.logo_asset)
         except Exception as exc:  # noqa: BLE001 - a capa antiga (pela cena) segura o render
             log.warning("a capa pelo pacote falhou; vale a capa pela cena: %s", exc)
+            self.cover_error = str(exc)
             self.warnings.append(f"A capa pelo candidato escolhido falhou ({exc}): saiu a capa pela cena.")
             return None
         out = self.store.dir_for("thumbnail", h) / "thumbnail.jpg"
@@ -2320,6 +2329,8 @@ class Builder:
             thumb_target = out_dir / "thumbnail.jpg"
             shutil.copyfile(self.store.abs(thumb_rel), thumb_target)
             entry["thumbnail"] = self.store.rel(thumb_target)
+            if lang in self.covers:
+                entry["cover"] = self.covers[lang]
         self._tick("Thumbnail pronta", W_THUMB)
 
     # ---------------------------------------------------------------------------------------
@@ -2507,8 +2518,51 @@ def _bare_builder(project_id: str, mode: Mode, doc: ProjectDoc | None = None,
     builder.shot_files = None
     builder.pace = {}
     builder.bg_proxies = []  # o vídeo de fundo só é preparado no `run` (a capa sem imagem fica sem o quadro dele)
+    builder.covers = {}
     builder._settle_pending_media()
     return builder
+
+
+def refresh_cover(project_id: str, doc: ProjectDoc | None = None) -> list[str]:
+    """Refaz só a capa do último vídeo final, em cada idioma com MP4 (o material oficial foi liberado ou tirado depois
+    do render): no computador, sem tocar na voz, nas imagens nem no vídeo. Devolve os idiomas refeitos: nenhum sem
+    vídeo final, sem pacote travado (a capa antiga, pela cena) ou com a capa que não depende de material oficial.
+    `BuildError` quando a capa não sai: nada é trocado."""
+    from studio.workers.visual import thumbs as visual_thumbs
+
+    row = service.get_project_row(project_id)
+    langs = ((row["settings"] or {}).get("last_final") or {}).get("langs") or {}
+    builder = _bare_builder(project_id, "final", doc)
+    chosen = builder.doc.locked_package()
+    made: dict[str, str] = {}
+    for lang in [lang for lang, entry in langs.items() if entry.get("video") and chosen is not None]:
+        images = visual_thumbs.scene_images(row, builder.doc, lang)
+        if visual_thumbs.cover_state(builder.doc, builder.style, images, chosen)["state"] == "ok":
+            continue
+        rel = builder.package_thumbnail(lang, dict(images))
+        if rel is None:
+            raise BuildError(f"A capa nova não saiu; a do vídeo continua a mesma: {builder.cover_error}")
+        made[lang] = rel
+    if not made:
+        return []
+    # Desenhar leva um instante: o resultado é relido para não desfazer o que outro job gravou nele nesse meio tempo.
+    last = (service.get_project_row(project_id)["settings"] or {}).get("last_final") or {}
+    entries = dict(last["langs"])
+    for lang, rel in made.items():
+        target = builder.settings.outputs_dir / project_id / lang / "thumbnail.jpg"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(builder.store.abs(rel), target)
+        entries[lang] = {**entries[lang], "thumbnail": builder.store.rel(target), "cover": builder.covers[lang]}
+    warnings = [w for w in last.get("warnings") or [] if w != visual_thumbs.COVER_BLOCKED]
+    if visual_thumbs.COVER_BLOCKED in builder.warnings:
+        warnings.append(visual_thumbs.COVER_BLOCKED)
+    service.update_settings_key(project_id, "last_final", "langs", entries)
+    service.update_settings_key(project_id, "last_final", "warnings", warnings)
+    if isinstance(last.get("artifacts"), list):  # build antigo, sem manifesto, continua sem (a limpeza lê a timeline)
+        kept = [a for a in last["artifacts"] if not a.startswith("thumbnail:")]
+        covers = [f"{kind}:{h}" for kind, h in builder.store.touched]
+        service.update_settings_key(project_id, "last_final", "artifacts", sorted([*kept, *covers]))
+    return list(made)
 
 
 def current_artifact_keys(project_id: str, doc: ProjectDoc | None = None) -> set[tuple[str, str]]:

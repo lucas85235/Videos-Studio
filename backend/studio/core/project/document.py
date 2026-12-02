@@ -794,8 +794,11 @@ class ChannelThumbs(BaseModel):
             return cls()
 
 
-def effective_allow_editorial(style_allow: bool, bible: dict[str, Any] | None) -> bool:
-    """Material oficial na thumb: o valor do canal (`style_bible["thumbs"]`) vale mais que o do estilo."""
+def effective_allow_editorial(style_allow: bool, bible: dict[str, Any] | None, project: bool | None = None) -> bool:
+    """Material oficial na thumb: o que o usuário decidiu neste vídeo (`ThumbnailDoc.allow_editorial`) vale mais que o
+    canal (`style_bible["thumbs"]`), que vale mais que o estilo."""
+    if project is not None:
+        return project
     channel = ChannelThumbs.from_bible(bible).allow_editorial
     return style_allow if channel is None else channel
 
@@ -922,6 +925,8 @@ class ThumbnailDoc(BaseModel):
     scene_id: str | None = None
     prompt: str | None = None
     variation: int = 0
+    allow_editorial: bool | None = None
+    """Material de terceiros na capa deste vídeo (botão "Usar imagem do jogo"). None: segue o canal e o estilo."""
 
 
 # --- Pacote: título e thumb antes do roteiro ---------------------------------------------------------------------

@@ -26,9 +26,13 @@ import { awaitingPackage, DOC_BUSY_REASON, docJobRunning, estimateSeconds, isAct
 import type { TabNavigation } from '../types';
 import { CandidateEditor, type EditorPose } from './CandidateEditor';
 import { CandidateGrid } from './CandidateGrid';
+import { CoverNotice, OfficialCoverNote } from './CoverNotice';
 import { FeedPreview } from './FeedPreview';
 import { EditorialSwitch } from './EditorialSwitch';
 import { avatarOnInThumb, DEFAULT_OVERRIDE, PresenterSwitch } from './PresenterSwitch';
+
+/** Prévias que a tela já pediu de novo sozinha nesta sessão (uma vez por arquivo: uma falha não vira laço). */
+const asked = new Set<string>();
 
 /** Servidor sem as rotas do pacote (versão antiga): a tela mostra o que está no documento e avisa. */
 const routeMissing = (error: unknown) => error instanceof ApiError && (error.status === 404 || error.status === 405);
@@ -104,6 +108,8 @@ export const PackageTab: React.FC<{ detail: ProjectDetail; busy: boolean } & Tab
   const referencesSource = state.references.length ? 'package' : researchRefs.data?.length ? 'research' : null;
 
   const allowEditorial = effectiveEditorial(state, style, channel);
+  // A chave é do canal: com a decisão deste vídeo por cima, ela mostra a do canal, não a que vale aqui.
+  const channelEditorial = state.cover?.by === 'project' ? effectiveEditorial(null, style, channel) : allowEditorial;
   const override = doc.presenter ?? DEFAULT_OVERRIDE;
   const channelPresenter = presenter.data?.presenter ?? null;
   const styleAllowsAvatar = (style?.thumbnail.presenter ?? true) && style?.edit.presenter !== 'off';
@@ -203,6 +209,16 @@ export const PackageTab: React.FC<{ detail: ProjectDetail; busy: boolean } & Tab
         : null;
   const blocked = Boolean(disabledReason) || busy;
 
+  // A capa usa a imagem do vídeo e a prévia é de antes dela (o pacote nasce antes das cenas): refaz só essas, sozinha.
+  const outdated = blocked ? [] : state.outdated.filter((o) => !asked.has(`${projectId}/${o.name}`));
+  const outdatedKey = outdated.map((o) => o.name).join('|');
+  useEffect(() => {
+    if (!outdatedKey) return;
+    outdated.forEach((o) => asked.add(`${projectId}/${o.name}`));
+    void packageApi.renderThumbs(projectId, outdated.map((o) => o.id), true).then(invalidate, () => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a chave já diz quando a lista mudou
+  }, [projectId, outdatedKey]);
+
   const updateChoice = (next: { chosen: string | null; approved: Set<string> }) => {
     setChoice(next);
     saveChoice.mutate(next);
@@ -258,14 +274,19 @@ export const PackageTab: React.FC<{ detail: ProjectDetail; busy: boolean } & Tab
   const waiting = awaitingPackage(detail);
   const chosen = candidates.find((c) => c.id === chosenId) ?? null;
 
-  const editorialNotice = allowEditorial ? (
+  // A capa usa um quadro oficial do vídeo, liberado aqui ou no estilo: o aviso com o botão de tirar. Pelo canal, o de
+  // sempre (a chave está logo abaixo). Liberado e sem uso na capa: nada a dizer. Capa lisa: o CoverNotice já diz o risco.
+  const { cover } = state;
+  const editorialNotice = cover?.state === 'official' && cover.by !== 'channel' ? (
+    <OfficialCoverNote projectId={projectId} cover={cover} disabled={busy || docBusy} />
+  ) : !allowEditorial || cover?.state === 'blocked' || (cover && cover.by !== 'channel') ? null : (
     <div role="note" className="flex gap-3 rounded-lg border border-amber-300/35 bg-amber-300/10 p-3 text-[13px] text-amber-100">
       <ShieldAlert size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-amber-200" />
       <p>
         <strong className="font-semibold">Material oficial liberado neste canal.</strong> {state.editorial_notice || DEFAULT_EDITORIAL_NOTICE}
       </p>
     </div>
-  ) : null;
+  );
 
   const header = (
     <div className="flex flex-col gap-3">
@@ -276,6 +297,7 @@ export const PackageTab: React.FC<{ detail: ProjectDetail; busy: boolean } & Tab
         </div>
       ) : null}
       {editorialNotice}
+      <CoverNotice projectId={projectId} cover={cover} disabled={busy || docBusy} />
       {state.warnings.length ? (
         <ul className="flex flex-col gap-1 rounded-lg border border-amber-300/30 bg-amber-300/10 p-3 text-[13px] text-amber-100">
           {state.warnings.map((w) => (
@@ -285,7 +307,7 @@ export const PackageTab: React.FC<{ detail: ProjectDetail; busy: boolean } & Tab
       ) : null}
       {channelId ? (
         <div className="flex flex-col gap-3 rounded-lg border border-line bg-card p-3">
-          <EditorialSwitch projectId={projectId} channelId={channelId} allowed={allowEditorial} disabled={busy || docBusy} />
+          <EditorialSwitch projectId={projectId} channelId={channelId} allowed={channelEditorial} disabled={busy || docBusy} />
           <PresenterSwitch
             projectId={projectId}
             channel={channelPresenter}

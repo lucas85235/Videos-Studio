@@ -588,7 +588,8 @@ export type ProjectDoc = {
   segments: Segment[];
   scenes: Scene[];
   music: { id: string; start_segment: string | null; mood: string | null; volume_db: number | null; enabled: boolean; track?: string | null }[];
-  thumbnail: { text: Record<string, string>; scene_id: string | null; prompt: string | null; variation: number };
+  /** `allow_editorial`: material oficial na capa deste vídeo (null segue o canal e o estilo). */
+  thumbnail: { text: Record<string, string>; scene_id: string | null; prompt: string | null; variation: number; allow_editorial?: boolean | null };
   metadata: Record<string, Metadata>;
   sources: { title: string; url: string; note: string }[];
   script_approved: boolean;

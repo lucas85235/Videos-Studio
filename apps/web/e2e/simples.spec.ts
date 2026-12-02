@@ -270,6 +270,79 @@ test('a voz e a trilha se escolhem nas cenas, e o som sai de novo sozinho', asyn
   expect((await jobs()).some((j) => j.kind === 'preview' || j.kind === 'autopilot')).toBeFalsy();
 });
 
+test('capa só com material oficial avisa que está sem imagem, e o botão resolve', async ({ page }) => {
+  const id = await comCenasPorAprovar(page, 'Capa oficial');
+  // A única imagem do vídeo é um quadro oficial (claro, com contraste e em pé); o pacote travado ficou no degradê.
+  await page.goto('/');
+  const png = await page.evaluate(() => {
+    const tela = document.createElement('canvas');
+    [tela.width, tela.height] = [900, 1600];
+    const c = tela.getContext('2d')!;
+    c.fillStyle = '#3fbf5f';
+    c.fillRect(0, 0, 900, 1600);
+    c.fillStyle = '#101010';
+    c.fillRect(0, 1100, 900, 500);
+    return tela.toDataURL('image/png').split(',')[1];
+  });
+  const anexo = await page.request.post(`/api/projects/${id}/scenes/scn_1/media/upload`, {
+    multipart: { file: { name: 'quadro.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') }, kind: 'official', credit: 'Estúdio Teste', editorial: 'true' },
+  });
+  expect(anexo.ok(), await anexo.text()).toBeTruthy();
+  const { doc } = (await (await page.request.get(`/api/projects/${id}`)).json()) as { doc: Record<string, unknown> };
+  const layers = { template: 'livre', background: { kind: 'gradient', ref: 'vice' }, text: { words: 'UMA TARDE', pos: 'center' }, logo: 'none' };
+  const salvo = await page.request.put(`/api/projects/${id}/doc`, {
+    data: {
+      message: 'Pacote de teste',
+      doc: { ...doc, package: { candidates: [{ id: 'pkc_e2e', title: 'Título', thumb_text: 'UMA TARDE', layers }], chosen_id: 'pkc_e2e', locked: true } },
+    },
+  });
+  expect(salvo.ok(), await salvo.text()).toBeTruthy();
+
+  const aviso = page.getByText('A capa está sem imagem');
+  await page.goto(`/projetos/${id}?aba=video`);
+  await expect(aviso).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('tab', { name: /^Título e thumb/ }).click();
+  await expect(aviso).toBeVisible();
+  await expect(page.getByText(/material oficial \(Estúdio Teste\)/)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Usar imagem oficial' }).click();
+  await expect(page.getByText('Capa com a imagem oficial (Estúdio Teste)')).toBeVisible({ timeout: 30_000 });
+  await expect(aviso).toHaveCount(0);
+  await terminou(page, id, 'package_thumbs');
+  const miniaturas = page.waitForResponse((r) => r.url().includes(`/projects/${id}/thumbs?`) && r.ok());
+  await page.getByRole('tab', { name: /^Vídeo/ }).click();
+  expect(((await (await miniaturas).json()) as { cover: { state: string } }).cover.state).toBe('official');
+  await expect(page.getByText('Miniaturas (teste A/B)')).toBeVisible();
+  await expect(aviso).toHaveCount(0);
+
+  // Dá para voltar atrás, e aí o aviso volta com o botão.
+  await page.getByRole('tab', { name: /^Título e thumb/ }).click();
+  await page.getByRole('button', { name: 'Tirar da capa' }).click();
+  await expect(page.getByRole('button', { name: 'Usar imagem oficial' })).toBeVisible({ timeout: 30_000 });
+  await terminou(page, id, 'package_thumbs');
+
+  // O estilo que libera (Games): sem clicar em nada a capa já usa a imagem, sem o aviso de risco antes dela, e a prévia
+  // de antes (o degradê) se refaz sozinha ao abrir a aba.
+  type ComPacote = { doc: Record<string, unknown> & { thumbnail: Record<string, unknown>; package: { candidates: { image: string }[] } } };
+  const atual = async () => ((await (await page.request.get(`/api/projects/${id}`)).json()) as ComPacote).doc;
+  const antes = await atual();
+  const degrade = antes.package.candidates[0].image;
+  const pelo = await page.request.put(`/api/projects/${id}/doc`, {
+    data: { message: 'Estilo libera', doc: { ...antes, style_overrides: { thumbnail: { allow_editorial: true } }, thumbnail: { ...antes.thumbnail, allow_editorial: null } } },
+  });
+  expect(pelo.ok(), await pelo.text()).toBeTruthy();
+  await page.goto(`/projetos/${id}?aba=titulo-thumb`);
+  await expect(page.getByText('Capa com a imagem oficial (Estúdio Teste)')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/Material oficial liberado neste/)).toHaveCount(0);
+  await expect.poll(async () => (await atual()).package.candidates[0].image, { timeout: 60_000, intervals: [500] }).not.toBe(degrade);
+  await terminou(page, id, 'package_thumbs');
+  const refeitas = (await projeto(page, id)).jobs.filter((j) => j.kind === 'package_thumbs').length;
+  await page.reload();
+  await expect(page.getByText('Capa com a imagem oficial (Estúdio Teste)')).toBeVisible({ timeout: 30_000 });
+  await page.waitForTimeout(1_500);
+  expect((await projeto(page, id)).jobs.filter((j) => j.kind === 'package_thumbs').length).toBe(refeitas); // uma vez só
+});
+
 test('o roteiro tem um pedido à IA que muda a fala e desfaz', async ({ page }) => {
   const id = await comCenasPorAprovar(page, 'Pedido no roteiro');
   await page.route('**/edit/propose', (route) =>

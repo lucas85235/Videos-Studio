@@ -772,6 +772,8 @@ def policy_warnings(style: StyleSpec) -> list[str]:
     if style.edit.grammar.meme_viral:
         warnings.append("Memes virais de terceiros no automático: podem gerar reivindicação (Content ID); uso por sua "
                         "conta.")
+    if style.thumbnail.allow_editorial:
+        warnings.append("Material oficial na capa: o dono pode reivindicar os direitos (Content ID); uso por sua conta.")
     unsupported = [f for f in style.all_families() if f not in FAMILIES_V1]
     if unsupported:
         names = ", ".join(FAMILY_LABELS[f] for f in unsupported)
