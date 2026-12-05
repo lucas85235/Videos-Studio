@@ -1090,6 +1090,57 @@ def anima_camera(p: dict, nome_set: str, cabecas: dict, trajs: dict, fa: int):
 
 
 # ------------------------------------------------------------------------------------------------ principal
+# o que não tampa rosto: chuva, nuvem, anéis dos pingos, raio, poça, sol
+TRANSPARENTES = ("chuva", "pingo", "nuvem", "anel", "raio", "gota", "respingo", "poca", "sol")
+
+
+def obstaculo(sc, dg, cam: Vector, alvo: Vector, nome: str) -> str | None:
+    """O que o raio da câmera até `alvo` (a cabeça de `nome`) acerta antes dela; None se chega nela."""
+    d = alvo - cam
+    resta = d.length
+    d.normalize()
+    origem = cam.copy()
+    for _ in range(16):
+        ok, loc, normal, _, ob, _ = sc.ray_cast(dg, origem, d, distance=max(0.0, resta - 0.05))
+        if not ok:
+            return None
+        if ob.name.startswith(f"{nome}_"):  # a própria pessoa (cabelo, chapéu, objeto na mão)
+            return None
+        if any(t in ob.name.lower() for t in TRANSPARENTES):
+            andou = (loc - origem).length + 0.01
+            origem, resta = loc + d * 0.01, resta - andou
+            continue
+        if normal.dot(d) > 0:  # bateu por dentro: a câmera está dentro do objeto
+            return f"câmera dentro de {ob.name}"
+        return ob.name
+    return None
+
+
+def mira(planos: list[dict], cams: dict, cabecas: dict, fa: int, saida: str) -> None:
+    """Conferência da câmera com raios: do começo e do fim de cada plano, o caminho até o rosto de quem está em foco
+    tem de estar livre (sem parede, balcão ou outro boneco) e a câmera não pode estar dentro de nada."""
+    sc = bpy.context.scene
+    out = {}
+    for p in planos:
+        probs = []
+        for f in sorted({p["f0"], max(p["f0"], p["f1"] - 1)}):
+            sc.frame_set(f + 1)
+            dg = bpy.context.evaluated_depsgraph_get()
+            cam = cams[p["i"]].matrix_world.translation.copy()
+            quando = "começo" if f == p["f0"] else "fim"
+            for nome in p.get("foco") or list(p.get("faces", {})):
+                if nome not in cabecas:
+                    continue
+                cab = cabecas[nome]
+                obst = obstaculo(sc, dg, cam, cab[min(max(0, f - fa), len(cab) - 1)], nome)
+                if obst:
+                    probs.append(f"{obst} na frente do rosto de {nome} ({quando})" if not obst.startswith("câmera")
+                                 else f"{obst} ({quando})")
+        out[str(p["i"])] = list(dict.fromkeys(probs))
+        print(f"mira plano {p['i']}: {'; '.join(out[str(p['i'])]) or 'ok'}", flush=True)
+    Path(saida).write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
+
+
 def main():
     nome_set = ARGS[0]
     escala = float(opt("--escala", "1.0"))
@@ -1146,6 +1197,9 @@ def main():
         planos = [p for p in planos if str(p["i"]) in so.split(",")]
     cams = {p["i"]: anima_camera(p, nome_set, cabecas, trajs, fa) for p in planos}
     print(f"montado em {time.time() - t0:.1f}s; {len(bpy.data.objects)} objetos", flush=True)
+    if opt("--mira"):
+        mira(planos, cams, cabecas, fa, opt("--mira"))
+        return
     if opt("--salvar"):
         bpy.ops.wm.save_as_mainfile(filepath=opt("--salvar"))
     amostra = opt("--amostra")

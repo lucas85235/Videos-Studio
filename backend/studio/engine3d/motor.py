@@ -141,6 +141,32 @@ def render(encenacao: Path, trabalho: Path | None = None, op: Opcoes | None = No
     return Resultado(raiz, video, rel, tempos, avisos)
 
 
+def mira(encenacao: Path, trabalho: Path | None = None, planos: list[int] | None = None,
+         log: Callable[[str], None] = print) -> dict[int, list[str]]:
+    """Conferência das câmeras com raios no Blender, sem render: {plano: problemas} (lista vazia = câmera livre)."""
+    encenacao = Path(encenacao).resolve()
+    formato.valida_arquivo(encenacao)
+    enc = Encenacao.de_arquivo(encenacao, fps=Opcoes().qps, trabalho=trabalho)
+    alvo = [p for p in enc.planos() if planos is None or p["i"] in planos]
+    out: dict[int, list[str]] = {}
+    if not alvo:
+        return out
+    blender = blender_exec.acha_blender()
+    with blender_exec.Trava():
+        cenas = [c for c in enc.ordem_cenas() if any(p["set"] == c for p in alvo)]
+        rostos.prepara(enc, cenas=cenas, log=log)
+        for nome in cenas:
+            meus = [p["i"] for p in alvo if p["set"] == nome]
+            arq = enc.trabalho / "mira" / f"{nome}.json"
+            arq.parent.mkdir(parents=True, exist_ok=True)
+            arq.unlink(missing_ok=True)
+            cmd = blender_exec.comando(blender, nome, encenacao, enc.trabalho, Opcoes().qps, 0.25, 1, True, 1, meus,
+                                       extra=["--mira", str(arq)])
+            blender_exec.roda(cmd, None, log)
+            out.update({int(k): v for k, v in json.loads(arq.read_text(encoding="utf-8")).items()})
+    return out
+
+
 def _aviso_disco(pasta: Path, mb_pico: float, avisos: list[str], log: Callable[[str], None]) -> None:
     pasta.mkdir(parents=True, exist_ok=True)
     livre_mb = shutil.disk_usage(pasta).free / 2**20

@@ -129,6 +129,7 @@ class Plano(_Estrito):
     cut: Any = None
     cam: Camera
     faces: dict[str, Rosto] = Field(default_factory=dict)
+    foco: list[str] | None = None  # quem a câmera precisa mostrar (a conferência com raios olha esses rostos)
     # pós, fora do Blender (no estudo, o final3d; no app, o Remotion): cor do plano e clarões [tipo, duração]
     grade: str | None = None
     fx: list[list[Any]] | None = None
@@ -242,6 +243,9 @@ def _cruzadas(m: EncenacaoModelo) -> tuple[list[str], list[str]]:
                 _tempo_ok(b, n, f"{onde}.faces.{nome}.blink.{k}", erros)
             if r.talk is not None and r.talk not in falantes:
                 erros.append(f"{onde}.faces.{nome}.talk: ninguém fala como {r.talk!r}")
+        for nome in p.foco or []:
+            if nome not in m.cenas[p.set].pers:
+                erros.append(f"{onde}.foco: {nome!r} não está na cena {p.set!r}")
         for chave in ("socos", "tremores"):
             for k, s in enumerate(getattr(p.cam, chave) or []):
                 if s:

@@ -40,7 +40,7 @@ def _mostra(res: motor.Resultado, rotulo: str) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m studio.engine3d", description="Motor 3D de bonecos de blocos")
-    ap.add_argument("acao", choices=["valida", "previa", "render", "confere"])
+    ap.add_argument("acao", choices=["valida", "mira", "previa", "render", "confere"])
     ap.add_argument("encenacao", type=Path)
     ap.add_argument("--trabalho", type=Path, help="pasta de trabalho (padrão: trabalho3d ao lado do JSON)")
     ap.add_argument("--qps", type=int, default=30)
@@ -65,6 +65,14 @@ def main(argv: list[str] | None = None) -> int:
         for av in avisos:
             print("aviso:", av)
         return 0
+
+    if a.acao == "mira":  # câmeras conferidas com raios no Blender, sem render
+        res = motor.mira(a.encenacao, a.trabalho, _lista(a.planos, int), log=_log)
+        ruins = {i: p for i, p in sorted(res.items()) if p}
+        for i, probs in ruins.items():
+            print(f"plano {i}: {'; '.join(probs)}")
+        print(f"{len(ruins)} de {len(res)} planos com a câmera tampada")
+        return 1 if ruins else 0
 
     op = motor.Opcoes(qps=a.qps, escala=a.escala, amostras=a.amostras, leve=not a.sem_leve,
                       cenas=_lista(a.cenas), planos=_lista(a.planos, int))

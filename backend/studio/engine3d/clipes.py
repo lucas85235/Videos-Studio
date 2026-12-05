@@ -41,13 +41,15 @@ def codifica(pngs: list[Path], fps: float, saida: Path, crf: int = 12) -> None:
 
 
 def junta(clipes: list[Path], saida: Path, audio: Path | None = None) -> None:
-    """Concatena os clipes sem recodificar (mesmo formato) e, se houver, põe a voz por baixo."""
+    """Concatena os clipes sem recodificar (mesmo formato) e, se houver, põe a voz por baixo. O vídeo manda na
+    duração: a voz ganha silêncio no fim (apad), senão o -shortest corta o último quadro quando ela acaba antes."""
     lista = saida.with_name(saida.stem + ".lista.txt")
     lista.write_text("".join(f"file '{c.resolve().as_posix()}'\n" for c in clipes), encoding="utf-8")
     cmd = [get_settings().ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0",
            "-i", str(lista)]
     if audio is not None and audio.exists():
-        cmd += ["-i", str(audio), "-map", "0:v", "-map", "1:a", "-c:a", "aac", "-b:a", "192k", "-shortest"]
+        cmd += ["-i", str(audio), "-map", "0:v", "-map", "1:a", "-af", "apad", "-c:a", "aac", "-b:a", "192k",
+                "-shortest"]
     cmd += ["-c:v", "copy", "-movflags", "+faststart", str(saida)]
     proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
                           creationflags=_NO_WINDOW, check=False)

@@ -343,6 +343,28 @@ def test_clipe_por_plano_e_junta(tmp_path):
 
 
 @pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg ausente")
+@pytest.mark.parametrize("dur_voz", [0.19, 0.5])
+def test_junta_com_voz_nao_perde_o_ultimo_quadro(tmp_path, dur_voz):
+    """A voz do teste da fase 1 acabava 3 ms antes do vídeo e o -shortest cortava o último quadro."""
+    import wave
+
+    pngs = []
+    for k in range(6):
+        p = tmp_path / f"q_{k + 1:05d}.png"
+        Image.fromarray(np.full((96, 64, 3), 40 * k, np.uint8)).save(p)
+        pngs.append(p)
+    clipes.codifica(pngs, 30, tmp_path / "a.mp4")  # 0,2 s
+    with wave.open(str(tmp_path / "voz.wav"), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(48000)
+        w.writeframes(np.zeros(int(48000 * dur_voz), np.int16).tobytes())
+    clipes.junta([tmp_path / "a.mp4"], tmp_path / "av.mp4", audio=tmp_path / "voz.wav")
+    q = confere.le_clipe(tmp_path / "av.mp4", 32, 48)
+    assert q.shape[0] == 6 and abs(q[5].mean() - 200) < 6
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg ausente")
 def test_confere_nao_conta_pisca_de_proposito(tmp_path):
     fundo = _textura(3).astype(np.uint8)
     (tmp_path / "q").mkdir()

@@ -1,6 +1,6 @@
 # ADR 0005: vídeo 3D de bonecos de blocos (motor Blender)
 
-Status: fase 0 feita (04/12/2026): o motor existe como pacote, sem tela. Fases 1 a 3 continuam propostas; o app ainda não usa o motor.
+Status: fases 0 e 1 feitas (04/12/2026). O motor existe como pacote, sem tela, e encena sozinho um roteiro novo. Fases 2 e 3 continuam propostas; o app ainda não usa o motor.
 
 Base: o teste manual aprovado em `VideosStudioData/library/estudos/teste-nuvem-de-mentira/`. São 83 s, 75 planos e 18 cenários, e o resultado está em `render/teste3d_completo.mp4`. O LEIAME de lá tem o passo a passo.
 
@@ -45,7 +45,7 @@ O renderer já toca um clipe por cena, com corte no quadro exato (`ClipLayer`, `
 
 | Etapa | No teste manual | Com os ajustes | Como |
 |---|---|---|---|
-| Encenação e cenários | ~1 h só para encenar os 83 s (sem contar as horas nos 18 cenários) | ~5 min, se a história couber no catálogo | LLM com catálogo fechado |
+| Encenação e cenários | ~1 h só para encenar os 83 s (sem contar as horas nos 18 cenários) | ~5 min, se a história couber no catálogo; na fase 1, 31 s de LLM + 7 s de câmeras para 24 s de vídeo | LLM com catálogo fechado |
 | Render | 1 h 41 (4.321 quadros a 60 qps, 24 amostras, ~1,3 s/quadro) | 38,5 min + 5,2 min de prévia (medido na fase 0) | 30 qps, modo leve, 16 amostras, PNG sem compressão |
 | Consertos | 32 min (planos sem amostra, câmera dentro da cabeça, chapéu, e depois o flick) | ~5 min | prévia + conferência antes do render final |
 | Montagem | 15 min | 2 min 24 s (medido na fase 0) | leitura em paralelo e NVENC a 14 Mbps (o Remotion do app já usa NVENC) |
@@ -152,6 +152,42 @@ O motor vai seguir três regras:
   - Plano reprovado é recalculado sozinho.
 - **Prévia:** em ~5 min para o vídeo todo, com uma folha de contato por plano.
 - **Pronto quando** o vídeo sai sem conserto à mão, ou com no máximo 1 plano a ajustar a cada 10.
+
+**Feito (04/12/2026):**
+- Arquivos novos em `backend/studio/engine3d/`:
+  - `catalogo.py`: 17 cenários com marcas e limites de câmera, mais poses, expressões, ações, cabelos, extras, portes, objetos e nuvens. Cada item leva a descrição que vai para o LLM.
+    - Marca: lugar, para onde a pessoa olha, pose, se ela senta, objetos e eventos.
+    - Limites de câmera do cenário: yaw mínimo e máximo e distância até a parede.
+  - `diretor.py`: monta o pedido para o LLM (catálogo, fala com o índice de cada palavra e ideia) e chama o LLM do app (`authoring._llm`, tarefa `encenacao3d`, esquema JSON estrito no padrão do CLI).
+    - Se a decupagem vier com erro, os erros voltam para o LLM uma vez.
+    - `ajusta_cameras` compila, confere com raios no Blender e recalcula só os planos recusados, em até 3 rodadas.
+  - `compila.py`: transforma a decupagem (o JSON do LLM) na encenação do motor.
+    - A decupagem tem o elenco, as cenas com os lugares e os planos (tipo, foco, lado, movimento, rostos, ações e poses), tudo preso a palavras.
+    - Valida com mensagens em português para o LLM corrigir e junta o plano curto (menos de 0,9 s) com o vizinho.
+    - Quem está sentado mantém as pernas da marca na pose pedida. Objeto na mão segura o braço; o balde de pipoca no colo solta os braços quando a pose pede.
+    - Olhar para alguém vira giro do corpo mais giro da cabeça. Também entram as piscadas e a nuvem, a chuva e o raio do clima.
+  - `camera.py`: transforma tipo de plano (close, médio, geral, aberto, por cima do ombro), foco, lado e movimento em alvo, yaw, pitch, distância e lente.
+    - A conferência sem Blender projeta cabeças e corpos e procura: rosto fora da tela, rosto na faixa da legenda, pessoa de costas, rosto tampado por outra pessoa e câmera dentro de alguém.
+    - Desde o teste, também procura alguém fora de foco tampando mais de 4% do quadro.
+    - Ela tenta ângulos vizinhos e fica com o que tem menos problemas.
+  - `blender/cena3d.py --mira` e `motor.mira`: montam a cena e lançam raios da câmera até cada cabeça em foco, no primeiro e no último quadro do plano.
+    - Se o raio bate antes em parede, balcão ou mão de alguém, a câmera é recusada.
+    - Leva ~1 s por cenário e não renderiza nada.
+- Teste com um roteiro novo, "O cinema onde rir custa caro" (`library/estudos/teste-fase1-cinema/`): 7 falas, 3 vozes Kokoro, 23,9 s e 67 palavras.
+  - O LLM decupou em 31 s, sem erro de validação: 11 planos em 2 cenas. A segunda cena é a mesma sala com a nuvem de chuva em cima da Lia.
+  - Câmeras conferidas no Blender em 6 s, prévia do vídeo todo em 1,0 min e conferência de quadros com 0 problema em 11 planos.
+  - A primeira prévia tinha 2 planos de 11 com defeito: nos dois closes do Lauro, a nuca da Lia tampava um terço do quadro, porque o raio até o rosto dele passava livre.
+  - Ela também tinha 1 pose pedida sem efeito: mãos no rosto, com o balde de pipoca prendendo os braços.
+  - Os dois defeitos viraram regra do motor, sem mexer nos planos: a câmera passou a medir quanto do quadro quem está fora de foco tampa, e o balde no colo solta os braços.
+  - Com a mesma decupagem recompilada, os dois closes mudaram de ângulo. No último, a mira achou a mão da Lia (agora no rosto) na frente do rosto do Lauro e recalculou sozinha. A prévia final ficou com 0 plano a consertar.
+  - Render final: **12,0 min** (717 quadros a 30 qps, ~1,0 s/quadro), com conferência sem problema nos 11 planos.
+  - Legenda palavra a palavra, trilha (alegre e, na parte da dívida, piano triste com a chuva da nuvem) e normalização a −14 LUFS (`scripts/final.py`): 24 s. Vídeo em `render/cinema3d.mp4`.
+  - Caminho todo, de máquina: decupagem 31 s, câmeras 7 s, prévia 1,0 min, render 12,0 min e montagem 24 s, ~14 min para 24 s de vídeo.
+- Achado no motor: o `clipes.junta` perdia o último quadro quando a voz acabava antes do vídeo (aqui, 3 ms antes), por causa do `-shortest`. Agora a voz ganha silêncio no fim (`apad`) e o vídeo manda na duração.
+- Limites que ficaram:
+  - o LLM escolhe a expressão pela descrição. "Orgulho" (satisfeito, convencido) sai de olhos fechados e sorrindo, e pareceu riso na fala "eu nunca rio de nada";
+  - a medida de quem tampa o quadro só conhece pessoas. Cenário na frente da câmera, como o encosto de uma poltrona, não conta;
+  - o alinhamento das palavras saiu estimado, porque o Whisper não coube na RAM com o Unity aberto. No app, a voz já vem alinhada.
 
 ### Fase 2: dentro do app
 
