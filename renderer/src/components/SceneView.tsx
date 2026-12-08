@@ -35,6 +35,7 @@ import {
   fxRects,
   fxSpan,
   type ImageBox,
+  inkOnImage,
   isEasing,
   keptFraming,
   placeChip,
@@ -378,10 +379,15 @@ export const SceneView: React.FC<Props> = ({ scene, style, assetBaseUrl, staticB
     kind === 'text' && !hideCaptions && style.captions.style !== 'none'
       ? { ...band, bottom: Math.min(band.bottom, captionMid - captionHalf - 0.03) }
       : band;
+  // Cartão de frase sobre imagem (a da cena, o clipe ou o vídeo de fundo): a tinta escura do estilo de papel vira clara
+  // (`inkOnImage`); sobre o fundo do próprio estilo, ela fica. Os cartões de dado têm painel próprio e não mudam.
+  const overImage = Boolean(url || clipUrl || bgUrl);
+  const cardStyle =
+    overImage && SOLID_WITHOUT_IMAGE.has(kind) ? { ...cards, color: inkOnImage(cards.color, cards.background) } : cards;
   const card = Card ? (
     <Card
       scene={scene}
-      style={cards}
+      style={cardStyle}
       uppercase={style.captions.uppercase}
       lang={lang}
       band={kind === 'text' ? textBand : band}

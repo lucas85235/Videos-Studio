@@ -1229,6 +1229,40 @@ export const cardDim = (dim: number, luma: number | undefined) => {
   return Math.min(dim, Math.max(CARD_DIM_MIN, 1 - CARD_BG_FLOOR / luma));
 };
 
+/** Luminância relativa (WCAG, 0 a 1) de uma cor `#rgb` ou `#rrggbb`; null em qualquer outro formato. */
+export const colorLuminance = (color: string): number | null => {
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim())?.[1];
+  if (!hex) return null;
+  const full = hex.length === 3 ? [...hex].map((c) => c + c).join('') : hex;
+  const [r, g, b] = [0, 2, 4].map((i) => {
+    const c = parseInt(full.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+
+/**
+ * Tinta abaixo desta luminância fica abaixo de ~3:1 sobre a imagem clara escurecida pelo cartão (brilho 0,9 com o `dim`
+ * do título: ~0,14 de luminância): sobre imagem, ela vira clara (`inkOnImage`).
+ */
+export const INK_DARK_MAX = 0.5;
+/** Fundo do estilo a partir desta luminância serve de tinta clara (o papel); abaixo, a tinta clara é branca. */
+export const INK_PAPER_MIN = 0.75;
+
+/**
+ * Tinta do cartão de frase (título, tipográfico, citação, contagem) sobre a imagem escurecida. O cartão sobre imagem
+ * conta com letra clara (`cardDim` só escurece até o brilho mínimo); a tinta escura do estilo de papel (#1E1B18 sobre
+ * #F3EBDD, #111111 sobre #F7F5EF) é para o fundo do próprio estilo e sumia na imagem escurecida ("CHAPTER 1: THE
+ * MANIA" sobre o Parlamento, ep. 3 do prj_k33vgrokbi). Tinta escura vira o fundo do estilo, quando ele é claro, ou
+ * branco; a clara e a de formato desconhecido ficam como estão.
+ */
+export const inkOnImage = (color: string, background: string): string => {
+  const ink = colorLuminance(color);
+  if (ink === null || ink >= INK_DARK_MAX) return color;
+  const paper = colorLuminance(background);
+  return paper !== null && paper >= INK_PAPER_MIN ? background : '#FFFFFF';
+};
+
 // --- transição de entrada --------------------------------------------------------------------------------------------
 
 /** Teto da transição de entrada (desfoque, flash, fade): mais longa, ela vira quadro morto sem nada nítido. É o
