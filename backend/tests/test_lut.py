@@ -96,7 +96,7 @@ def test_escrever_e_ler_de_novo_da_o_mesmo_lut():
     lut = builtin_lut("teal-orange")
     again = parse_cube(write_cube(lut))
     assert again.size == lut.size and np.allclose(again.data, lut.data, atol=1e-6)
-    assert again.title.startswith("Vulto")
+    assert again.title.startswith("Offscreen")
 
 
 # --------------------------------------------------------------------------------------------

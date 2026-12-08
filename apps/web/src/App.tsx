@@ -2,7 +2,7 @@ import { ArrowLeft, Menu, SearchX } from 'lucide-react';
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, Route, Routes, useLocation } from 'react-router-dom';
 import { JOB_LABELS } from './api';
-import { VultoLogo } from './brand';
+import { OffscreenLogo, OffscreenWordmark } from './brand';
 import { useCurrentPageTitle } from './documentTitle';
 import { ConnectionBanner } from './shell/ConnectionBanner';
 import { isActiveJob, isBoolean, readLocal, useJobs, writeLocal } from './shell/data';
@@ -100,10 +100,10 @@ const useDocumentTitle = () => {
   const pageTitle = useCurrentPageTitle();
   const running = (jobs.data ?? []).filter(isActiveJob).sort((a, b) => (a.status === b.status ? 0 : a.status === 'running' ? -1 : 1))[0];
   const title = running
-    ? `(${Math.round(running.progress * 100)}%) ${JOB_LABELS[running.kind] ?? 'Tarefa'} · Vulto`
+    ? `(${Math.round(running.progress * 100)}%) ${JOB_LABELS[running.kind] ?? 'Tarefa'} · Offscreen`
     : pageTitle
-      ? `${pageTitle} · Vulto`
-      : 'Vulto';
+      ? `${pageTitle} · Offscreen`
+      : 'Offscreen';
   useEffect(() => {
     document.title = title;
   }, [title]);
@@ -214,10 +214,8 @@ export const App: React.FC = () => {
             onClick={() => setDrawerOpen(true)}
           />
           <Link to="/" className="flex items-center gap-2 rounded-lg p-1">
-            <VultoLogo collapsed />
-            <span aria-hidden="true" className="font-display text-[15px] font-extrabold tracking-[0.14em] text-fg">
-              VULTO
-            </span>
+            <OffscreenLogo collapsed />
+            <OffscreenWordmark className="text-[17px]" />
           </Link>
         </header>
         <ConnectionBanner />

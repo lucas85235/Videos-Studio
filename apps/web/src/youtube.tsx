@@ -101,7 +101,7 @@ export const playlistLabel = (p: YouTubePlaylist) =>
 const NEW = '__nova';
 
 /**
- * Escolha de playlist do canal do YouTube. `scope` diz de qual conta: projeto, canal do Vulto ou conta escolhida.
+ * Escolha de playlist do canal do YouTube. `scope` diz de qual conta: projeto, canal do Offscreen ou conta escolhida.
  * `extra` são opções fixas no topo (ex.: "Padrão do canal", "Nenhuma"). Listar gasta 1 unidade de cota por página;
  * criar, 50. Com `lazy`, a lista só é buscada quando a pessoa abre a escolha (não gasta cota a cada visita).
  */

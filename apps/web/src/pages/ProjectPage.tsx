@@ -461,7 +461,7 @@ export const ProjectPage: React.FC = () => {
       <Badge tone={status.tone}>{status.label}</Badge>
       {style ? (
         <Link to={`/estilos/${doc.style_id}`} className="rounded-md" title="Abrir o estilo">
-          <Badge icon={Palette} className="hover:border-[#4a4a56] hover:text-fg">
+          <Badge icon={Palette} className="hover:border-line-hover hover:text-fg">
             {style.name}
             {fmt ? ` · ${fmt}` : ''}
           </Badge>
@@ -575,7 +575,7 @@ export const ProjectPage: React.FC = () => {
     </span>
   );
 
-  // Título e thumb: aprovado (cadeado verde) ou esperando a escolha (ponto âmbar, com a parada do pacote ligada).
+  // Título e thumb: aprovado (cadeado verde) ou esperando a escolha (ponto violeta, com a parada do pacote ligada).
   const packageBadge = doc.package?.locked ? (
     <>
       <CircleCheck size={14} aria-hidden="true" className="text-emerald-400" />

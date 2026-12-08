@@ -1381,7 +1381,7 @@ export type YouTubeAccount = {
   channel_title: string;
   /** Conta conectada na aba de publicação (a "global"). */
   global: boolean;
-  /** Canais do Vulto ligados a este canal do YouTube. */
+  /** Canais do Offscreen ligados a este canal do YouTube. */
   vulto_channels: string[];
 };
 

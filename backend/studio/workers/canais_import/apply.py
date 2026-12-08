@@ -1,6 +1,6 @@
 """Importa o histórico do canais para as tabelas da gestão de canal (ADR 0002).
 
-| canais (estudio.db)  | Vulto            | chave que evita duplicar             |
+| canais (estudio.db)  | Offscreen            | chave que evita duplicar             |
 |----------------------|------------------|--------------------------------------|
 | canais + canal.toml  | Channel (+ ofertas em AffiliateOffer) | settings["canais"]["id"]; canal + slug |
 | videos (com YouTube) | settings["analytics"]["videos"] do canal | id do YouTube                |
@@ -12,7 +12,7 @@
 | receita              | RevenueEntry     | canal + loja + mês + ID de rastreamento |
 
 Rodar de novo não duplica nada e NÃO atualiza o que já entrou (ideias, experimentos, lições, pendências e receita
-ficam como estão: o Vulto pode ter sido editado depois). A exceção são as métricas: os campos vazios são preenchidos e
+ficam como estão: o Offscreen pode ter sido editado depois). A exceção são as métricas: os campos vazios são preenchidos e
 os contadores que só crescem (views, likes, idade...) ficam com o maior número, como no dia que ainda corria.
 `execucoes` não tem destino (ver `_notes`).
 
@@ -62,13 +62,13 @@ TABLE_LABELS = {
 IDEA_STATUS = {"nova", "aprovada", "rejeitada", "em_producao", "feita", "descartada"}
 METRIC_SOURCES = {"yt-dlp": "public", "geradormg": "youtube_api", "central-youtube-videos": "youtube_api"}
 EXPERIMENT_METRICS = ("views", "views_dia", "ctr", "retencao", "avd_s", "likes")
-# Variável do canais com nome diferente no Vulto (vale só quando as variantes já são os valores do Vulto).
+# Variável do canais com nome diferente no Offscreen (vale só quando as variantes já são os valores do Offscreen).
 VARIABLE_ALIASES = {"horario": "hora"}
 # Formato do canais → escopo de lição. Short de notícia e corte de Short são mais estreitos que "todo Short": ficam
 # com o nome do canais (não valem para nenhum projeto até o usuário trocar o escopo).
 LESSON_FORMATS = {"doc-longo": "long", "longo": "long", "long": "long", "short": "short"}
 
-# canais → Vulto (métricas)
+# canais → Offscreen (métricas)
 METRIC_COLUMNS = {
     "idade_h": "age_hours", "views": "views", "likes": "likes", "comentarios": "comments", "impressoes": "impressions",
     "ctr": "ctr", "avd_s": "avg_view_s", "pct_assistido": "pct_watched", "inscritos": "subscribers_gained",
@@ -134,7 +134,7 @@ def _is_json_list(raw: Any) -> bool:
 
 
 def lesson_scope(raw: str, channel_of: Callable[[str], tuple[bool, str | None]]) -> str | None:
-    """Escopo da lição no Vulto (None = canal pulado). `canal:<slug>` vira `canal:<id do Vulto>` e o formato vira
+    """Escopo da lição no Offscreen (None = canal pulado). `canal:<slug>` vira `canal:<id do Offscreen>` e o formato vira
     short/long; o resto (`global`, `skill:...`) fica como está."""
     raw = (raw or "global").strip()
     kind, _, value = raw.partition(":")
@@ -222,13 +222,13 @@ def _metrics(s: Session, rows: list[dict[str, Any]], channel_of: Callable, c: _C
 
 
 def _experiment_variable(raw: str, variants: list[str]) -> str | None:
-    """Variável do Vulto para a variável do canais (None = o Vulto não calcula)."""
+    """Variável do Offscreen para a variável do canais (None = o Offscreen não calcula)."""
     from studio.workers.analytics.variables import VARIABLES, hour_band
 
     var = VARIABLE_ALIASES.get(raw, raw)
     if var not in VARIABLES:
         return None
-    if var == "hora":  # só serve se as variantes já são as faixas do Vulto
+    if var == "hora":  # só serve se as variantes já são as faixas do Offscreen
         bands = {hour_band(datetime(2026, 1, 1, h)) for h in range(24)}
         if variants and not set(variants) <= bands:
             return None
@@ -236,7 +236,7 @@ def _experiment_variable(raw: str, variants: list[str]) -> str | None:
 
 
 def _experiments(s: Session, rows: list[dict[str, Any]], channel_of: Callable, c: _Counter) -> list[str]:
-    """Devolve os experimentos abertos que o Vulto não consegue medir (entram como abandonados)."""
+    """Devolve os experimentos abertos que o Offscreen não consegue medir (entram como abandonados)."""
     stuck: list[str] = []
     for r in rows:
         ok, cid = channel_of(r.get("canal"))
@@ -266,10 +266,10 @@ def _experiments(s: Session, rows: list[dict[str, Any]], channel_of: Callable, c
         result = _text(r.get("resultado"))
         closed = _when(r.get("concluido_em"))
         if variable is None and status == "aberto":
-            # Ficaria "cedo" para sempre: o Vulto não calcula essa variável nos vídeos.
+            # Ficaria "cedo" para sempre: o Offscreen não calcula essa variável nos vídeos.
             status, closed = "abandonado", datetime.now(UTC)
-            result = _with_note(result, f"Fechado na importação: o Vulto não calcula a variável '{raw_var}'. Para "
-                                        "seguir com o teste, abra um experimento com uma variável do Vulto.")
+            result = _with_note(result, f"Fechado na importação: o Offscreen não calcula a variável '{raw_var}'. Para "
+                                        "seguir com o teste, abra um experimento com uma variável do Offscreen.")
             stuck.append(f"{raw_var} ({_text(r.get('hipotese'))[:60]})")
         s.add(Experiment(
             id=eid, channel_id=cid, hypothesis=_with_note(_text(r.get("hipotese")), " ".join(notes)),
@@ -283,7 +283,7 @@ def _experiments(s: Session, rows: list[dict[str, Any]], channel_of: Callable, c
 
 def _lessons(s: Session, rows: list[dict[str, Any]], channel_of: Callable, c: _Counter) -> int:
     """Devolve quantas lições aplicadas no canais entram como propostas (as que iriam para o roteiro: escopo global,
-    de canal ou de formato). As de skill:* ficam aplicadas: não entram em nenhum pedido ao LLM do Vulto."""
+    de canal ou de formato). As de skill:* ficam aplicadas: não entram em nenhum pedido ao LLM do Offscreen."""
     to_review = 0
     for r in rows:
         raw_scope = _text(r.get("escopo")).strip() or "global"
@@ -306,7 +306,7 @@ def _lessons(s: Session, rows: list[dict[str, Any]], channel_of: Callable, c: _C
         if status == "aplicada" and scope.partition(":")[0] in ("global", "canal", "formato"):
             status, decided = "proposta", None
             notes.append("Aplicada no canais" + (f" em: {applied}" if applied else "") + ". Confira se ainda vale no "
-                         "Vulto antes de aprovar.")
+                         "Offscreen antes de aprovar.")
             applied = ""
             to_review += 1
         s.add(Lesson(
@@ -363,13 +363,13 @@ def _revenue(s: Session, rows: list[dict[str, Any]], channel_of: Callable, c: _C
 def _videos(s: Session, rows: list[dict[str, Any]], channel_of: Callable, c: _Counter) -> None:
     """Título, data de publicação e duração dos vídeos do canais com id do YouTube vão para os dados da coleta do
     canal (`settings["analytics"]["videos"]`, mesmo formato de analytics/collect.py): é daí que Desempenho tira hora,
-    dia, duração e formato. Entrada que já existe (a coleta do Vulto manda) fica como está."""
+    dia, duração e formato. Entrada que já existe (a coleta do Offscreen manda) fica como está."""
     for r in rows:
         yid = _text(r.get("youtube_id")).strip()
         ok, cid = channel_of(r.get("canal"))
         row = s.get(Channel, cid) if yid and ok and cid else None
         if row is None:
-            c.bump("skipped")  # sem vídeo no YouTube, ou sem canal no Vulto onde guardar
+            c.bump("skipped")  # sem vídeo no YouTube, ou sem canal no Offscreen onde guardar
             continue
         settings = dict(row.settings or {})
         analytics = dict(settings.get("analytics") or {})
@@ -396,14 +396,14 @@ def _videos(s: Session, rows: list[dict[str, Any]], channel_of: Callable, c: _Co
 def _notes(src: CanaisSource) -> list[str]:
     notes = list(src.warnings)
     if src.counts.get("execucoes"):
-        notes.append(f"Execuções ({src.counts['execucoes']}) não entram: o Vulto mede o tempo por etapa pelas tarefas do "
+        notes.append(f"Execuções ({src.counts['execucoes']}) não entram: o Offscreen mede o tempo por etapa pelas tarefas do "
                      "próprio app (ADR 0002).")
     if src.counts.get("videos"):
         notes.append(f"Vídeos ({src.counts['videos']}) não viram projetos: o canais não guarda o documento do vídeo. Os "
                      "que estão no YouTube levam título, data e duração para Desempenho; as métricas entram pelo id "
                      "do YouTube e as ideias e lições citam o vídeo no texto.")
     notes.append("Rodar de novo não duplica nada, mas só as métricas são atualizadas: ideias, experimentos, lições, "
-                 "pendências e receita que já entraram ficam como estão no Vulto.")
+                 "pendências e receita que já entraram ficam como estão no Offscreen.")
     notes.append("O radar e o registro de eventos do canais ficam de fora.")
     return notes
 
@@ -411,7 +411,7 @@ def _notes(src: CanaisSource) -> list[str]:
 def import_canais(root: str | Path | None = None, choices: dict[str, str] | None = None,
                   dry_run: bool = True) -> dict[str, Any]:
     """Importa (ou, com `dry_run`, só mostra) o histórico do canais. `choices`: {slug do canal: "auto" | "pular" |
-    id de um canal do Vulto}."""
+    id de um canal do Offscreen}."""
     src = read_source(root)
     choices = choices or {}
     unknown = set(choices) - set(src.channels)
@@ -420,7 +420,7 @@ def import_canais(root: str | Path | None = None, choices: dict[str, str] | None
     report: dict[str, Any] = {"root": str(src.root), "db": str(src.db_path) if src.db_path else None,
                               "dry_run": dry_run, "channels": [], "tables": [], "notes": _notes(src)}
     with session_scope() as s:
-        mapped: dict[str, str | None] = {}  # slug → id do Vulto (None = pulado)
+        mapped: dict[str, str | None] = {}  # slug → id do Offscreen (None = pulado)
         for slug, ch in sorted(src.channels.items(), key=lambda kv: (kv[1].db.get("ordem") or 99, kv[0])):
             action, row, reason = chmap.resolve(s, ch, choices.get(slug, chmap.AUTO))
             item: dict[str, Any] = {"slug": slug, "name": ch.name, "action": action, "reason": reason,
@@ -435,7 +435,7 @@ def import_canais(root: str | Path | None = None, choices: dict[str, str] | None
             if row is not None:
                 twin = next((k for k, v in mapped.items() if v == row.id), None)
                 if twin is not None:
-                    raise ValueError(f"os canais '{twin}' e '{slug}' iriam para o mesmo canal do Vulto ({row.name}): "
+                    raise ValueError(f"os canais '{twin}' e '{slug}' iriam para o mesmo canal do Offscreen ({row.name}): "
                                      "escolha um destino diferente para um deles")
             mapped[slug] = row.id if row is not None else None
             report["channels"].append(item)
@@ -454,10 +454,10 @@ def import_canais(root: str | Path | None = None, choices: dict[str, str] | None
             out = fn(s, src.rows.get(table) or [], channel_of, counter)
             if table == "licoes" and out:
                 report["notes"].append(f"{out} lições aplicadas no canais (globais, do canal ou do formato) entram como "
-                                       "propostas: aprove em Desempenho › Lições as que ainda valem no Vulto. Só as "
+                                       "propostas: aprove em Desempenho › Lições as que ainda valem no Offscreen. Só as "
                                        "aprovadas vão para o roteiro.")
             if table == "experimentos" and out:
-                report["notes"].append(f"{len(out)} experimentos abertos entram como abandonados porque o Vulto não "
+                report["notes"].append(f"{len(out)} experimentos abertos entram como abandonados porque o Offscreen não "
                                        f"calcula a variável: {'; '.join(out)}.")
             report["tables"].append(counter.data)
         s.flush()

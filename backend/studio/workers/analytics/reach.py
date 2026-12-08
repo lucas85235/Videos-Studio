@@ -43,7 +43,7 @@ from studio.workers.publish import youtube as yt
 
 REPORTING_API = "https://youtubereporting.googleapis.com/v1"
 REPORT_TYPE = "channel_reach_basic_a1"
-JOB_NAME = "Vulto: impressões e CTR"
+JOB_NAME = "Offscreen: impressões e CTR"
 KEEP_DAYS = 45
 SETTINGS_KEY = "analytics_reach"
 FORMAT = 2  # dias com CTR cru (escala decidida por canal); dados de antes são baixados de novo

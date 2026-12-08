@@ -245,7 +245,7 @@ export const ProjectsPage: React.FC = () => {
         actions={
           reallyEmpty ? null : (
             <>
-              {/* No celular a barra lateral fica numa gaveta: aqui é a ação principal. Com a barra à vista, o âmbar fica só nela. */}
+              {/* No celular a barra lateral fica numa gaveta: aqui é a ação principal. Com a barra à vista, o destaque fica só nela. */}
               <span className="md:hidden">
                 <NewProjectLink variant="primary" />
               </span>

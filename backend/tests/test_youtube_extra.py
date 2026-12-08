@@ -34,7 +34,7 @@ def _global(channel_id: str = OTHER_ID, title: str = "Global") -> None:
 
 
 def _linked_channel(name: str = "Curiosidades", youtube_id: str = YT_ID, token: bool = True) -> str:
-    """Canal do Vulto ligado a um canal do YouTube (com token próprio, como depois do login)."""
+    """Canal do Offscreen ligado a um canal do YouTube (com token próprio, como depois do login)."""
     channel_id = f"chn_{youtube_id[-6:]}"
     with session_scope() as s:
         s.add(Channel(id=channel_id, name=name, settings={"youtube": {"channel_id": youtube_id, "title": name,
@@ -264,7 +264,7 @@ def test_default_playlist_belongs_to_the_linked_youtube_channel():
         again = client.put(f"/api/channels/{linked}/youtube/playlist", json={"id": "PL2", "title": "Arquivo"}).json()
         assert again["channel"]["youtube_playlist"]["id"] == "PL2"
         assert client.put("/api/channels/chn_nao/youtube/playlist", json={"id": "PL"}).status_code == 404
-    # o canal do Vulto passou a ser de outro canal do YouTube: a playlist antiga não vale mais
+    # o canal do Offscreen passou a ser de outro canal do YouTube: a playlist antiga não vale mais
     with session_scope() as s:
         row = s.get(Channel, linked)
         row.settings = {**row.settings, "youtube": {"channel_id": OTHER_ID, "title": "Outro"}}

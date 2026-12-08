@@ -477,7 +477,7 @@ def test_manual_metric_gets_age_from_known_publication_and_counts():
     exp = {"id": "exp_m", "variable": "formato", "variants": ["short", "long"], "metric": "views", "project_ids": [],
            "channel_id": "ch_a"}
     assert ex.evaluate(exp)["young"] == 0
-    # Vídeo sem publicação no Vulto: herda o canal da tela e aceita a idade digitada.
+    # Vídeo sem publicação no Offscreen: herda o canal da tela e aceita a idade digitada.
     solto = client.post("/api/analytics/metrics", json={"youtube_id": "fora1", "views": 10, "age_hours": 80,
                                                         "channel_id": "ch_a"}).json()
     assert solto["channel_id"] == "ch_a" and solto["age_hours"] == 80
@@ -548,7 +548,7 @@ def test_collect_keeps_missing_scope_when_analytics_not_called():
 def test_collect_prefers_youtube_dates_over_local_schedule():
     _channel()
     _project("prj_1")
-    # Agendado no Vulto para depois, mas publicado à mão antes no YouTube.
+    # Agendado no Offscreen para depois, mas publicado à mão antes no YouTube.
     _publish("prj_1", "vPub", scheduled_at=datetime(2026, 11, 20, 12, tzinfo=UTC))
     _link_channel()
     _collect_with_analytics(httpx.Response(200, json={"columnHeaders": [], "rows": []}))

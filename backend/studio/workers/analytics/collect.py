@@ -223,7 +223,7 @@ def collect_channel(channel_id: str, http: httpx.Client, now: datetime | None = 
         views = _int(stats.get("viewCount"))
         privacy = status.get("privacyStatus") or "public"
         # Só as datas do YouTube; o `scheduled_at` local fica de reserva (se o vídeo foi ao ar antes da hora marcada
-        # no Vulto, a data antiga do agendamento ficaria no futuro e o vídeo perderia a idade).
+        # no Offscreen, a data antiga do agendamento ficaria no futuro e o vídeo perderia a idade).
         published = max(
             filter(None, (parse_when(snippet.get("publishedAt")), parse_when(status.get("publishAt")))),
             default=None,

@@ -224,7 +224,7 @@ export const AnalyticsPage: React.FC = () => {
           <Section title="Vídeos" icon={Table2} description="Última leitura de cada vídeo. Retenção vazia = o YouTube Analytics ainda não mandou.">
             <VideosTable videos={data.videos} />
           </Section>
-          <Section title="Lançar métricas à mão" icon={Pencil} description="Para números que a coleta não traz (ou vídeos fora do Vulto).">
+          <Section title="Lançar métricas à mão" icon={Pencil} description="Para números que a coleta não traz (ou vídeos fora do Offscreen).">
             <ManualMetrics channelId={channel} onSaved={refresh} />
           </Section>
         </div>

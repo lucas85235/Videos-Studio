@@ -133,7 +133,7 @@ export const GlossaryEditor: React.FC<{
                 value={row.term}
                 maxLength={100}
                 onChange={(e) => set(index, { term: e.target.value })}
-                placeholder={`Como está no roteiro em ${langLabel(languages[0] ?? 'pt-BR')} (ex.: Vulto)`}
+                placeholder={`Como está no roteiro em ${langLabel(languages[0] ?? 'pt-BR')} (ex.: Offscreen)`}
               />
               <IconButton label={`Remover o termo ${index + 1} do glossário`} icon={Trash2} onClick={() => onChange(value.filter((_, i) => i !== index))} />
             </div>

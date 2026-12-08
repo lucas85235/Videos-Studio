@@ -1,0 +1,18 @@
+<svg viewBox="0 0 168 40" width="336" height="80" xmlns="http://www.w3.org/2000/svg">
+  <title>Offscreen</title>
+  <defs>
+    <clipPath id="t"><rect x="4" y="5" width="30" height="30" rx="7.5"/></clipPath>
+    <mask id="g" maskUnits="userSpaceOnUse" x="0" y="0" width="168" height="40">
+      <rect width="168" height="40" fill="#fff"/>
+      <circle cx="25.56" cy="26.56" r="7.97" fill="#000"/>
+    </mask>
+  </defs>
+  <rect width="168" height="40" rx="8" fill="#0B0C10"/>
+  <g clip-path="url(#t)">
+    <rect x="4" y="5" width="30" height="30" fill="#181922"/>
+    <rect x="4.47" y="5.47" width="29.06" height="29.06" rx="7.03" fill="none" stroke="#333645" stroke-width=".94"/>
+    <rect x="10.09" y="11.09" width="14.06" height="14.06" rx="3.28" fill="none" stroke="#ECEDF3" stroke-width="2.44" mask="url(#g)"/>
+    <circle cx="25.56" cy="26.56" r="6.09" fill="#8C7CFF"/>
+  </g>
+  <text x="42" y="26.5" fill="#ECEDF3" font-family="IBM Plex Sans, Segoe UI, system-ui, sans-serif" font-weight="600" font-size="19" letter-spacing="-0.38">offscreen</text>
+</svg>

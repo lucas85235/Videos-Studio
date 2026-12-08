@@ -177,7 +177,7 @@ def test_refresh_keeps_local_state_and_follows_pages(monkeypatch: pytest.MonkeyP
     with session_scope() as s:
         s.get(YouTubeComment, "th_1").suggestion = "rascunho"
     # Segunda leitura: a 1ª página já chega em fios anteriores à última leitura, então para nela (não gasta cota à
-    # toa). O que é do Vulto fica; uma resposta do canal no YouTube marca respondido.
+    # toa). O que é do Offscreen fica; uma resposta do canal no YouTube marca respondido.
     threads = _threads()[:3]
     threads[0] = _comment("1", "@ana", "Como vocês descobriram isso?", replies=[_owner_reply()])
     google = Google(threads, pages=5)
@@ -320,7 +320,7 @@ def test_reply_refuses_when_cannot_reply(monkeypatch: pytest.MonkeyPatch):
 
 
 # --------------------------------------------------------------------------------------------
-# Títulos dos vídeos publicados pelo Vulto e rotina da manhã
+# Títulos dos vídeos publicados pelo Offscreen e rotina da manhã
 # --------------------------------------------------------------------------------------------
 
 

@@ -198,5 +198,5 @@ def release() -> None:
 
 
 def describe(data: dict[str, Any]) -> str:
-    who = "o Vulto está aberto" if data.get("owner") == "app" else "outra execução das rotinas está rodando"
+    who = "o Offscreen está aberto" if data.get("owner") == "app" else "outra execução das rotinas está rodando"
     return f"{who} (processo {data.get('pid')}, desde {data.get('started_at')})"

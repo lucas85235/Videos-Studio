@@ -1,4 +1,4 @@
-﻿# Roda as rotinas do dia uma vez, sem abrir o Vulto (backup, métricas, pendências, radar).
+﻿# Roda as rotinas do dia uma vez, sem abrir o Offscreen (backup, métricas, pendências, radar).
 # É o que a tarefa agendada chama (ver scripts/agendar-rotinas.ps1). Grava a saída em <dados>\logs\rotinas.log.
 param([string]$DataDir = "")
 $ErrorActionPreference = "Stop"

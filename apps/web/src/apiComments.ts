@@ -3,7 +3,7 @@ import { api } from './api';
 
 export type CommentFilter = 'todos' | 'nao_respondidos' | 'perguntas' | 'nao_lidos';
 
-/** Fio de comentários de um vídeo do canal. `read`, sugestão e resposta pelo app são só do Vulto. */
+/** Fio de comentários de um vídeo do canal. `read`, sugestão e resposta pelo app são só do Offscreen. */
 export type YouTubeComment = {
   id: string;
   channel_id: string;

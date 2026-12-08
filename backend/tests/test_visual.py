@@ -567,7 +567,7 @@ def test_ab_rule_with_and_without_2000_impressions():
     shorts_only = _channel("Shorts")
     _metrics(shorts_only, [9000, 9000], project_id=short_pid)
     assert thumbs.ab_rule(shorts_only)["n"] == 0
-    # Shorts enviados fora do Vulto (sem projeto) saem pela duração guardada pela coleta
+    # Shorts enviados fora do Offscreen (sem projeto) saem pela duração guardada pela coleta
     outside = _channel("De fora")
     _metrics(outside, [9000, 9000, 1000])
     durations = {f"v{outside[-4:]}0": 45.0, f"v{outside[-4:]}1": 58.0, f"v{outside[-4:]}2": 720.0}

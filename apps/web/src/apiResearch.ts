@@ -125,7 +125,7 @@ export type ResearchOwnVideo = {
 export type ResearchOwnFormat = {
   /** Vídeos públicos com views (a base medida). */
   n: number;
-  /** Vídeos públicos do formato no canal (sem login do canal: os que o Vulto conhece). */
+  /** Vídeos públicos do formato no canal (sem login do canal: os que o Offscreen conhece). */
   n_publicos?: number;
   n_assentados?: number;
   /** Menos de 3 assentados no formato: a mediana é a do canal todo (ou a dos novos). */

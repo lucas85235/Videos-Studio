@@ -154,7 +154,7 @@ export type LessonInput = {
 
 export type ManualMetricInput = Partial<Omit<VideoMetric, 'source' | 'publication_id' | 'project_id' | 'channel_id' | 'updated_at'>> & {
   youtube_id: string;
-  /** Canal do vídeo quando ele não tem publicação no Vulto. */
+  /** Canal do vídeo quando ele não tem publicação no Offscreen. */
   channel_id?: string | null;
 };
 

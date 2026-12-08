@@ -1,7 +1,7 @@
 /* Cliente da importação do histórico do projeto antigo `canais` (só lê a pasta dele). */
 import { api } from './api';
 
-/** Destino de um canal do canais: procurar/criar sozinho, ficar de fora ou o id de um canal do Vulto. */
+/** Destino de um canal do canais: procurar/criar sozinho, ficar de fora ou o id de um canal do Offscreen. */
 export type CanaisChoice = 'auto' | 'pular' | string;
 
 export type CanaisChannelPlan = {
@@ -14,7 +14,7 @@ export type CanaisChannelPlan = {
   /** Vazio na prévia de um canal que seria criado. */
   vulto_id: string | null;
   vulto_name: string | null;
-  /** Rótulos dos campos que seriam preenchidos (só os vazios no Vulto). */
+  /** Rótulos dos campos que seriam preenchidos (só os vazios no Offscreen). */
   fields: string[];
   offers_new: number;
   offers_existing: number;

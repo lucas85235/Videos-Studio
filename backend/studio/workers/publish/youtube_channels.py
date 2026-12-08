@@ -1,4 +1,4 @@
-"""Canal do Vulto ligado a um canal do YouTube que já existe.
+"""Canal do Offscreen ligado a um canal do YouTube que já existe.
 
 Dois caminhos:
 - login do Google (OAuth): traz nome, @, descrição, foto, país/idioma, palavras-chave, inscritos/vídeos e os títulos
@@ -200,7 +200,7 @@ def save_avatar(http: httpx.Client, url: str, channel_id: str) -> str | None:
 
 
 def _owner(s, youtube_id: str) -> Channel | None:
-    """Canal do Vulto já ligado a este canal do YouTube."""
+    """Canal do Offscreen já ligado a este canal do YouTube."""
     for row in s.query(Channel).all():
         if youtube_data(row.settings).get("channel_id") == youtube_id:
             return row
@@ -214,7 +214,7 @@ def _used_by_other(youtube_id: str, channel_id: str) -> bool:
 
 
 def _pick_channel(youtube_id: str, title: str, target: str | None) -> str:
-    """Canal do Vulto que recebe os dados: o alvo, o que já é deste canal do YouTube ou um novo."""
+    """Canal do Offscreen que recebe os dados: o alvo, o que já é deste canal do YouTube ou um novo."""
     with session_scope() as s:
         owner = _owner(s, youtube_id)
         if not target or target == yt.NEW_CHANNEL:
@@ -222,12 +222,12 @@ def _pick_channel(youtube_id: str, title: str, target: str | None) -> str:
         if s.get(Channel, target) is None:
             raise KeyError(target)
         if owner is not None and owner.id != target:
-            raise yt.YouTubeError(f"o canal “{title}” do YouTube já está ligado ao canal “{owner.name}” do Vulto")
+            raise yt.YouTubeError(f"o canal “{title}” do YouTube já está ligado ao canal “{owner.name}” do Offscreen")
         return target
 
 
 def _store(channel_id: str, data: dict[str, Any], *, source: str, http: httpx.Client) -> bool:
-    """Grava os dados do YouTube no canal do Vulto (cria o canal se ele não existir). Devolve se criou."""
+    """Grava os dados do YouTube no canal do Offscreen (cria o canal se ele não existir). Devolve se criou."""
     data = dict(data)
     avatar = save_avatar(http, data.pop("avatar_url", "") or "", channel_id)
     old_youtube_id = None
@@ -258,7 +258,7 @@ def _store(channel_id: str, data: dict[str, Any], *, source: str, http: httpx.Cl
 
 
 def link_from_oauth(http: httpx.Client, access_token: str, refresh_token: str, target: str) -> dict[str, Any]:
-    """Fim do login de vínculo: lê o canal escolhido, guarda o token dele e cria/atualiza o canal do Vulto."""
+    """Fim do login de vínculo: lê o canal escolhido, guarda o token dele e cria/atualiza o canal do Offscreen."""
     data = parse_channel(yt.fetch_channel(http, access_token))
     youtube_id = data["channel_id"]
     warnings: list[str] = []
@@ -270,7 +270,7 @@ def link_from_oauth(http: httpx.Client, access_token: str, refresh_token: str, t
     try:
         channel_id = _pick_channel(youtube_id, data["title"], target)
     except KeyError as exc:
-        raise yt.YouTubeError("o canal do Vulto não existe mais; vincule de novo pela tela de Canais") from exc
+        raise yt.YouTubeError("o canal do Offscreen não existe mais; vincule de novo pela tela de Canais") from exc
     yt.save_channel_token(youtube_id, refresh_token, data["title"])
     created = _store(channel_id, data, source="oauth", http=http)
     return {"channel_title": data["title"], "channel_id": youtube_id, "vulto_channel_id": channel_id,
@@ -314,7 +314,7 @@ def _public_data(http: httpx.Client, text: str) -> dict[str, Any]:
 
 
 def link_from_public(text: str, target: str | None = None, http: httpx.Client | None = None) -> tuple[str, bool]:
-    """Liga (ou cria) um canal do Vulto a partir do link público do canal. Devolve (id do canal, criou?)."""
+    """Liga (ou cria) um canal do Offscreen a partir do link público do canal. Devolve (id do canal, criou?)."""
     own = http is None
     client = http or yt.new_client(timeout=30)
     try:
@@ -396,7 +396,7 @@ def unlink(channel_id: str, *, forget: bool = False) -> None:
 
 
 def channel_deleted(channel_id: str, settings: dict[str, Any] | None) -> None:
-    """Limpeza depois de apagar um canal do Vulto: o token do canal do YouTube (se ninguém mais usa) e a foto."""
+    """Limpeza depois de apagar um canal do Offscreen: o token do canal do YouTube (se ninguém mais usa) e a foto."""
     youtube_id = youtube_data(settings).get("channel_id")
     if youtube_id and not _used_by_other(youtube_id, channel_id):
         yt.forget_channel_token(youtube_id)
@@ -407,7 +407,7 @@ def channel_deleted(channel_id: str, settings: dict[str, Any] | None) -> None:
 # Preencher nicho, persona e identidade com IA
 # --------------------------------------------------------------------------------------------
 
-PROFILE_SYSTEM = """Você ajuda a configurar canais sem rosto ("dark") do YouTube no Vulto, um estúdio de vídeos
+PROFILE_SYSTEM = """Você ajuda a configurar canais sem rosto ("dark") do YouTube no Offscreen, um estúdio de vídeos
 narrados. A partir dos dados reais de um canal (nome, descrição, palavras-chave e títulos recentes), proponha:
 - niche: o nicho em poucas palavras (ex.: "curiosidades de ciência", "história antiga", "finanças pessoais");
 - persona: como o narrador fala, em 2 a 4 frases (tom, ritmo, vocabulário, o que evita); ela orienta os roteiros;

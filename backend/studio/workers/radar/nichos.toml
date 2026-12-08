@@ -1,4 +1,4 @@
-# Radar de nichos: o catálogo de nichos e as regras da coleta (página Radar do Vulto; cópia do catálogo do canais).
+# Radar de nichos: o catálogo de nichos e as regras da coleta (página Radar do Offscreen; cópia do catálogo do canais).
 # Cada nicho tem os termos em inglês (mercado EUA) e em português (mercado Brasil), o principal primeiro: cada termo é
 # uma busca (100 unidades); o orçamento cobre o 1º termo de todos e os seguintes enquanto der. Não use | (OR): a API
 # devolve vídeos minúsculos. duracao: "medium" (4 a 20 min) ou "long" (mais de 20 min).
@@ -6,7 +6,7 @@
 
 [radar]
 orcamento = 3500        # unidades de cota por coleta (busca = 100, o resto = 1). A cota diária do projeto é 10.000 e
-                        # os envios do Vulto têm cota própria (100/dia).
+                        # os envios do Offscreen têm cota própria (100/dia).
 dias = 30               # vídeos publicados nos últimos N dias
 hit_us = 100000         # views para contar como "hit" no mercado dos EUA
 hit_br = 50000          # e no Brasil (mercado menor)

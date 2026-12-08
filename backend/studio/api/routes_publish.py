@@ -113,7 +113,7 @@ def _account_key(project_id: str | None, channel_id: str | None, account: str | 
 @router.get("/youtube/playlists")
 def youtube_playlists(project_id: str | None = None, channel_id: str | None = None,
                       account: str | None = None) -> dict[str, Any]:
-    """Playlists do canal do YouTube que publica o projeto (ou o canal do Vulto, ou a conta escolhida).
+    """Playlists do canal do YouTube que publica o projeto (ou o canal do Offscreen, ou a conta escolhida).
     Custa 1 unidade de cota por página de 50 playlists."""
     key = _account_key(project_id, channel_id, account)
     try:
@@ -152,13 +152,13 @@ def youtube_connect() -> dict[str, Any]:
 
 
 class YouTubeLinkRequest(BaseModel):
-    channel_id: str | None = Field(default=None, max_length=32)  # canal do Vulto; vazio cria um canal novo
+    channel_id: str | None = Field(default=None, max_length=32)  # canal do Offscreen; vazio cria um canal novo
     revenue: bool = False  # pede também a receita do YouTube (escopo opcional, canal monetizado)
 
 
 @router.post("/youtube/link")
 def youtube_link(body: YouTubeLinkRequest) -> dict[str, Any]:
-    """Abre o login do Google para vincular um canal do YouTube (cria ou atualiza o canal do Vulto)."""
+    """Abre o login do Google para vincular um canal do YouTube (cria ou atualiza o canal do Offscreen)."""
     if body.channel_id:
         with session_scope() as s:
             if s.get(Channel, body.channel_id) is None:
@@ -174,7 +174,7 @@ def youtube_link_status(state: str) -> dict[str, Any]:
     return yt.link_status(state)
 
 
-_PAGE = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Vulto</title>
+_PAGE = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Offscreen</title>
 <style>body{{font-family:system-ui,sans-serif;background:#111114;color:#ececf1;margin:0;display:grid;place-items:center;
 min-height:100vh}}main{{max-width:480px;padding:24px}}h2{{margin:0 0 8px}}p{{color:#a9a9b6;line-height:1.5}}</style>
 </head><body><main><h2>{title}</h2><p>{body}</p></main></body></html>"""
@@ -194,8 +194,8 @@ def youtube_callback(code: str | None = None, state: str | None = None, error: s
         return _page("Não foi possível conectar", str(exc), status_code=400)
     title = info.get("channel_title") or "sem nome"
     if info.get("vulto_channel_id"):
-        return _page(f"Canal vinculado: {title}", "Os dados do canal já estão na tela de Canais. Pode fechar esta aba e voltar ao Vulto.")
-    return _page(f"Canal conectado: {title}", "Pode fechar esta aba e voltar ao Vulto.")
+        return _page(f"Canal vinculado: {title}", "Os dados do canal já estão na tela de Canais. Pode fechar esta aba e voltar ao Offscreen.")
+    return _page(f"Canal conectado: {title}", "Pode fechar esta aba e voltar ao Offscreen.")
 
 
 @router.post("/youtube/disconnect")

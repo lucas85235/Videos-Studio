@@ -179,7 +179,7 @@ def upload_presenter_pose(
 
 
 def _allowed_import_dir(raw: str | None) -> Path:
-    """A pasta da importação: só pastas locais dentro da pasta do canais ou da biblioteca do Vulto."""
+    """A pasta da importação: só pastas locais dentro da pasta do canais ou da biblioteca do Offscreen."""
     if not raw:
         return presenter_import.default_source()
     try:

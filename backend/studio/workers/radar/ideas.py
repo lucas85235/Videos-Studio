@@ -80,7 +80,7 @@ def _verdict(ch: RadarChannel | None) -> str:
 
 
 def idea_from_video(run_id: int, youtube_id: str, channel_id: str | None = None) -> dict[str, Any]:
-    """Vídeo fora da curva → ideia (`origin="outlier"`). Repetida (mesmo canal do Vulto e mesmo link) devolve a
+    """Vídeo fora da curva → ideia (`origin="outlier"`). Repetida (mesmo canal do Offscreen e mesmo link) devolve a
     existente com `created: false`."""
     with session_scope() as s:
         _check_channel(s, channel_id)

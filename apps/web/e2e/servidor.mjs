@@ -1,4 +1,4 @@
-// Sobe o backend do Vulto para os testes de interface: modo offline (provedores simulados, nada vai para a
+// Sobe o backend do Offscreen para os testes de interface: modo offline (provedores simulados, nada vai para a
 // internet), pasta de dados temporária e porta própria. A interface servida é a compilada em apps/web/dist.
 // Uso: node e2e/servidor.mjs (o Playwright chama sozinho pelo webServer do playwright.config.ts).
 import { spawn } from 'node:child_process';
@@ -54,7 +54,7 @@ if (existsSync(pastaDados) && !ehDeTeste) {
 // Começa sempre do zero: banco e cache de uma rodada anterior não podem mudar o resultado.
 rmSync(pastaDados, { recursive: true, force: true });
 mkdirSync(pastaDados, { recursive: true });
-writeFileSync(join(pastaDados, MARCADOR), 'Pasta dos testes de interface do Vulto: apagada a cada rodada.\n');
+writeFileSync(join(pastaDados, MARCADOR), 'Pasta dos testes de interface do Offscreen: apagada a cada rodada.\n');
 
 // ---------- Ambiente Python do backend (venv do uv) ----------
 

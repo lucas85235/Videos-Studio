@@ -4,7 +4,7 @@ Pré-requisitos (README §10.1): projeto seu no Google Cloud, cliente OAuth do t
 tela de consentimento "In production" (em "Testing" o refresh token expira em 7 dias) e canal verificado
 por telefone (uploads > 15 min e thumbnails personalizadas).
 
-Contas: cada canal do Vulto vinculado pelo login do Google tem o próprio token (`youtube_account:<id no YouTube>`),
+Contas: cada canal do Offscreen vinculado pelo login do Google tem o próprio token (`youtube_account:<id no YouTube>`),
 usado ao publicar os projetos dele. A conta global (`ACCOUNT_KEY`, conectada na aba de publicação) continua valendo
 para projetos sem canal vinculado.
 
@@ -55,7 +55,7 @@ LINK_SCOPES = f"{SCOPES} {READONLY_SCOPE}"
 CHUNK = 8 * 1024 * 1024
 ACCOUNT_KEY = "youtube_account"
 
-# Vínculo de canal: alvo do login ("new" cria um canal do Vulto; senão é o id de um canal existente).
+# Vínculo de canal: alvo do login ("new" cria um canal do Offscreen; senão é o id de um canal existente).
 NEW_CHANNEL = "new"
 PENDING_TTL_S = 30 * 60
 RECENT_VIDEOS = 15  # vitrine do canal (tela); o inventário completo é `fetch_all_uploads`
@@ -108,7 +108,7 @@ def new_client(timeout: float | httpx.Timeout = 60) -> httpx.Client:
 
 
 # --------------------------------------------------------------------------------------------
-# OAuth (PKCE): conta global ou um canal do Vulto
+# OAuth (PKCE): conta global ou um canal do Offscreen
 # --------------------------------------------------------------------------------------------
 
 _pending: dict[str, dict[str, str]] = {}
@@ -160,8 +160,8 @@ def _start(redirect_uri: str, target: str | None, revenue: bool = False) -> tupl
 
 
 def start_oauth(redirect_uri: str, channel_target: str | None = None) -> str:
-    """URL do login do Google. `channel_target`: None (conta global), NEW_CHANNEL (cria um canal do Vulto com os
-    dados do canal escolhido) ou o id de um canal do Vulto que passa a ser desse canal do YouTube."""
+    """URL do login do Google. `channel_target`: None (conta global), NEW_CHANNEL (cria um canal do Offscreen com os
+    dados do canal escolhido) ou o id de um canal do Offscreen que passa a ser desse canal do YouTube."""
     return _start(redirect_uri, channel_target)[0]
 
 
@@ -303,7 +303,7 @@ COMMENT_SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl"
 def _note_comment_scope(info: dict[str, Any], granted: str) -> None:
     """Guarda no token do canal se o escopo de responder comentários (`youtube.force-ssl`) veio no vínculo (a pessoa
     pode desmarcá-lo no consentimento; ler comentários segue pelo `youtube.readonly`). Também zera o aviso da caixa de
-    comentários do canal do Vulto: o vínculo novo resolve "sem escopo" e "sem token"."""
+    comentários do canal do Offscreen: o vínculo novo resolve "sem escopo" e "sem token"."""
     youtube_id = str(info.get("channel_id") or "")
     if not youtube_id or not granted.strip():  # sem a lista de escopos: fica como antes (não sabido = permitido)
         return
@@ -311,7 +311,7 @@ def _note_comment_scope(info: dict[str, Any], granted: str) -> None:
     set_comment_scope(channel_key(youtube_id), ok)
     if not ok:
         info.setdefault("warnings", []).append(
-            "a permissão de comentários não foi autorizada; dá para ler os comentários, mas não responder pelo Vulto")
+            "a permissão de comentários não foi autorizada; dá para ler os comentários, mas não responder pelo Offscreen")
     vulto_id = str(info.get("vulto_channel_id") or "")
     if vulto_id:
         from studio.workers.comments import inbox
@@ -366,7 +366,7 @@ def any_connected() -> bool:
 
 
 def _channel_link(channel_id: str | None) -> tuple[str, dict[str, Any]]:
-    """Nome e dados do YouTube (`settings["youtube"]`) de um canal do Vulto."""
+    """Nome e dados do YouTube (`settings["youtube"]`) de um canal do Offscreen."""
     if not channel_id:
         return "", {}
     with session_scope() as s:
@@ -408,7 +408,7 @@ def accounts() -> list[dict[str, Any]]:
 
 
 def account_for_channel(channel_id: str | None, prefer: str | None = None) -> str:
-    """Credencial usada para publicar um projeto do canal `channel_id` do Vulto.
+    """Credencial usada para publicar um projeto do canal `channel_id` do Offscreen.
 
     Canal vinculado: o token dele (ou a conta global, se ela for do mesmo canal do YouTube). Nunca cai para outro
     canal do YouTube. Canal sem vínculo, ou projeto sem canal: a conta escolhida no envio (`prefer`, id do canal no

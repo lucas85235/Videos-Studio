@@ -63,12 +63,12 @@ def status_for(post: dict[str, Any]) -> str:
 
 
 # --------------------------------------------------------------------------------------------
-# Canal do Buffer lembrado por canal do Vulto
+# Canal do Buffer lembrado por canal do Offscreen
 # --------------------------------------------------------------------------------------------
 
 
 def remembered_channels(channel_id: str | None) -> dict[str, str]:
-    """Perfis do Buffer usados da última vez pelo canal do Vulto ({"tiktok": id, "instagram": id})."""
+    """Perfis do Buffer usados da última vez pelo canal do Offscreen ({"tiktok": id, "instagram": id})."""
     if not channel_id:
         return {}
     with session_scope() as s:
@@ -230,8 +230,8 @@ def sync_one(publication_id: str, http: httpx.Client | None = None, *, now: date
                 details["next_check"] = next_check(new_status, due, details["checks"], now).isoformat()
         final = update["status"] in (PUBLISHED, CANCELED)
     elif status == FAILED and not _resolved(details):
-        # Prazo acabou: o vídeo sai do R2 e uma nova tentativa só enviando de novo pelo Vulto.
-        note = "o vídeo saiu do R2; para tentar de novo, envie outra vez pelo Vulto"
+        # Prazo acabou: o vídeo sai do R2 e uma nova tentativa só enviando de novo pelo Offscreen.
+        note = "o vídeo saiu do R2; para tentar de novo, envie outra vez pelo Offscreen"
         if note not in (error or ""):
             update["error"] = f"{error}. {note}" if error else note
     if final:

@@ -288,7 +288,7 @@ export const SuggestionsTab: React.FC<{ run: ResearchRun }> = ({ run }) => {
       )}
       {synth.discarded?.length ? (
         <Card className="flex flex-col gap-2 p-4">
-          <div className="text-xs font-medium uppercase tracking-wide text-muted">Descartadas pelo Vulto</div>
+          <div className="text-xs font-medium uppercase tracking-wide text-muted">Descartadas pelo Offscreen</div>
           <ul className="flex list-disc flex-col gap-1 pl-5 text-[13px] text-muted">
             {synth.discarded.map((d) => (
               <li key={d.title}>

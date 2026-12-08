@@ -17,7 +17,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     parser = sub.add_parser(COMMAND, help="avatar do apresentador (importar poses PNG)")
     actions = parser.add_subparsers(dest="presenter_command", required=True)
     imp = actions.add_parser("import", help="importa as poses PNG (com alfa) de uma pasta para o canal")
-    imp.add_argument("channel_id", help="id do canal no Vulto (ex.: chn_yplob5wrcl)")
+    imp.add_argument("channel_id", help="id do canal no Offscreen (ex.: chn_yplob5wrcl)")
     imp.add_argument("folder", nargs="?", default=None, help="pasta com os PNG (padrão: a do apresentador no canais)")
     toggle = imp.add_mutually_exclusive_group()
     toggle.add_argument("--enable", dest="enable", action="store_const", const=True, default=None,

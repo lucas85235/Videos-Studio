@@ -1,6 +1,6 @@
-"""Canal do canais → `Channel` do Vulto: associa (ou cria) e preenche os campos que vinham do canal.toml.
+"""Canal do canais → `Channel` do Offscreen: associa (ou cria) e preenche os campos que vinham do canal.toml.
 
-Regra para não estragar o que já foi editado no Vulto: um campo só é preenchido quando está vazio (ou no padrão).
+Regra para não estragar o que já foi editado no Offscreen: um campo só é preenchido quando está vazio (ou no padrão).
 O nome de um canal associado nunca muda. A ligação fica em `Channel.settings["canais"]["id"]`, e é ela que faz a
 segunda importação achar o mesmo canal (não cria outro).
 """
@@ -20,7 +20,7 @@ from studio.workers.canais_import.reader import CanaisChannel
 
 AUTO, SKIP = "auto", "pular"
 
-# Formato do canais → formato do Vulto (ideias, estoque e escopo das lições).
+# Formato do canais → formato do Offscreen (ideias, estoque e escopo das lições).
 FORMATS = {"doc-longo": "long", "longo": "long", "long": "long",
            "corte-short": "short", "short-noticia": "short", "short": "short"}
 
@@ -62,10 +62,10 @@ def stock_format_of(toml: dict[str, Any]) -> str | None:
 
 
 def resolve(s: Session, ch: CanaisChannel, choice: str) -> tuple[str, Channel | None, str]:
-    """(ação, canal do Vulto, motivo). Ação: "associar", "criar" ou "pular".
+    """(ação, canal do Offscreen, motivo). Ação: "associar", "criar" ou "pular".
 
     `choice`: "auto" (procura pelo vínculo de antes, pelo canal do YouTube e pelo nome; senão cria), "pular" ou o id
-    de um canal do Vulto (associa a ele).
+    de um canal do Offscreen (associa a ele).
     """
     choice = (choice or AUTO).strip()
     if choice == SKIP:
@@ -73,7 +73,7 @@ def resolve(s: Session, ch: CanaisChannel, choice: str) -> tuple[str, Channel | 
     if choice != AUTO:
         row = s.get(Channel, choice)
         if row is None:
-            raise ValueError(f"canal do Vulto não encontrado: {choice}")
+            raise ValueError(f"canal do Offscreen não encontrado: {choice}")
         return "associar", row, "escolhido à mão"
     rows = s.query(Channel).order_by(Channel.created_at).all()
     for row in rows:
@@ -92,7 +92,7 @@ def resolve(s: Session, ch: CanaisChannel, choice: str) -> tuple[str, Channel | 
     row = Channel(id=new_id("chn"), name=ch.name[:200], settings={})
     s.add(row)
     s.flush()
-    return "criar", row, "não existe no Vulto"
+    return "criar", row, "não existe no Offscreen"
 
 
 def _voice(text: str) -> dict[str, Any] | None:

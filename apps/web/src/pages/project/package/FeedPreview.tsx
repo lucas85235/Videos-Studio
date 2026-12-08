@@ -143,7 +143,7 @@ export const FeedPreview: React.FC<{
       <div className="flex flex-wrap items-end justify-between gap-3">
         <p className="max-w-prose text-[13px] text-muted">
           {refs.length
-            ? `Seu candidato (contorno âmbar) entre ${refs.length} vídeos que mais performaram ${
+            ? `Seu candidato (contorno violeta) entre ${refs.length} vídeos que mais performaram ${
                 referencesSource === 'research' ? 'na última pesquisa do canal' : 'nas referências do pacote'
               }. Ele chama atenção nos três tamanhos?`
             : referencesLoading

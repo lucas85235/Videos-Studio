@@ -56,7 +56,7 @@ export type RoutinesState = {
   last_backup_job: string | null;
   last_morning_job: string | null;
   last_morning_lines: string[];
-  /** Última execução do comando `rotinas` (tarefa agendada, com o Vulto fechado). */
+  /** Última execução do comando `rotinas` (tarefa agendada, com o Offscreen fechado). */
   last_offline_run: string | null;
   /** 'travada' só em estados antigos: hoje o "não rodou" fica em `last_offline_skipped`. */
   last_offline_status: 'ok' | 'parcial' | 'travada' | 'falhou' | null;
@@ -66,7 +66,7 @@ export type RoutinesState = {
   last_offline_skipped_message: string;
 };
 
-/** Tarefa agendada do Windows que roda as rotinas com o Vulto fechado. */
+/** Tarefa agendada do Windows que roda as rotinas com o Offscreen fechado. */
 export type ScheduledTask = {
   name: string;
   /** Só existe no Windows. */

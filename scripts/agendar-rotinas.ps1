@@ -1,4 +1,4 @@
-﻿# Agenda as rotinas do Vulto no Agendador de Tarefas do Windows, para rodarem com o app fechado.
+﻿# Agenda as rotinas do Offscreen no Agendador de Tarefas do Windows, para rodarem com o app fechado.
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\agendar-rotinas.ps1                  # instala (todo dia às 08:00 e ao entrar no Windows)
 #   powershell -ExecutionPolicy Bypass -File scripts\agendar-rotinas.ps1 -Horario 07:30   # outro horário
@@ -6,7 +6,7 @@
 #
 # A tarefa chama scripts\rodar-rotinas.ps1 (uv + o ambiente do projeto, como o start.ps1), que roda
 # "python -m studio rotinas". Se o computador estiver desligado no horário, ela roda assim que der.
-# Com o Vulto aberto a execução da tarefa não faz nada: as rotinas ficam com o app. Nada roda duas vezes no mesmo dia.
+# Com o Offscreen aberto a execução da tarefa não faz nada: as rotinas ficam com o app. Nada roda duas vezes no mesmo dia.
 # Use o mesmo horário da manhã da página Hoje: antes dele, só a cópia do banco roda.
 param(
     [string]$Horario = "08:00",
@@ -52,7 +52,7 @@ $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatt
 $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
 
 Register-ScheduledTask -TaskName $Nome -Action $action -Trigger $triggers -Settings $settings -Principal $principal `
-    -Description "Rotinas do Vulto com o app fechado: cópia do banco, métricas, pendências e radar." -Force | Out-Null
+    -Description "Rotinas do Offscreen com o app fechado: cópia do banco, métricas, pendências e radar." -Force | Out-Null
 
 Write-Host "Tarefa '$Nome' agendada: ao entrar no Windows e todo dia às $Horario." -ForegroundColor Green
 Write-Host "Log: <pasta de dados>\logs\rotinas.log. Para tirar: scripts\agendar-rotinas.ps1 -Remover"

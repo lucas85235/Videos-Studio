@@ -1,4 +1,4 @@
-"""Importação das poses do avatar do apresentador (PNG com alfa) para a biblioteca do Vulto.
+"""Importação das poses do avatar do apresentador (PNG com alfa) para a biblioteca do Offscreen.
 
 Fonte padrão: `<canais>/plantao-vice/video/public/apresentador/` (17 poses, 1024×1536, 2-3 MB cada). A pasta do
 canais é só lida. Cada pose:

@@ -374,7 +374,7 @@ def test_sync_keeps_failed_video_for_a_while_then_cleans(isolated_settings, clou
     buffer_flow.sync(now=now + timedelta(days=5))
     with session_scope() as s:
         pub = s.get(Publication, pub_id)
-        assert pub.status == "failed" and "envie outra vez pelo Vulto" in pub.error
+        assert pub.status == "failed" and "envie outra vez pelo Offscreen" in pub.error
         assert pub.details["tracking"] is False and pub.details["r2_deleted"] is True
     assert cloud.deleted == [key]
 

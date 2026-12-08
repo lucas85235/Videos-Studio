@@ -163,7 +163,7 @@ def create_idea(body: IdeaBody) -> dict[str, Any]:
             return ideas.idea_from_video(body.run_id, body.youtube_id, body.channel_id or None)
         return ideas.idea_from_channel(body.run_id, body.channel_youtube_id or "", body.channel_id or None)
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail="canal do Vulto não encontrado") from exc
+        raise HTTPException(status_code=404, detail="canal do Offscreen não encontrado") from exc
     except collect.RadarError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 

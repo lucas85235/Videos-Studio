@@ -22,7 +22,7 @@ for (const { caminho, titulo } of PAGINAS) {
   test(`a página ${titulo} abre sem erro`, async ({ page }) => {
     await page.goto(caminho);
     await expect(tituloDaPagina(page)).toHaveText(titulo);
-    await expect(page).toHaveTitle(new RegExp(`${titulo} · Vulto`));
+    await expect(page).toHaveTitle(new RegExp(`${titulo} · Offscreen`));
     // O <h1> sai antes dos dados: espera as consultas (e a nova tentativa das que falham) antes de conferir.
     await esperarApiQuieta(page);
     await expect(page.getByText(/Não foi possível/)).toHaveCount(0);

@@ -76,7 +76,7 @@ def waiting(now: datetime | None = None) -> list[dict[str, Any]]:
             out.append(_item("analytics", f"Vincular de novo o YouTube do {name} para ler retenção e duração média",
                              "/canais", cid))
         if ((settings.get("comments") or {}).get("state")) == "sem_escopo":
-            out.append(_item("comments", f"Vincular de novo o YouTube do {name} para responder comentários pelo Vulto",
+            out.append(_item("comments", f"Vincular de novo o YouTube do {name} para responder comentários pelo Offscreen",
                              "/canais", cid))
     for q in _open_questions():
         plural = "pergunta sem resposta" if q["count"] == 1 else "perguntas sem resposta"

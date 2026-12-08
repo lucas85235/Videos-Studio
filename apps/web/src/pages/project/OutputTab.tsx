@@ -111,7 +111,7 @@ export const OutputTab: React.FC<
   const unsavedMeta = useUnsavedMeta(detail);
   const metaDirty = unsavedMeta(lang);
   // Uma ação, um primário: a faixa "Próximo passo" omite o botão dela nesta aba (publicar, criar o vídeo), então o
-  // primário é local. Quando a faixa mostra o primário dela (aprovar o roteiro…), a aba não repete o âmbar.
+  // primário é local. Quando a faixa mostra o primário dela (aprovar o roteiro…), a aba não repete o destaque.
   const { action } = nextStep(detail);
   const bannerPrimary =
     !tabOwnsAction(action, "output") &&

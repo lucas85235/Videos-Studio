@@ -164,7 +164,7 @@ def ab_rule(channel_id: str | None, chosen: int = 1) -> dict[str, Any]:
     (lançamento à mão ou coleta perto dos 7 dias), a mais perto de 168 h. A coleta grava o total desde o início do
     histórico do relatório, não "da vida do vídeo": uma linha de vídeo antigo (idade bem acima de 240 h) somaria semanas
     e não entra. Short (estilo do projeto ou até 3 min, como em "O que funcionou") fica de fora, também os enviados
-    fora do Vulto."""
+    fora do Offscreen."""
     best: dict[str, VideoMetric] = {}
     if channel_id:
         durations, published, reach_data = _channel_videos(channel_id)

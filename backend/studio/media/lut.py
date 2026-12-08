@@ -311,7 +311,7 @@ def builtin_lut(name: str, size: int = BUILTIN_SIZE) -> Lut:
     label, fn = _BUILTINS[name]
     data = np.clip(fn(identity_grid(size)), 0.0, 1.0).astype(np.float32)
     data.setflags(write=False)
-    return Lut(size=size, dim=3, data=data, title=f"Vulto {label}")
+    return Lut(size=size, dim=3, data=data, title=f"Offscreen {label}")
 
 
 # --------------------------------------------------------------------------------------------

@@ -12,7 +12,7 @@ const OFFLINE_LABEL: Record<'ok' | 'parcial' | 'travada' | 'falhou', string> = {
   falhou: 'falhou',
 };
 
-/** Tarefa agendada do Windows: rotinas com o Vulto fechado (existe? como instalar? última execução). */
+/** Tarefa agendada do Windows: rotinas com o Offscreen fechado (existe? como instalar? última execução). */
 export const ScheduledTaskBox: React.FC<{ state: RoutinesState }> = ({ state }) => {
   const client = useQueryClient();
   // o horário da manhã entra na chave: mudou, o comando de instalar e o aviso de horário diferente vêm de novo
@@ -33,7 +33,7 @@ export const ScheduledTaskBox: React.FC<{ state: RoutinesState }> = ({ state }) 
     <div className="flex flex-col gap-2 border-t border-line pt-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <CalendarClock className="h-4 w-4 text-muted" aria-hidden />
-        <span className="font-medium text-fg">Com o Vulto fechado</span>
+        <span className="font-medium text-fg">Com o Offscreen fechado</span>
         {info ? (
           !info.supported ? (
             <Badge>Só no Windows</Badge>

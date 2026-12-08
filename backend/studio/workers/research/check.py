@@ -17,7 +17,7 @@ disse que não é o mesmo tema volta a `nova` (`repetida` e `ja_no_banco` nunca 
 semelhança de títulos.
 
 `done_titles` lê o canal inteiro: o inventário de uploads (`analytics/uploads.py`, com privados e agendados), os
-vídeos que o Vulto conhece, os projetos, as ideias feitas/em produção e as fontes externas da config
+vídeos que o Offscreen conhece, os projetos, as ideias feitas/em produção e as fontes externas da config
 (`extra_sources`: o banco do sistema antigo `estudio.db`).
 """
 
@@ -93,7 +93,7 @@ def done_titles(channel_id: str, *, http: httpx.Client | None = None, now: datet
                 inventory: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """O que o canal já fez, agendou ou tem em produção: `[{title, url, status, theme}]`. Fontes: o inventário de
     uploads (o canal inteiro, com privados e agendados; sem o login do canal, a vitrine dos recentes), os vídeos que o
-    Vulto conhece, os projetos, as ideias feitas/em produção e `extra_sources` (sistema antigo). O que não deu para
+    Offscreen conhece, os projetos, as ideias feitas/em produção e `extra_sources` (sistema antigo). O que não deu para
     ler vira uma linha em `gaps`."""
     from studio.workers.analytics import uploads
     from studio.workers.analytics.variables import load_videos

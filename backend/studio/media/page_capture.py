@@ -31,7 +31,7 @@ MAX_PHRASES = 6
 HIGHLIGHT = (0xFF, 0xE1, 0x4D)  # #FFE14D
 DARK_ALPHA = 0.45  # página escura: camada de 45% (multiply some no fundo escuro)
 HIGHLIGHT_PAD = 0.15  # folga do marca-texto: 15% da altura da linha
-BROWSER_MISSING = ("Para capturar páginas, instale o Playwright no ambiente do Vulto: `cd backend` e "
+BROWSER_MISSING = ("Para capturar páginas, instale o Playwright no ambiente do Offscreen: `cd backend` e "
                    "`uv pip install playwright` (usa o Edge do Windows, sem baixar navegador).")
 BROWSER_FAILED = ("O Playwright está instalado, mas nenhum navegador abriu (Edge, Chrome ou o Chromium do Playwright). "
                   "Instale o Edge ou rode `uv run playwright install chromium` na pasta backend.")
@@ -158,7 +158,7 @@ CLEAN_JS = r"""(() => {
   });
   return true; })()"""
 
-# Espaço de anúncio que o CSS não pega (no Vulto, a Canaltech saía com um bloco cinza "PUBLICIDADE" em cima da
+# Espaço de anúncio que o CSS não pega (no Offscreen, a Canaltech saía com um bloco cinza "PUBLICIDADE" em cima da
 # manchete): a caixa que só tem o rótulo some inteira, e os marcadores comuns de anúncio também, desde que não levem a
 # matéria junto (h1, article, main) nem texto de verdade. Roda de novo depois da rolagem (anúncio que entra depois).
 ADS_JS = r"""(() => {

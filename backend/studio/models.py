@@ -621,7 +621,7 @@ class YouTubeQuotaUsage(Base):
 class YouTubeComment(Base):
     """Fio de comentários de um vídeo do canal, lido pelo `commentThreads.list` (caixa de comentários).
 
-    O id é o do fio no YouTube. `read`, `suggestion` e a resposta enviada pelo app são só do Vulto: ler de novo os
+    O id é o do fio no YouTube. `read`, `suggestion` e a resposta enviada pelo app são só do Offscreen: ler de novo os
     comentários não apaga o que você marcou nem a sugestão.
     """
 

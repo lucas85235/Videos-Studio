@@ -51,7 +51,7 @@ DEFAULTS: dict[str, Any] = {
     "last_morning_lines": [],
     "backup_day": None,  # dia (local) em que o laço já submeteu o backup
     "morning_day": None,  # dia (local) em que o laço já submeteu a manhã
-    "last_offline_run": None,  # última execução do comando `rotinas` (Vulto fechado, ops/offline.py)
+    "last_offline_run": None,  # última execução do comando `rotinas` (Offscreen fechado, ops/offline.py)
     "last_offline_status": None,  # ok | parcial | falhou
     "last_offline_message": "",
     "last_offline_skipped": None,  # última vez que o comando não rodou porque outro processo segurava a trava

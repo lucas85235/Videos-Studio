@@ -21,7 +21,7 @@ from studio.config import get_settings
 
 DB_RELATIVE = Path("estudio") / "estudio.db"
 
-# Tabelas lidas do estudio.db. `execucoes` só é contada (não tem destino no Vulto).
+# Tabelas lidas do estudio.db. `execucoes` só é contada (não tem destino no Offscreen).
 TABLES = ("canais", "ideias", "metricas", "experimentos", "licoes", "pendencias", "receita", "videos")
 COUNTED = ("execucoes", "videos")
 COPY_TRIES = 3

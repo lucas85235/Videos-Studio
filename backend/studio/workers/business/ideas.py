@@ -7,7 +7,7 @@ Regras trazidas de lá:
   cria outra ideia, a não ser com `force`;
 - lista em ordem de nota (sem nota por último) e, na mesma nota, a mais nova primeiro;
 - decidir em lote grava status, motivo (só quando vem) e a hora da decisão.
-No Vulto a ideia vira projeto (`to_project`) e fica "feita" quando o projeto tem publicação enviada, agendada ou postada.
+No Offscreen a ideia vira projeto (`to_project`) e fica "feita" quando o projeto tem publicação enviada, agendada ou postada.
 """
 
 from __future__ import annotations

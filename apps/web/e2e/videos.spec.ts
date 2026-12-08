@@ -90,7 +90,7 @@ test('a barra lateral leva aos Meus vídeos, que abre vazia e explica para que s
   await link.click();
   await expect(page).toHaveURL('/videos');
   await expect(tituloDaPagina(page)).toHaveText('Meus vídeos');
-  await expect(page).toHaveTitle(/Meus vídeos · Vulto/);
+  await expect(page).toHaveTitle(/Meus vídeos · Offscreen/);
   await expect(page.getByRole('heading', { name: 'Traga seus gameplays e gravações' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Enviar vídeos' })).toBeVisible();
   await expect(page.getByLabel('Enviar para')).toHaveValue('');

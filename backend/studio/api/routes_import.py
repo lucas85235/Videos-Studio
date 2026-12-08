@@ -15,7 +15,7 @@ router = APIRouter(prefix="/api", tags=["importacao"])
 
 class CanaisImportBody(BaseModel):
     root: str = Field(default="", max_length=1000)  # vazio = pasta padrão
-    # {slug do canal no canais: "auto" | "pular" | id de um canal do Vulto}
+    # {slug do canal no canais: "auto" | "pular" | id de um canal do Offscreen}
     channels: dict[str, str] = {}
 
 

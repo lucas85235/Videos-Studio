@@ -1,4 +1,4 @@
-# Guia de uso do Vulto
+# Guia de uso do Offscreen
 
 ## 1. Instalar (uma vez)
 
@@ -66,7 +66,7 @@ O Claude da conta usa o Opus mais recente com esforço médio. Para trocar, defi
 
 ## 5. Conectar o YouTube (uma vez)
 
-1. Em https://console.cloud.google.com crie um projeto (ex.: "Vulto").
+1. Em https://console.cloud.google.com crie um projeto (ex.: "Offscreen").
 2. Em "APIs e serviços › Biblioteca", ative a **YouTube Data API v3**.
 3. Em "Tela de permissão OAuth", escolha **Externo**, preencha o básico e **publique o app ("In production")**. Em "Testing" o acesso expira a cada 7 dias. Para uso pessoal não é preciso verificação: na hora de conectar, clique em "Avançado › Acessar" no aviso do Google.
 4. Em "Credenciais › Criar credenciais › ID do cliente OAuth", escolha **App para computador**.
@@ -95,14 +95,14 @@ No cartão do canal:
 
 ### TikTok e Instagram pelo Buffer
 
-O Buffer publica no TikTok e no Instagram (Reels) pelo plano grátis. Como ele baixa o vídeo **na hora de publicar**, o Vulto guarda o vídeo numa URL pública do **Cloudflare R2** e apaga depois que o post sai.
+O Buffer publica no TikTok e no Instagram (Reels) pelo plano grátis. Como ele baixa o vídeo **na hora de publicar**, o Offscreen guarda o vídeo numa URL pública do **Cloudflare R2** e apaga depois que o post sai.
 
 1. No **Buffer**, conecte o TikTok e o Instagram (conta Business ou Creator). Em *Settings → API*, crie uma chave e cole em **Configurações → Publicação → Buffer** (ou use a variável `BUFFER_API_KEY`).
 2. Na **Cloudflare**, crie um bucket no R2 e ative o acesso público (domínio próprio ou o endereço `r2.dev`, que tem limite de uso e serve para testes). Crie um token de API do R2 com leitura e escrita de objetos no bucket.
 3. Em **Configurações → Publicação → Cloudflare R2**, cole o ID da conta, o *Access Key ID*, a *Secret Access Key*, o nome do bucket e o endereço público (ex.: `https://pub-xxxx.r2.dev`).
-4. Na aba de publicação do projeto, no cartão **TikTok e Instagram pelo Buffer**, escolha as redes, o perfil (o Vulto lembra o perfil de cada canal) e quando: fila do Buffer, primeiro da fila, agora ou um horário marcado (os horários livres do canal também preenchem esse campo).
-5. Em **Publicações deste projeto**, o post aparece como *Agendado* (ou *Na fila do Buffer*, quando ainda não tem horário). Com o app aberto, o Vulto confere no Buffer sem gastar a cota da API (600 pedidos por dia e 1.000 por canal a cada 30 dias no plano grátis): um post agendado só é conferido alguns minutos depois do horário; sem horário, o intervalo cresce (10 min, 30 min, 1 h, 3 h...); com o saldo de pedidos baixo, a conferência espera. **Conferir no Buffer** confere tudo na hora. Quando o post sai, vira *Postado* com o link e o vídeo é apagado do R2. Se o post for apagado no Buffer, o vídeo também é.
-6. Se o Buffer **falhar** (perfil desconectado, por exemplo), o vídeo fica no R2 por 3 dias: dá para tentar de novo pelo próprio Buffer até lá. Depois, o vídeo é apagado e é preciso enviar outra vez pelo Vulto. Se a criação do post ficar sem resposta (queda de rede), o Vulto não apaga o vídeo (o post pode ter sido criado): confira a fila do Buffer antes de enviar de novo; o vídeo fica 7 dias no R2.
+4. Na aba de publicação do projeto, no cartão **TikTok e Instagram pelo Buffer**, escolha as redes, o perfil (o Offscreen lembra o perfil de cada canal) e quando: fila do Buffer, primeiro da fila, agora ou um horário marcado (os horários livres do canal também preenchem esse campo).
+5. Em **Publicações deste projeto**, o post aparece como *Agendado* (ou *Na fila do Buffer*, quando ainda não tem horário). Com o app aberto, o Offscreen confere no Buffer sem gastar a cota da API (600 pedidos por dia e 1.000 por canal a cada 30 dias no plano grátis): um post agendado só é conferido alguns minutos depois do horário; sem horário, o intervalo cresce (10 min, 30 min, 1 h, 3 h...); com o saldo de pedidos baixo, a conferência espera. **Conferir no Buffer** confere tudo na hora. Quando o post sai, vira *Postado* com o link e o vídeo é apagado do R2. Se o post for apagado no Buffer, o vídeo também é.
+6. Se o Buffer **falhar** (perfil desconectado, por exemplo), o vídeo fica no R2 por 3 dias: dá para tentar de novo pelo próprio Buffer até lá. Depois, o vídeo é apagado e é preciso enviar outra vez pelo Offscreen. Se a criação do post ficar sem resposta (queda de rede), o Offscreen não apaga o vídeo (o post pode ter sido criado): confira a fila do Buffer antes de enviar de novo; o vídeo fica 7 dias no R2.
 7. **Cancelar post** confere o post no Buffer antes: se ele já saiu ou está saindo, o cancelamento é recusado; senão, apaga o post e o vídeo. Se você trocar o bucket ou a conta do R2 com posts pendentes, os vídeos antigos ficam no bucket antigo e a tela avisa para apagá-los pelo painel da Cloudflare.
 8. O cartão avisa (e pede confirmação) quando o vídeo não é vertical ou passa do limite das redes (TikTok até 10 min; Reels até 15 min), porque o Buffer só confere o vídeo na hora de publicar.
 
@@ -116,7 +116,7 @@ Opcional: sem isso, o Instagram vai pelo pacote manual. Precisa de conta **profi
 2. Conecte a conta em **Configurações › Contas do Instagram**, de um destes jeitos:
    - **Entrar com o Instagram**: cadastre o endereço de retorno em "Valid OAuth Redirect URIs" do app (o padrão é `http://127.0.0.1:8765/api/instagram/callback`). Se a Meta exigir https, cadastre um endereço seu (ex.: `https://localhost/`), salve-o nas opções e, depois do login, **cole o endereço final** da página no campo que aparece.
    - **Token do painel**: em "Generate token", entre com a conta e cole o token. Ele vale 60 dias; o app renova sozinho ao publicar (a Meta só renova tokens com mais de 24 h). A validade mostrada é uma estimativa até a primeira renovação, que o app faz no primeiro uso depois de 24 h.
-3. O Instagram **baixa o vídeo de uma URL pública https** (o app roda só neste computador). Suba o MP4 final para um lugar público e cole o **link direto do arquivo** na hora de publicar (link de compartilhamento do Drive/Dropbox abre uma página, não o arquivo; URL pré-assinada de S3/R2 funciona), ou configure o **endereço público dos vídeos**: se você espelha **só a pasta `outputs`** do Vulto num endereço https (ex.: um bucket), cole o endereço que corresponde a ela; o app junta o caminho do vídeo dentro de `outputs` (`<projeto>/<idioma>/…`). A capa (JPEG) vai junto só nesse caso, e fica de fora se não responder.
+3. O Instagram **baixa o vídeo de uma URL pública https** (o app roda só neste computador). Suba o MP4 final para um lugar público e cole o **link direto do arquivo** na hora de publicar (link de compartilhamento do Drive/Dropbox abre uma página, não o arquivo; URL pré-assinada de S3/R2 funciona), ou configure o **endereço público dos vídeos**: se você espelha **só a pasta `outputs`** do Offscreen num endereço https (ex.: um bucket), cole o endereço que corresponde a ela; o app junta o caminho do vídeo dentro de `outputs` (`<projeto>/<idioma>/…`). A capa (JPEG) vai junto só nesse caso, e fica de fora se não responder.
    > **Nunca publique a pasta de dados inteira.** Ela guarda `studio.db` (o cofre, com o segredo do app e os tokens do Instagram e do YouTube) e, quando o sistema não tem keyring, `.master.key`, a chave que abre esse cofre. Suba só os MP4/JPG finais ou só a pasta `outputs`.
 4. Na aba 4 do projeto, cartão **Instagram (Reels)**: escolha **API oficial** ou **Pacote manual** (com canal, a escolha fica salva no canal, assim como a conta, quando há mais de uma) e clique em **Publicar Reel**.
 
@@ -143,9 +143,9 @@ A página **Comentários** (grupo Gestão) lê os comentários de todos os víde
 - Filtros: **Não respondidos** (o canal ainda não respondeu), **Perguntas novas** (perguntas sem resposta, ainda não lidas e que aceitam resposta: tem "?" ou começa com pergunta clara, como "por que", "qual", "como faz"), **Não lidos** e **Todos**; dá para filtrar por vídeo. A lista mostra 100 por vez (**Carregar mais** traz o resto, até 500).
 - **Sugerir resposta**: o Claude escreve uma resposta curta no tom da persona do canal (Canais › Persona), no idioma do comentário, sem inventar fatos. Você edita à vontade.
 - **Responder no YouTube** pede confirmação e só então publica a resposta em nome do canal (50 unidades de cota). A resposta é pública.
-- **Marcar como lido** fica só no Vulto (o YouTube não tem isso). As mesmas **Perguntas novas** aparecem em **Hoje › Esperando você**; ler ou responder tira de lá. **Marcar todos como lidos** vale só para o canal, filtro e vídeo escolhidos.
-- A linha de cota mostra quanto os comentários gastaram hoje e o total que o Vulto contou (a cota de 10.000 unidades por dia é do projeto do Google Cloud, dividida entre todos os canais).
-- Se aparecer "sem permissão de comentários", vincule o canal de novo em Canais (a permissão `youtube.force-ssl` já vem no login do Vulto; o aviso aparece se ela foi desmarcada na tela do Google). A leitura continua; só a resposta fica bloqueada, sem gastar cota. Acesso vencido ou revogado aparece como "sem acesso ao YouTube".
+- **Marcar como lido** fica só no Offscreen (o YouTube não tem isso). As mesmas **Perguntas novas** aparecem em **Hoje › Esperando você**; ler ou responder tira de lá. **Marcar todos como lidos** vale só para o canal, filtro e vídeo escolhidos.
+- A linha de cota mostra quanto os comentários gastaram hoje e o total que o Offscreen contou (a cota de 10.000 unidades por dia é do projeto do Google Cloud, dividida entre todos os canais).
+- Se aparecer "sem permissão de comentários", vincule o canal de novo em Canais (a permissão `youtube.force-ssl` já vem no login do Offscreen; o aviso aparece se ela foi desmarcada na tela do Google). A leitura continua; só a resposta fica bloqueada, sem gastar cota. Acesso vencido ou revogado aparece como "sem acesso ao YouTube".
 - Se a resposta der "o YouTube não respondeu a tempo", ela pode ter sido publicada: confira em **Abrir no YouTube** antes de enviar de novo.
 - Em fios com muitas respostas o YouTube devolve só parte delas: se a resposta do canal não vier entre elas, o comentário continua em **Não respondidos** (marcar como lido tira de **Perguntas novas**, **Não lidos** e Hoje).
 
@@ -170,7 +170,7 @@ Em **Séries**, cadastre uma série por canal: nome, tema, instruções fixas (b
 - O estoque da série conta os episódios em produção, esperando revisão, prontos ou com falha; publicado ou apagado sai da conta. **Hoje** mostra o estoque de cada série e as revisões esperando você. Se a fila de temas acabar (ou não houver ideia aprovada), aparece uma pendência em Hoje.
 - **Pausar** a série impede a rotina e os botões de criar episódios. Apagar a série não apaga os projetos.
 
-### Rotinas com o Vulto fechado
+### Rotinas com o Offscreen fechado
 
 As rotinas do dia (cópia do banco e, depois do horário da manhã, coleta de métricas, comentários novos, pendências de estoque, receita e marcos, radar semanal, pesquisa de vídeos semanal e episódios das séries com piloto ligado) rodam sozinhas com o app aberto. Para rodarem com ele fechado, agende uma tarefa no Windows (uma vez só), no PowerShell, na pasta do projeto:
 

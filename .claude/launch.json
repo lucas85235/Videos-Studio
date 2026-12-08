@@ -8,10 +8,17 @@
       "port": 8765
     },
     {
-      "name": "vulto-teste",
+      "name": "offscreen-teste",
       "runtimeExecutable": "powershell",
-      "runtimeArgs": ["-NoProfile", "-Command", "$env:VS_DATA_DIR = Join-Path $env:TEMP 'vulto-teste-data'; $env:VS_PORT = '8775'; $env:VS_OFFLINE = '1';$env:PYTHONUTF8 = '1'; $env:UV_PROJECT_ENVIRONMENT = (Resolve-Path 'backend/.venv').Path; uv run --no-sync --project backend python -m studio serve"],
+      "runtimeArgs": ["-NoProfile", "-Command", "$env:VS_DATA_DIR = Join-Path $env:TEMP 'offscreen-teste-data'; $env:VS_PORT = '8775'; $env:VS_OFFLINE = '1';$env:PYTHONUTF8 = '1'; $env:UV_PROJECT_ENVIRONMENT = Join-Path $env:USERPROFILE 'VideosStudioData\\.venv-backend'; uv run --no-sync --project backend python -m studio serve"],
       "port": 8775
+    },
+    {
+      "name": "offscreen-web-dev",
+      "runtimeExecutable": "powershell",
+      "runtimeArgs": ["-NoProfile", "-Command", "$env:VS_BACKEND_URL = 'http://127.0.0.1:8775'; npm.cmd --workspace apps/web run dev -- --port 5180 --strictPort"],
+      "port": 5180,
+      "autoPort": false
     }
   ]
 }

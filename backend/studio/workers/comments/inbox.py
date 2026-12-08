@@ -3,14 +3,14 @@
 - Leitura: `commentThreads.list` com `allThreadsRelatedToChannelId` (fios de todos os vídeos do canal), `part=snippet,
   replies`, 100 por página, do mais novo para o mais antigo. Custa 1 unidade de cota por página.
 - Resposta: `comments.insert` com `snippet.parentId` = comentário principal do fio. Custa 50 unidades e exige o escopo
-  `youtube.force-ssl`, que já está nos escopos do Vulto desde o primeiro envio. Na tela de consentimento a pessoa pode
+  `youtube.force-ssl`, que já está nos escopos do Offscreen desde o primeiro envio. Na tela de consentimento a pessoa pode
   desmarcar esse escopo (a leitura segue pelo `youtube.readonly`): o vínculo guarda no token se ele veio
   (`yt.has_comment_scope`), e sem ele, ou depois de um 403 insufficientPermissions, o canal fica "sem escopo": a tela
   (e Hoje) pedem para vincular de novo e a resposta é recusada antes de gastar cota. Um 401 é acesso vencido ou
   revogado ("sem token"), não falta de escopo.
 - A resposta só sai depois de você confirmar na tela (`confirm=True`); a IA só sugere o texto, no tom da persona do
   canal, e nada vai ao YouTube sem você.
-- "Lido", a sugestão e a resposta enviada ficam só no Vulto (a API não tem "marcar como lido").
+- "Lido", a sugestão e a resposta enviada ficam só no Offscreen (a API não tem "marcar como lido").
 - "Respondido": o canal tem resposta no fio (entre as respostas que a API devolve junto, ou enviada pelo app). Num fio
   com muitas respostas a API devolve só parte delas; se a do canal não estiver entre elas, o fio aparece como não
   respondido (marcar como lido tira o fio de "Perguntas", de "Não lidos" e de Hoje, mas não de "Não respondidos").
@@ -116,7 +116,7 @@ def _spend(units: int) -> None:
 
 
 def quota_today() -> dict[str, Any]:
-    """Cota do YouTube gasta hoje: pela caixa de comentários e no total que o Vulto contou."""
+    """Cota do YouTube gasta hoje: pela caixa de comentários e no total que o Offscreen contou."""
     today = date.today()
     start = datetime.combine(today, datetime.min.time()).astimezone(UTC)
     with session_scope() as s:
@@ -311,7 +311,7 @@ def parse_thread(item: dict[str, Any], youtube_id: str) -> dict[str, Any] | None
 
 
 def _video_titles(s: Any, channel_id: str, settings: dict[str, Any]) -> dict[str, str]:
-    """Títulos dos vídeos do canal: vídeos recentes, coleta de métricas e projetos publicados pelo Vulto."""
+    """Títulos dos vídeos do canal: vídeos recentes, coleta de métricas e projetos publicados pelo Offscreen."""
     titles: dict[str, str] = {}
     for v in ((settings.get("youtube") or {}).get("recent_videos") or []):
         if isinstance(v, dict) and v.get("video_id"):
@@ -397,7 +397,7 @@ def after_link(channel_id: str, has_scope: bool) -> None:
 
 
 def store_threads(channel_id: str, youtube_id: str, items: list[dict[str, Any]], now: datetime) -> dict[str, int]:
-    """Grava os fios. O que é só do Vulto (lido, sugestão, resposta pelo app) não muda; um fio que ganhou resposta do
+    """Grava os fios. O que é só do Offscreen (lido, sugestão, resposta pelo app) não muda; um fio que ganhou resposta do
     canal no YouTube passa a respondido. Devolve quantos são novos e quantos foram atualizados."""
     new = updated = 0
     with session_scope() as s:

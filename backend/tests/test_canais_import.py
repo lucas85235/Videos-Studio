@@ -267,7 +267,7 @@ def test_importa_tudo_para_as_tabelas_do_vulto(canais: Path):
         assert exps["angulo"].variants == ["jogador", "noticia"]
         assert exps["angulo"].metric == "views" and "views_48h" in exps["angulo"].hypothesis
         assert "plantao-vice-ep1" in exps["angulo"].hypothesis and exps["angulo"].project_ids == []
-        # aberto com variável que o Vulto não calcula: ficaria "cedo" para sempre
+        # aberto com variável que o Offscreen não calcula: ficaria "cedo" para sempre
         assert exps["angulo"].status == "abandonado" and "não calcula a variável 'angulo'" in exps["angulo"].result
         assert exps["hora"].result == "sem diferença"
 
@@ -390,7 +390,7 @@ def test_dois_canais_no_mesmo_destino_e_vinculo_de_outro(canais: Path):
     cid = new_id("chn")
     with session_scope() as s:
         s.add(Channel(id=cid, name="Destino", settings={}))
-    with pytest.raises(ValueError, match="mesmo canal do Vulto"):
+    with pytest.raises(ValueError, match="mesmo canal do Offscreen"):
         import_canais(canais, {"money-rerun": cid, "plantao-vice": cid}, dry_run=True)
     # canal já ligado a outro canal do canais não é achado pelo nome nem pelo YouTube
     with session_scope() as s:

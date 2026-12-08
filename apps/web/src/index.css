@@ -17,40 +17,45 @@
   font-display: swap;
 }
 
-/* Vulto: tokens do sistema visual (docs/MARCA.md). */
+/* Offscreen: tokens do sistema visual (docs/MARCA.md). Grafite frio + um único destaque violeta. */
 @theme {
-  --color-canvas: #09090b;
-  --color-panel: #0f0f13;
-  --color-card: #15151a;
-  --color-raised: #1c1c22;
-  --color-line: #26262e;
-  --color-line-strong: #34343e;
-  /* Contorno de campos: >= 3:1 sobre canvas (3,62) e card (3,31), WCAG 1.4.11. */
-  --color-line-input: #686874;
-  --color-fg: #ededf2;
-  --color-muted: #a9a9b5;
-  --color-subtle: #8b8b97;
-  --color-accent: #f5a524;
-  --color-accent-strong: #ffb84d;
-  --color-on-accent: #141005;
+  --color-canvas: #0b0c10;
+  --color-panel: #0f1015;
+  --color-card: #14151c;
+  --color-raised: #1b1c25;
+  --color-raised-hover: #23252f;
+  --color-line: #252733;
+  --color-line-strong: #333645;
+  --color-line-hover: #464a5c;
+  /* Contorno de campos: >= 3:1 sobre canvas (3,71) e card (3,45), WCAG 1.4.11. */
+  --color-line-input: #676b7e;
+  --color-fg: #ecedf3;
+  --color-muted: #a7aaba;
+  --color-subtle: #8a8d9e;
+  /* Violeta: 6,0:1 sobre canvas e 5,6:1 sobre card (texto e foco); texto on-accent a 5,9:1 sobre ele. */
+  --color-accent: #8c7cff;
+  --color-accent-strong: #a497ff;
+  --color-on-accent: #0d0a24;
 
   /* Texto secundário legado das páginas: clareado para passar no contraste AA. */
-  --color-zinc-500: #8b8b97;
-  --color-zinc-600: #83838f; /* 5,31 canvas · 5,11 panel · 4,86 card · 4,53 raised */
+  --color-zinc-500: #8a8d9e;
+  --color-zinc-600: #868a9c; /* 5,71 canvas · 5,55 panel · 5,31 card · 4,95 raised */
 
+  /* Interface inteira em IBM Plex Sans; títulos no mesmo corpo, mais justos. Montserrat fica só nas prévias de vídeo. */
   --font-sans: 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif;
-  --font-display: 'Montserrat', 'Segoe UI', system-ui, sans-serif;
+  --font-display: 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif;
+  --font-video: 'Montserrat', 'IBM Plex Sans', sans-serif;
 
   --radius-chip: 6px;
   --radius-control: 8px;
   --radius-card: 12px;
 
-  --animate-indeterminate: vulto-indeterminate 1.3s ease-in-out infinite;
-  --animate-toast-in: vulto-toast-in 180ms ease-out;
-  --animate-fade-in: vulto-fade-in 150ms ease-out;
-  --animate-pulse-dot: vulto-pulse-dot 1.6s ease-in-out infinite;
+  --animate-indeterminate: ofs-indeterminate 1.3s ease-in-out infinite;
+  --animate-toast-in: ofs-toast-in 180ms ease-out;
+  --animate-fade-in: ofs-fade-in 150ms ease-out;
+  --animate-pulse-dot: ofs-pulse-dot 1.6s ease-in-out infinite;
 
-  @keyframes vulto-indeterminate {
+  @keyframes ofs-indeterminate {
     0% {
       transform: translateX(-110%);
     }
@@ -58,7 +63,7 @@
       transform: translateX(260%);
     }
   }
-  @keyframes vulto-toast-in {
+  @keyframes ofs-toast-in {
     from {
       opacity: 0;
       transform: translateY(8px);
@@ -68,7 +73,7 @@
       transform: translateY(0);
     }
   }
-  @keyframes vulto-fade-in {
+  @keyframes ofs-fade-in {
     from {
       opacity: 0;
     }
@@ -76,7 +81,7 @@
       opacity: 1;
     }
   }
-  @keyframes vulto-pulse-dot {
+  @keyframes ofs-pulse-dot {
     0%,
     100% {
       opacity: 1;
@@ -120,9 +125,10 @@
   h2,
   h3 {
     font-family: var(--font-display);
+    letter-spacing: -0.012em;
   }
 
-  /* Foco do teclado sempre visível, em âmbar. */
+  /* Foco do teclado sempre visível, no violeta do destaque. */
   :focus-visible {
     outline: 2px solid var(--color-accent);
     outline-offset: 2px;
@@ -146,7 +152,7 @@
   }
 
   ::selection {
-    background: rgb(245 165 36 / 0.35);
+    background: rgb(140 124 255 / 0.35);
     color: var(--color-fg);
   }
 
@@ -173,7 +179,7 @@
     background-clip: padding-box;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background-color: #44444f;
+    background-color: var(--color-line-hover);
   }
 }
 

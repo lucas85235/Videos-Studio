@@ -1,4 +1,4 @@
-# CI do Vulto: lint e tipos, testes do backend e testes de interface (Playwright), em jobs separados.
+# CI do Offscreen: lint e tipos, testes do backend e testes de interface (Playwright), em jobs separados.
 # O app roda num notebook Windows (docs/adr/0001), então os testes rodam no Windows; lint, tipos e build
 # rodam no Linux, que é mais rápido. Nada aqui chama serviço real: o backend sobe em modo offline (VS_OFFLINE=1).
 name: CI

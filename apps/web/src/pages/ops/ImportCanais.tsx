@@ -44,12 +44,12 @@ const Report: React.FC<{
                 </p>
               ) : null}
               {onChoice ? (
-                <Field label="Destino no Vulto" className="mt-2 max-w-sm">
+                <Field label="Destino no Offscreen" className="mt-2 max-w-sm">
                   <Select value={choices[c.slug] ?? 'auto'} disabled={busy} onChange={(e) => onChoice(c.slug, e.target.value)}>
                     <option value="auto">Automático (mesmo canal ou cria um novo)</option>
                     <option value="pular">Não importar este canal</option>
                     {channels.map((ch) => {
-                      // Dois canais do canais no mesmo canal do Vulto misturariam as linhas: o já escolhido fica bloqueado.
+                      // Dois canais do canais no mesmo canal do Offscreen misturariam as linhas: o já escolhido fica bloqueado.
                       const taken = Object.entries(choices).some(([slug, v]) => slug !== c.slug && v === ch.id);
                       return (
                         <option key={ch.id} value={ch.id} disabled={taken}>

@@ -67,7 +67,7 @@ export const RecentBars: React.FC<{ channel: RadarPanelChannel; hit: number; wid
   );
 };
 
-/** "Virar ideia": escolhe o canal do Vulto e cria a ideia (vídeo fora da curva ou canal para modelar). */
+/** "Virar ideia": escolhe o canal do Offscreen e cria a ideia (vídeo fora da curva ou canal para modelar). */
 export const IdeaButton: React.FC<{
   runId: number;
   channels: Channel[];

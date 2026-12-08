@@ -144,7 +144,7 @@ const Direction: React.FC<{ art: ArtDirection }> = ({ art }) => {
                       style={
                         color
                           ? { background: color }
-                          : { backgroundImage: 'repeating-linear-gradient(45deg, #34343e 0 3px, transparent 3px 6px)' }
+                          : { backgroundImage: 'repeating-linear-gradient(45deg, var(--color-line-strong) 0 3px, transparent 3px 6px)' }
                       }
                     />
                     <span lang="en">{name}</span>

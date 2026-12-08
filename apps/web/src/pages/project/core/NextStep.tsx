@@ -80,7 +80,7 @@ export const tabOwnsAction = (action: NextAction, tab: ProjectTab): boolean => {
 
 /**
  * A aba aberta tem agora um primário próprio, de outra ação (salvar o roteiro editado, ver as cenas depois de
- * voltar uma versão)? Então o botão da faixa fica secundário, para não haver dois âmbares na tela.
+ * voltar uma versão)? Então o botão da faixa fica secundário, para não haver dois botões de destaque na tela.
  */
 const tabHasOtherPrimary = (tab: ProjectTab, scriptDrafts: number, restoreNotice: boolean) =>
   (tab === 'script' && scriptDrafts > 0) || (tab === 'versions' && restoreNotice);

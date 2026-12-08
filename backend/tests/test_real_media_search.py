@@ -308,10 +308,10 @@ def test_commons_requests_carry_the_contact_only_to_wikimedia():
     ms.search(QUERY, orientation="portrait", http=api.client())
     commons = next(r for r in api.requests if r.url.host == "commons.wikimedia.org")
     openverse = next(r for r in api.requests if r.url.host == "api.openverse.org")
-    assert commons.headers["User-Agent"] == "Vulto/0.1 (teste@example.org)"
+    assert commons.headers["User-Agent"] == "Offscreen/0.1 (teste@example.org)"
     assert "teste@example.org" not in openverse.headers.get("User-Agent", "")
-    assert user_agent_for("https://upload.wikimedia.org/x.jpg") == "Vulto/0.1 (teste@example.org)"
-    assert user_agent_for("https://pt.wikipedia.org/wiki/X") == "Vulto/0.1 (teste@example.org)"
+    assert user_agent_for("https://upload.wikimedia.org/x.jpg") == "Offscreen/0.1 (teste@example.org)"
+    assert user_agent_for("https://pt.wikipedia.org/wiki/X") == "Offscreen/0.1 (teste@example.org)"
     assert user_agent_for("https://example.com/x.jpg") == MEDIA_USER_AGENT
     assert user_agent_for("https://evilwikimedia.org/x") == MEDIA_USER_AGENT
     assert ms.WikimediaCommonsSource().availability() == (True, "ok")

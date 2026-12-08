@@ -74,7 +74,7 @@ export const CatalogEditor: React.FC<{ onSaved?: () => void }> = ({ onSaved }) =
     <div className="flex flex-col gap-4">
       <p className="text-xs text-muted">
         Um termo por linha: cada termo é uma busca (100 unidades). O orçamento cobre o 1º termo de todos os nichos e os seguintes enquanto der. Não use |
-        (OR): a API devolve vídeos minúsculos. {catalog.data.custom ? 'Este catálogo foi editado.' : 'Este é o catálogo padrão do Vulto.'}
+        (OR): a API devolve vídeos minúsculos. {catalog.data.custom ? 'Este catálogo foi editado.' : 'Este é o catálogo padrão do Offscreen.'}
       </p>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {NUMBERS.map(({ k, label, hint }) => (

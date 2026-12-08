@@ -1,6 +1,6 @@
-# Vulto: estúdio de vídeos sem rosto para YouTube
+# Offscreen: estúdio de vídeos sem rosto para YouTube
 
-*Seu canal aparece. Seu rosto, não.* (antes chamado Videos Studio; marca e sistema visual em [docs/MARCA.md](docs/MARCA.md))
+*Seu canal no ar. Você fora da tela.* (antes chamado Vulto e, antes dele, Videos Studio; marca e sistema visual em [docs/MARCA.md](docs/MARCA.md))
 
 > Plataforma de **uso próprio** para **criar, editar por IA, publicar e gerenciar** vídeos de canais "dark" (sem rosto, de qualquer nicho) para **YouTube, Instagram Reels e TikTok**, em **formato longo (16:9)** e **Shorts/Reels (9:16)**, **multi-idioma**.
 

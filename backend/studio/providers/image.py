@@ -363,7 +363,7 @@ def agy_new_images(brain: Path, before: set[Path], started: float, events: list[
 
 
 def agy_instruction(prompt: str, aspect: str, references: list[Path]) -> str:
-    """O pedido ao agente: uma chamada ao `generate_image`, com o prompt do Vulto copiado sem mudar nada."""
+    """O pedido ao agente: uma chamada ao `generate_image`, com o prompt do Offscreen copiado sem mudar nada."""
     refs = ""
     if references:
         paths = ", ".join(f'"{p}"' for p in references)

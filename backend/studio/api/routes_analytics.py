@@ -99,7 +99,7 @@ def video_history(youtube_id: str) -> dict[str, Any]:
 
 class MetricBody(BaseModel):
     youtube_id: str = Field(min_length=1, max_length=32)
-    # Canal do vídeo quando ele não tem publicação no Vulto (a ligação pela publicação manda).
+    # Canal do vídeo quando ele não tem publicação no Offscreen (a ligação pela publicação manda).
     channel_id: str | None = None
     day: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     age_hours: float | None = Field(default=None, ge=0)
@@ -141,7 +141,7 @@ def add_metric(body: MetricBody) -> dict[str, Any]:
     published_at = None
     now = None
     if fields.get("age_hours") is None:
-        # Idade calculada pela data de publicação que o Vulto conhece, medida até o fim do dia informado (sem passar
+        # Idade calculada pela data de publicação que o Offscreen conhece, medida até o fim do dia informado (sem passar
         # de agora). Sem ela o vídeo nunca entraria em "O que funcionou" nem nos experimentos.
         published_at = known_published_at(body.youtube_id)
         now = min(metrics.day_end(day), datetime.now(UTC))

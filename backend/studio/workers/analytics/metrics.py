@@ -102,7 +102,7 @@ def upsert_metric(
     """Grava os números de `youtube_id` no dia `day` (AAAA-MM-DD, hoje se vazio), com COALESCE.
 
     `published_at` calcula `age_hours` quando ele não vem nos campos. `channel_id` só vale para vídeo sem
-    `Publication` (vídeo do canal enviado fora do Vulto): a ligação pela publicação manda.
+    `Publication` (vídeo do canal enviado fora do Offscreen): a ligação pela publicação manda.
     """
     unknown = set(fields) - set(METRIC_FIELDS)
     if unknown:

@@ -1,6 +1,6 @@
 """Biblioteca de memes e reações do usuário, com licença declarada (ADR 0004 §3.8 e §4).
 
-Nenhum meme vem embutido no Vulto. Quatro fontes:
+Nenhum meme vem embutido no Offscreen. Quatro fontes:
 
 - **biblioteca do usuário** (`<dados>/library/memes/`, manifesto `manifest.json`): PNG ou WebM com alfa, cada um com
   `{id, file, tags, license: own|cc0|pexels|cc_by|fair_comment, risk, max_ms, sfx_id}`. O upload exige a licença;

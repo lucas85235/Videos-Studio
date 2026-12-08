@@ -3,7 +3,7 @@
 - `own_signals`: o próprio canal, longos e Shorts separados: a mediana de views por dia de cada formato (só vídeos
   públicos e assentados) e os 5 melhores e piores (`mult` = views por dia ÷ mediana). Com o login do canal, parte do
   inventário de uploads inteiro (`analytics/uploads.py`) e das views públicas de agora (videos.list: ~4 unidades para
-  100 vídeos, sem `search`); sem ele, dos vídeos que o Vulto conhece com métrica;
+  100 vídeos, sem `search`); sem ele, dos vídeos que o Offscreen conhece com métrica;
 - `competitor_signals`: vídeos fora da curva dos concorrentes (sem `search`: channels + playlistItems + videos), contra a
   mediana do PRÓPRIO concorrente no mesmo formato (vídeos com 7+ dias); Shorts entram marcados;
 - `keyword_signals`: uma busca por termo e mercado ("br" e/ou "us"), com o idioma conferido e os canais fora do alvo
@@ -73,7 +73,7 @@ def _watch(video_id: str, fmt: str = "long") -> str:
 def _own_candidates(channel_id: str, videos: list[dict[str, Any]], http: Any, now: dt.datetime,
                     inv: dict[str, Any] | None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Os vídeos do canal com views, data, formato e privacidade. Com o login do canal: o inventário inteiro e as
-    views de agora; senão (ou se a leitura falhar): os vídeos que o Vulto conhece, com a privacidade da última coleta.
+    views de agora; senão (ou se a leitura falhar): os vídeos que o Offscreen conhece, com a privacidade da última coleta.
     Devolve (vídeos, `{fonte, aviso, inventario}`)."""
     from studio.workers.analytics import uploads
     from studio.workers.publish import youtube as yt

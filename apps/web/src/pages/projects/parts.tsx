@@ -17,7 +17,7 @@ export const FormatGlyph: React.FC<{ aspect: string; className?: string }> = ({ 
 
 /**
  * Trilha compacta das 5 etapas (Roteiro → Publicação), com as mesmas cores do Stepper da página do
- * projeto: concluída em verde, atual em âmbar, com falha em vermelho.
+ * projeto: concluída em verde, atual em violeta, com falha em vermelho.
  */
 export const StepTrack: React.FC<{ step: number; /** Índice da etapa em que a última tarefa falhou. */ failed?: number | null; className?: string }> = ({
   step,

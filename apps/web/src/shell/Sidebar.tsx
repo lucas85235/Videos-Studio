@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { VultoLogo } from '../brand';
+import { OffscreenLogo } from '../brand';
 import { IconButton, buttonClass } from '../ui';
 import { setAdvanced, useAdvanced } from './advanced';
 import { isActiveJob, isBoolean, readLocal, useAgenda, useJobs, writeLocal } from './data';
@@ -225,14 +225,14 @@ export const Sidebar: React.FC<{
         <Link
           to="/"
           onClick={onNavigate}
-          title={`Vulto · ${DISCLAIMER}`}
-          aria-describedby={`vulto-aviso-${mode}`}
+          title={`Offscreen · ${DISCLAIMER}`}
+          aria-describedby={`ofs-aviso-${mode}`}
           className={`min-w-0 rounded-lg ${collapsed ? 'p-1' : 'py-1 pl-0.5 pr-1'}`}
         >
-          <VultoLogo collapsed={collapsed} />
+          <OffscreenLogo collapsed={collapsed} />
           <span className="sr-only">: início</span>
         </Link>
-        <span id={`vulto-aviso-${mode}`} className="sr-only">
+        <span id={`ofs-aviso-${mode}`} className="sr-only">
           {DISCLAIMER}
         </span>
         {mode === 'drawer' ? (
@@ -256,7 +256,7 @@ export const Sidebar: React.FC<{
           aria-label={collapsed ? 'Novo vídeo' : undefined}
           className={`${buttonClass({ variant: 'secondary' })} ${collapsed ? 'group relative h-10 w-10 p-0' : 'w-full'}`}
         >
-          {/* Secundário: o âmbar cheio fica para a ação principal de cada página; o ícone âmbar mantém o atalho achável. */}
+          {/* Secundário: o violeta cheio fica para a ação principal de cada página; o ícone violeta mantém o atalho achável. */}
           <Plus size={16} strokeWidth={2.25} aria-hidden="true" className="text-accent" />
           {collapsed ? <CollapsedTip>Novo vídeo</CollapsedTip> : 'Novo vídeo'}
         </Link>

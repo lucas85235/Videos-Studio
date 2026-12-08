@@ -21,7 +21,7 @@ from urllib.parse import urljoin, urlsplit
 import httpx
 
 # Só ASCII: o httpx recusa acento no cabeçalho (UnicodeEncodeError). Nenhum dado do usuário aqui.
-MEDIA_USER_AGENT = "Vulto/0.1 (ferramenta pessoal de video)"
+MEDIA_USER_AGENT = "Offscreen/0.1 (ferramenta pessoal de video)"
 WIKIMEDIA_PROVIDER = "wikimedia_commons"
 WIKIMEDIA_CONTACT_ENV = ("VULTO_WIKIMEDIA_CONTACT",)
 WIKIMEDIA_HOSTS = ("wikimedia.org", "wikipedia.org", "wikidata.org")
@@ -78,7 +78,7 @@ def wikimedia_contact() -> str | None:
 
 def wikimedia_user_agent() -> str | None:
     contact = wikimedia_contact()
-    return f"Vulto/0.1 ({contact})" if contact else None
+    return f"Offscreen/0.1 ({contact})" if contact else None
 
 
 def is_wikimedia(url: str) -> bool:

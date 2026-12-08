@@ -15,7 +15,7 @@ const FIELDS: { key: NumKey; label: string; pct?: boolean; int?: boolean }[] = [
   { key: 'pct_watched', label: 'Retenção (%)', pct: true },
   { key: 'avg_view_s', label: 'Duração média vista (s)' },
   { key: 'subscribers_gained', label: 'Inscritos ganhos', int: true },
-  // Opcional: sem ela, a idade sai da data de publicação que o Vulto conhece.
+  // Opcional: sem ela, a idade sai da data de publicação que o Offscreen conhece.
   { key: 'age_hours', label: 'Idade (h), se souber' },
 ];
 
@@ -34,7 +34,7 @@ export const ManualMetrics: React.FC<{ channelId?: string | null; onSaved: () =>
   const [values, setValues] = useState<Record<NumKey, string>>(() => Object.fromEntries(FIELDS.map((f) => [f.key, ''])) as Record<NumKey, string>);
 
   const errors: Partial<Record<NumKey, string>> = {};
-  // O canal do filtro só vale para vídeo sem publicação no Vulto (a publicação manda).
+  // O canal do filtro só vale para vídeo sem publicação no Offscreen (a publicação manda).
   const body: ManualMetricInput = { youtube_id: videoIdOf(video), day: day || undefined, channel_id: channelId ?? null };
   for (const f of FIELDS) {
     // Contagens: "12.500" é doze mil e quinhentos (ponto de milhar), nunca 12,5.

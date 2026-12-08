@@ -42,7 +42,7 @@ const InboxNotices: React.FC<{ states: InboxState[] }> = ({ states }) => {
             <Link to="/canais" className="font-medium underline">
               Vincule o canal de novo em Canais
             </Link>{' '}
-            para responder comentários pelo Vulto ({missing.map((s) => s.name).join(', ')}). A leitura continua; o acesso atual não tem a permissão de responder.
+            para responder comentários pelo Offscreen ({missing.map((s) => s.name).join(', ')}). A leitura continua; o acesso atual não tem a permissão de responder.
           </p>
         ) : null}
         {others.map((s) => (
@@ -60,7 +60,7 @@ const QuotaLine: React.FC<{ quota: CommentsQuota }> = ({ quota }) => (
   <p className="text-[13px] text-muted">
     Cota do YouTube hoje: <span className="tabular-nums text-fg">{quota.comments.toLocaleString('pt-BR')}</span> unidades nos comentários,{' '}
     <span className="tabular-nums text-fg">{quota.youtube.toLocaleString('pt-BR')}</span> de {quota.daily.toLocaleString('pt-BR')} no total contado
-    pelo Vulto. Ler gasta {quota.list_cost} por página de 100; cada resposta gasta {quota.reply_cost}.
+    pelo Offscreen. Ler gasta {quota.list_cost} por página de 100; cada resposta gasta {quota.reply_cost}.
   </p>
 );
 
@@ -134,7 +134,7 @@ const CommentCard: React.FC<{ comment: YouTubeComment; channelName?: string; onC
       </div>
       {comment.reply_text ? (
         <p className="rounded-md border border-line bg-canvas p-2 text-[13px] text-muted">
-          Sua resposta pelo Vulto{comment.replied_at ? ` (${formatRelative(comment.replied_at)})` : ''}: <span className="text-fg">{comment.reply_text}</span>
+          Sua resposta pelo Offscreen{comment.replied_at ? ` (${formatRelative(comment.replied_at)})` : ''}: <span className="text-fg">{comment.reply_text}</span>
         </p>
       ) : null}
       {comment.can_reply ? (

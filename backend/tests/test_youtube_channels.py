@@ -186,7 +186,7 @@ def test_link_oauth_creates_channel_with_real_data(google: FakeGoogle, isolated_
     done = yt.link_status(state)
     assert done["status"] == "done" and done["vulto_channel_id"] == info["vulto_channel_id"]
 
-    # vincular de novo o mesmo canal do YouTube atualiza o canal do Vulto, não cria outro
+    # vincular de novo o mesmo canal do YouTube atualiza o canal do Offscreen, não cria outro
     google.subscribers = "20000"
     again = yt.finish_oauth("codigo", _link()[0])
     assert again["vulto_channel_id"] == info["vulto_channel_id"] and again["created"] is False
@@ -253,7 +253,7 @@ def test_link_existing_channel_keeps_persona_and_blocks_duplicates(google: FakeG
         assert linked["languages"] == ["es-ES"]  # canal existente: os idiomas escolhidos ficam
         assert linked["youtube"]["token"] == "ok" and linked["youtube"]["handle"] == "@curiosidadesocultas"
 
-        # o mesmo canal do YouTube não pode ir para outro canal do Vulto
+        # o mesmo canal do YouTube não pode ir para outro canal do Offscreen
         state2, _ = _link(other["id"])
         page = client.get("/api/youtube/callback", params={"code": "c", "state": state2})
         assert page.status_code == 400 and "já está ligado" in page.text
@@ -313,7 +313,7 @@ def test_unlink_refresh_and_delete(google: FakeGoogle, isolated_settings):
         forgotten = client.delete(f"/api/channels/{channel_id}/youtube", params={"forget": "true"}).json()["channel"]
         assert forgotten["youtube"] is None and not avatar.exists()
 
-    # apagar o canal do Vulto apaga o token do canal do YouTube
+    # apagar o canal do Offscreen apaga o token do canal do YouTube
     again = yt.finish_oauth("c", _link()[0])
     assert yt.has_token(YT_ID)
     with TestClient(create_app()) as client:

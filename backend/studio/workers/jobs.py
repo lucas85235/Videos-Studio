@@ -89,7 +89,7 @@ class JobRunner:
     def recover(self) -> None:
         """Jobs que estavam rodando quando o app fechou são marcados como interrompidos.
 
-        Os do comando `rotinas` (Vulto fechado) que ainda está rodando ficam: são os criados depois de ele pegar a
+        Os do comando `rotinas` (Offscreen fechado) que ainda está rodando ficam: são os criados depois de ele pegar a
         trava das rotinas."""
         from studio.workers.ops import lock
 

@@ -133,7 +133,7 @@ export const ConfigTab: React.FC<{ channelId: string; state: ResearchState }> = 
         if (!invalid) save.mutate();
       }}
     >
-      <FieldGroup legend="Concorrentes" hint="Cole o link do canal (@nome, /channel/UC…). O Vulto lê a página pública, sem gastar cota.">
+      <FieldGroup legend="Concorrentes" hint="Cole o link do canal (@nome, /channel/UC…). O Offscreen lê a página pública, sem gastar cota.">
         <div className="flex flex-wrap items-end gap-2">
           <Field label="Link do canal concorrente" className="min-w-[240px] flex-1">
             <Input

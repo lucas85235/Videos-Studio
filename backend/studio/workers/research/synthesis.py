@@ -35,7 +35,7 @@ RISK_LEVELS = ("baixo", "medio", "alto")
 FORMAT_NAMES = {"long": "vídeo longo", "short": "Short"}
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 VIDEO_ID_RE = re.compile(r"(?:youtu\.be/|[?&]v=|/shorts/|/live/)([0-9A-Za-z_-]{11})")
-# "item 11", "ideia #3", "a ideia nº 2": o número muda quando o Vulto reordena por nota (`finalize`)
+# "item 11", "ideia #3", "a ideia nº 2": o número muda quando o Offscreen reordena por nota (`finalize`)
 ITEM_REF_RE = re.compile(r"\b(?:item|ideia|idea)\s*(?:n[º°o]\.?\s*|#\s*)?(\d{1,2})\b", re.IGNORECASE)
 
 SYSTEM = """Você é o estrategista de conteúdo do canal do YouTube descrito no pedido. Proponha de 10 a 25 vídeos com
@@ -63,7 +63,7 @@ Regras:
 11. Sinais próprios: o tamanho do canal é "videos_publicos"; "videos_com_metrica" é só a base medida. Não diga que o
     canal tem poucos vídeos de um formato, nem chame um item de "melhor vídeo do canal", pelos itens listados. Com
     "base_fraca", diga que a base é pequena; mult com "provisorio" é de vídeo novo e ainda pode mudar.
-12. Nunca cite outra ideia pelo número ("item 11", "ideia #3"): o Vulto reordena a lista. Cite pelo título."""
+12. Nunca cite outra ideia pelo número ("item 11", "ideia #3"): o Offscreen reordena a lista. Cite pelo título."""
 
 
 def schema(formats: list[str]) -> dict[str, Any]:
@@ -342,7 +342,7 @@ def finalize(ideas: list[dict[str, Any]], today: date) -> list[dict[str, Any]]:
         if not idea["when"]["date"]:
             idea["when"]["date"] = (today + timedelta(days=FILL_DAYS + FILL_STEP * filled)).isoformat()
             idea["when"]["note"] = (idea["when"]["note"] + " " if idea["when"]["note"] else "") + "(data sugerida "\
-                "pelo Vulto: a síntese não deu data válida)"
+                "pelo Offscreen: a síntese não deu data válida)"
             idea["when"]["until"] = ""
             filled += 1
     ideas.sort(key=lambda i: (-i["score"], i["when"]["date"]))

@@ -134,7 +134,7 @@
   bottom: 0;
   border: 2px solid var(--color-accent);
   border-radius: 5px;
-  background: rgb(245 165 36 / 0.1);
+  background: rgb(140 124 255 / 0.1);
 }
 .ed-mini-head {
   position: absolute;
@@ -220,7 +220,7 @@
   border-bottom: 1px solid var(--color-line);
 }
 .ed-track[data-drop] {
-  background: rgb(245 165 36 / 0.12);
+  background: rgb(140 124 255 / 0.12);
   box-shadow: inset 0 0 0 1px var(--color-accent);
 }
 .ed-hint {
@@ -272,7 +272,7 @@
   border-left: 0;
 }
 .ed-shot[data-card] {
-  background: repeating-linear-gradient(135deg, #1c1c22 0 8px, #202028 8px 16px);
+  background: repeating-linear-gradient(135deg, var(--color-raised) 0 8px, #20212b 8px 16px);
 }
 .ed-shot[data-dim]::after {
   position: absolute;

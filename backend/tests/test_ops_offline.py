@@ -1,4 +1,4 @@
-"""Rotinas com o Vulto fechado: comando `rotinas`, trava e consulta da tarefa agendada (jobs e schtasks simulados)."""
+"""Rotinas com o Offscreen fechado: comando `rotinas`, trava e consulta da tarefa agendada (jobs e schtasks simulados)."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ EARLY = datetime(2026, 11, 15, 7, 0).astimezone()
 
 @pytest.fixture(autouse=True)
 def app_closed(monkeypatch):
-    """Nenhum Vulto respondendo na porta (o de quem roda os testes pode estar aberto)."""
+    """Nenhum Offscreen respondendo na porta (o de quem roda os testes pode estar aberto)."""
     monkeypatch.setattr(offline, "_app_listening", lambda: False)
 
 
@@ -89,11 +89,11 @@ def test_app_ran_today_counts(isolated_settings, fake_jobs):
 def test_lock_held_by_live_app_blocks(isolated_settings, fake_jobs):
     _write_lock("app", os.getppid(), datetime.now(UTC) + timedelta(minutes=10))
     result = offline.run_once(MORNING)
-    assert result["status"] == "travada" and "Vulto está aberto" in result["message"]
+    assert result["status"] == "travada" and "Offscreen está aberto" in result["message"]
     assert fake_jobs == [] and jobs.list_jobs() == []
     state = routines.public_state()
     assert state["last_offline_status"] is None and state["last_offline_run"] is None  # não apaga a última de verdade
-    assert state["last_offline_skipped"] and "Vulto está aberto" in state["last_offline_skipped_message"]
+    assert state["last_offline_skipped"] and "Offscreen está aberto" in state["last_offline_skipped_message"]
     assert json.loads(lock.lock_path().read_text(encoding="utf-8"))["owner"] == "app"  # a do app fica
 
 

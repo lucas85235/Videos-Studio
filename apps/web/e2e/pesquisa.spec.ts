@@ -9,7 +9,7 @@ test('a pesquisa de vídeos abre pelo canal e mostra a configuração', async ({
 
   await page.goto(`/pesquisa?canal=${id}`);
   await expect(tituloDaPagina(page)).toHaveText('Pesquisa de vídeos');
-  await expect(page).toHaveTitle(/Pesquisa de vídeos · Vulto/);
+  await expect(page).toHaveTitle(/Pesquisa de vídeos · Offscreen/);
   await expect(page.getByRole('combobox', { name: 'Canal' })).toHaveValue(id);
   await expect(page.getByRole('heading', { name: 'Rodar pesquisa' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Simular' })).toBeVisible();

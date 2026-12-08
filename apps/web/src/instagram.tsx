@@ -223,9 +223,9 @@ const OptionsBlock: React.FC<{ status: InstagramStatus }> = ({ status }) => {
       </Field>
       <Field
         label="Endereço público dos vídeos (opcional)"
-        hint="O Instagram baixa o vídeo de uma URL pública. Se você sobe a pasta outputs do Vulto (só os MP4 e JPG finais) para um endereço https (ex.: um bucket), cole aqui o endereço que corresponde a ela: o app junta o caminho do vídeo dentro de outputs. Nunca suba a pasta de dados inteira: ela guarda studio.db e .master.key (o cofre com os seus tokens). Sem isso, informe a URL na hora de publicar."
+        hint="O Instagram baixa o vídeo de uma URL pública. Se você sobe a pasta outputs do Offscreen (só os MP4 e JPG finais) para um endereço https (ex.: um bucket), cole aqui o endereço que corresponde a ela: o app junta o caminho do vídeo dentro de outputs. Nunca suba a pasta de dados inteira: ela guarda studio.db e .master.key (o cofre com os seus tokens). Sem isso, informe a URL na hora de publicar."
       >
-        <Input value={base} onChange={(e) => setBase(e.target.value)} placeholder="https://arquivos.seudominio.com/vulto-outputs" />
+        <Input value={base} onChange={(e) => setBase(e.target.value)} placeholder="https://arquivos.seudominio.com/offscreen-outputs" />
       </Field>
       <Button type="submit" size="sm" className="self-start" disabled={!dirty} busy={save.isPending}>
         Salvar opções

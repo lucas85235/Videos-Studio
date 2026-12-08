@@ -124,7 +124,7 @@ def get_routines() -> dict[str, Any]:
 
 @router.get("/ops/scheduled-task")
 def scheduled_task(refresh: bool = False) -> dict[str, Any]:
-    """A tarefa agendada do Windows que roda as rotinas com o Vulto fechado existe? E o comando para instalar."""
+    """A tarefa agendada do Windows que roda as rotinas com o Offscreen fechado existe? E o comando para instalar."""
     from studio.workers.ops.offline import scheduled_task as status
 
     return status(refresh=refresh)

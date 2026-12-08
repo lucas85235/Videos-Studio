@@ -37,7 +37,7 @@ def _load_plugins() -> dict[str, ModuleType]:
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(prog="videos-studio", description="Vulto: estúdio de vídeos sem rosto")
+    parser = argparse.ArgumentParser(prog="videos-studio", description="Offscreen: estúdio de vídeos sem rosto")
     sub = parser.add_subparsers(dest="command", required=True)
     serve = sub.add_parser("serve", help="inicia a API e a interface web")
     serve.add_argument("--host", default=None)
@@ -60,7 +60,7 @@ def main(argv: list[str] | None = None) -> None:
     imp.add_argument("--dry-run", action="store_true", help="só mostra o que entraria, sem gravar")
     imp.add_argument(
         "--canal", action="append", default=[], metavar="SLUG=DESTINO",
-        help="destino de um canal do canais: auto (padrão), pular ou o id de um canal do Vulto; repita por canal",
+        help="destino de um canal do canais: auto (padrão), pular ou o id de um canal do Offscreen; repita por canal",
     )
     plugins = _load_plugins()
     for module in plugins.values():

@@ -298,7 +298,7 @@ def delete_channel(channel_id: str) -> dict[str, Any]:
 
 class ChannelLinkBody(BaseModel):
     url: str = Field(min_length=2, max_length=500)  # link do canal, @handle ou id UC…
-    channel_id: str | None = Field(default=None, max_length=32)  # canal do Vulto; vazio cria um novo
+    channel_id: str | None = Field(default=None, max_length=32)  # canal do Offscreen; vazio cria um novo
 
 
 @router.post("/channels/from-link")

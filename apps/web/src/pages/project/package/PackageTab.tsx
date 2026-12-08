@@ -201,7 +201,7 @@ export const PackageTab: React.FC<{ detail: ProjectDetail; busy: boolean } & Tab
   const docBusy = docJobRunning(detail);
   const anyPending = generate.isPending || render.isPending || approve.isPending || unlock.isPending || createCandidate.isPending || removeCandidate.isPending;
   const disabledReason = missingRoutes
-    ? 'O servidor ainda não tem as rotas do pacote: atualize o Vulto.'
+    ? 'O servidor ainda não tem as rotas do pacote: atualize o Offscreen.'
     : docBusy
       ? DOC_BUSY_REASON
       : packageJobRunning
@@ -293,7 +293,7 @@ export const PackageTab: React.FC<{ detail: ProjectDetail; busy: boolean } & Tab
       {missingRoutes ? (
         <div role="note" className="rounded-lg border border-line-strong bg-raised p-3 text-[13px] text-muted">
           O servidor ainda não tem a etapa de título e thumb. A aba mostra o que está salvo no projeto; gerar, editar e aprovar ficam
-          disponíveis depois de atualizar o Vulto.
+          disponíveis depois de atualizar o Offscreen.
         </div>
       ) : null}
       {editorialNotice}

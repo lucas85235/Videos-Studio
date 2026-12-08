@@ -1050,7 +1050,7 @@ const SETUP_STEPS = [
 ];
 
 const LinkSheet: React.FC<{
-  /** Canal do Vulto que recebe o vínculo; null cria um canal novo. */
+  /** Canal do Offscreen que recebe o vínculo; null cria um canal novo. */
   target: Channel | null;
   onClose: () => void;
   onManual?: () => void;

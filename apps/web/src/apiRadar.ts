@@ -35,7 +35,7 @@ export type RadarCatalog = {
   };
   rpm: Record<string, { rpm: number; pequena: boolean }>;
   nichos: RadarCatalogNiche[];
-  /** O catálogo foi editado (senão vale o `nichos.toml` do Vulto). */
+  /** O catálogo foi editado (senão vale o `nichos.toml` do Offscreen). */
   custom?: boolean;
 };
 

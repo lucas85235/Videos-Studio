@@ -103,11 +103,11 @@ class CodeBody(BaseModel):
 
 @router.post("/instagram/link/code")
 def instagram_link_code(body: CodeBody) -> dict[str, Any]:
-    """Termina o login colando o endereço final (quando o retorno cadastrado no app não é o local do Vulto)."""
+    """Termina o login colando o endereço final (quando o retorno cadastrado no app não é o local do Offscreen)."""
     try:
         code, state = ig.parse_pasted(body.text)
         # Prefere o state do endereço colado ou o que a tela mandou; sem nenhum, aceita o único login pendente
-        # (é o usuário colando o código na própria tela do Vulto, não uma página de fora).
+        # (é o usuário colando o código na própria tela do Offscreen, não uma página de fora).
         return ig.finish_oauth(code, state or body.state, allow_single_pending=True)
     except ig.InstagramError as exc:
         raise _bad(exc) from exc
@@ -117,14 +117,14 @@ def instagram_link_code(body: CodeBody) -> dict[str, Any]:
 def instagram_callback(code: str | None = None, state: str | None = None, error: str | None = None,
                        error_description: str | None = None) -> HTMLResponse:
     if error or not code or not state:
-        # Sem state não dá para saber se o login foi aberto pelo Vulto (proteção contra CSRF de login).
+        # Sem state não dá para saber se o login foi aberto pelo Offscreen (proteção contra CSRF de login).
         return _page("Conexão cancelada", error_description or error or "sem código ou sem state", status_code=400)
     try:
         info = ig.finish_oauth(code, state)
     except ig.InstagramError as exc:
         return _page("Não foi possível conectar", str(exc), status_code=400)
     return _page(f"Instagram conectado: @{info.get('username') or info.get('user_id')}",
-                 "Pode fechar esta aba e voltar ao Vulto.")
+                 "Pode fechar esta aba e voltar ao Offscreen.")
 
 
 class TokenBody(BaseModel):

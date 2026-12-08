@@ -1,4 +1,4 @@
-"""Rotinas com o Vulto fechado: o comando `videos-studio rotinas` e a tarefa agendada do Windows.
+"""Rotinas com o Offscreen fechado: o comando `videos-studio rotinas` e a tarefa agendada do Windows.
 
 `run_once` faz uma volta do laço das rotinas (`routines.tick`) fora do servidor, rodando os jobs na hora (inline),
 inclusive os que a manhã pede (coleta de métricas, radar). A trava (`ops/lock.py`) impede rodar junto com o app aberto
@@ -95,7 +95,7 @@ def _morning_failures(done: list[dict[str, Any]]) -> list[str]:
 
 
 def _app_listening() -> bool:
-    """O servidor do Vulto responde na porta dele? (app aberto sem a trava, por exemplo logo depois de subir)."""
+    """O servidor do Offscreen responde na porta dele? (app aberto sem a trava, por exemplo logo depois de subir)."""
     from studio.config import get_settings
 
     settings = get_settings()
@@ -121,7 +121,7 @@ def _recover_stale(stamp: str) -> None:
     with session_scope() as s:
         for row in s.query(Job).filter(Job.status.in_(ACTIVE_STATUSES), Job.created_at < since).all():
             row.status = "failed"
-            row.error = "interrompido (o Vulto foi fechado durante a execução)"
+            row.error = "interrompido (o Offscreen foi fechado durante a execução)"
             row.finished_at = datetime.now(UTC)
 
 

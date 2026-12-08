@@ -22,7 +22,7 @@ arquivos (Cloudflare R2 está no backlog), então a URL é informada na hora de 
 keyring, `.master.key`.
 
 Contas: cada conta profissional conectada tem o próprio token no cofre (`instagram_account:<user_id>`). Um canal
-do Vulto pode escolher a conta e o jeito de publicar (`Channel.settings["instagram"]`: user_id, username, driver).
+do Offscreen pode escolher a conta e o jeito de publicar (`Channel.settings["instagram"]`: user_id, username, driver).
 """
 
 from __future__ import annotations
@@ -426,7 +426,7 @@ def _purge(now: float) -> None:
 
 def start_link(default_redirect: str, channel_id: str | None = None) -> dict[str, str]:
     """URL do login do Instagram. O endereço de retorno é o das opções (precisa estar cadastrado no app) ou o
-    local do Vulto. Se a Meta não aceitar o local, cadastre outro e cole o endereço final na tela."""
+    local do Offscreen. Se a Meta não aceitar o local, cadastre outro e cole o endereço final na tela."""
     app_id, _ = _app()
     redirect = options()["redirect_uri"] or default_redirect
     state = secrets.token_urlsafe(24)
@@ -466,7 +466,7 @@ def parse_pasted(text: str) -> tuple[str, str | None]:
 def finish_oauth(code: str, state: str | None, http: httpx.Client | None = None, *,
                  allow_single_pending: bool = False) -> dict[str, Any]:
     """Termina o login. Sem `state`, só aceita o único login pendente quando `allow_single_pending` (código colado
-    à mão na tela do Vulto); o retorno pelo navegador sempre exige o state (proteção contra CSRF de login)."""
+    à mão na tela do Offscreen); o retorno pelo navegador sempre exige o state (proteção contra CSRF de login)."""
     with _lock:
         if state is None and allow_single_pending and len(_pending) == 1:
             state = next(iter(_pending))
@@ -517,7 +517,7 @@ def _finish(code: str, pending: dict[str, Any], http: httpx.Client | None) -> di
 
 
 # --------------------------------------------------------------------------------------------
-# Canal do Vulto: conta e jeito de publicar
+# Canal do Offscreen: conta e jeito de publicar
 # --------------------------------------------------------------------------------------------
 
 

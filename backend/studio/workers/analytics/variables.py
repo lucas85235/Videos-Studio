@@ -113,7 +113,7 @@ def video_variables(
 
 
 # --------------------------------------------------------------------------------------------
-# Catálogo: vídeos conhecidos (publicações do Vulto + vídeos recentes do canal) com variáveis e última métrica
+# Catálogo: vídeos conhecidos (publicações do Offscreen + vídeos recentes do canal) com variáveis e última métrica
 # --------------------------------------------------------------------------------------------
 
 def _style_format(style_id: str | None, memo: dict[str, str | None]) -> str | None:
@@ -149,7 +149,7 @@ def _analytics_cache(channels: Any) -> dict[str, dict[str, Any]]:
 
 
 def known_published_at(youtube_id: str) -> datetime | None:
-    """Quando o vídeo foi ao ar, pelo que o Vulto já sabe (mesma ordem de `load_videos`).
+    """Quando o vídeo foi ao ar, pelo que o Offscreen já sabe (mesma ordem de `load_videos`).
 
     Cache da coleta > `Publication.scheduled_at` > `recent_videos` do canal > `Publication.created_at`.
     """

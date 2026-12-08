@@ -20,7 +20,7 @@ export const VideosTable: React.FC<{ videos: AnalyticsVideo[] }> = ({ videos }) 
   if (!videos.length) {
     return (
       <Empty icon={Film} title="Nenhum vídeo ainda">
-        Os vídeos enviados ao YouTube pelo Vulto e os vídeos recentes dos canais vinculados aparecem aqui depois da primeira coleta.
+        Os vídeos enviados ao YouTube pelo Offscreen e os vídeos recentes dos canais vinculados aparecem aqui depois da primeira coleta.
       </Empty>
     );
   }

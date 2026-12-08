@@ -39,7 +39,7 @@ STEP_NAMES = {"own": "próprio canal", "competitors": "concorrentes", "keywords"
               "synthesis": "síntese"}
 MANUAL_COOLDOWN_H = 6  # uma rodada manual a cada 6 h por canal (o limite de 5 h do plano Claude)
 SAVE_STATUSES = ("nova", "parecida")
-ANALYTICS_GAP = ("sem fontes de tráfego, termos de busca do YouTube nem curva de retenção (o Vulto ainda não lê "
+ANALYTICS_GAP = ("sem fontes de tráfego, termos de busca do YouTube nem curva de retenção (o Offscreen ainda não lê "
                  "essas dimensões do Analytics)")
 WHEN_LABELS = {"evergreen": "qualquer dia", "data": "data certa", "janela": "janela"}
 # Uma pesquisa por vez: a checagem "já há uma rodada?" e o envio do job andam juntos (rota e rotina da manhã).
@@ -144,7 +144,7 @@ def _gap_lines(cfg: dict[str, Any], sig: dict[str, Any], plan: dict[str, Any], s
         out.append(f"{STEP_NAMES.get(f['etapa'], f['etapa'])}: {f['erro']}")
     own = sig.get("own") or {}
     if own.get("aviso"):
-        out.append(f"próprio canal lido só pelo que o Vulto conhece (sem o canal inteiro): {own['aviso']}")
+        out.append(f"próprio canal lido só pelo que o Offscreen conhece (sem o canal inteiro): {own['aviso']}")
     for k, name in (("long", "longos"), ("short", "Shorts")):
         part = own.get(k) or {}
         if part.get("n") and part.get("base_fraca"):

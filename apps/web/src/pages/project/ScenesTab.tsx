@@ -169,7 +169,7 @@ const SceneThumb: React.FC<{
         {/* Cartão com mídia real: a foto é o fundo (escurecida), o texto fica por cima. */}
         {mediaAsset ? <img src={fileUrl(mediaAsset)} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover opacity-25" /> : null}
         <Type size={16} aria-hidden="true" className="relative text-subtle" />
-        {big != null && big !== '' ? <span className={`relative line-clamp-4 font-display font-bold text-fg ${short ? 'text-sm' : 'text-lg'}`}>{big}</span> : null}
+        {big != null && big !== '' ? <span className={`relative line-clamp-4 font-video font-bold text-fg ${short ? 'text-sm' : 'text-lg'}`}>{big}</span> : null}
         {card.label ? <span className="relative line-clamp-2 text-xs text-muted">{card.label}</span> : null}
         <span className="relative text-xs text-subtle">{label(SCENE_KIND_LABELS, scene.kind)}</span>
         {mediaAsset ? realBadge : null}
@@ -750,7 +750,7 @@ const AllScenes: React.FC<{ detail: ProjectDetail; busy: boolean } & TabNavigati
         {needsApproval ? 'Criar as cenas sem aprovar' : 'Criar só as cenas'}
       </Button>
     );
-    // A ação principal (âmbar) fica no banner "Próximo passo": aqui só caminhos alternativos.
+    // A ação principal (violeta) fica no banner "Próximo passo": aqui só caminhos alternativos.
     return (
       <Empty
         icon={LayoutGrid}

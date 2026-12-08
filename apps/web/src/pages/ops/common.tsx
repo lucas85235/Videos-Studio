@@ -121,7 +121,7 @@ export const StatTile: React.FC<{ target: string; icon: LucideIcon; label: strin
 
 export const chipClass = (on: boolean) =>
   `inline-flex min-h-7 items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
-    on ? 'border-accent/60 bg-accent/15 text-accent' : 'border-line-strong bg-raised text-muted hover:border-[#4a4a56] hover:text-fg'
+    on ? 'border-accent/60 bg-accent/15 text-accent' : 'border-line-strong bg-raised text-muted hover:border-line-hover hover:text-fg'
   }`;
 
 export const ChipGroup: React.FC<{

@@ -387,7 +387,7 @@ const MemeBox: React.FC = () => {
         <Laugh size={14} aria-hidden="true" /> Memes e reações
       </h3>
       <p className="text-[13px] leading-snug text-muted">
-        Nenhum meme vem com o Vulto. Envie só o que você pode usar: próprio, CC0, CC BY (com autor) ou citação de terceiros (fica fora do automático e pode gerar reivindicação). As poses do avatar
+        Nenhum meme vem com o Offscreen. Envie só o que você pode usar: próprio, CC0, CC BY (com autor) ou citação de terceiros (fica fora do automático e pode gerar reivindicação). As poses do avatar
         do canal já valem como reações.
       </p>
       <form

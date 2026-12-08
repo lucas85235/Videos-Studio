@@ -897,7 +897,7 @@ def test_sinais_proprios_sem_login_avisam_e_tiram_privados(monkeypatch):
     assert sh["top"][0]["youtube_id"] == "jovem" and sh["top"][0]["provisorio"] and sh["top"][0]["mult"] == 25
     assert out["long"]["n"] == 0  # o sem duração não vira longo
     gaps = service._gap_lines({"days": 90, "competitors": [], "keywords": []}, {"own": out}, {}, [], True)
-    assert any(g.startswith("próprio canal lido só pelo que o Vulto conhece") for g in gaps)
+    assert any(g.startswith("próprio canal lido só pelo que o Offscreen conhece") for g in gaps)
 
 
 def test_formato_sem_duracao_e_coleta_guarda_dados_dos_privados(monkeypatch):

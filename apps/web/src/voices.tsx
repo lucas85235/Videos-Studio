@@ -176,7 +176,7 @@ export const VoicePicker: React.FC<{
                             // Gerando: continua focável (o foco do teclado não cai no <body>), mas ignora o clique.
                             if (!loading) listen(g.id, v.id, v.sample);
                           }}
-                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line-strong bg-raised text-fg transition-colors hover:border-[#4a4a56] hover:bg-[#24242c] aria-busy:cursor-progress pointer-coarse:h-9 pointer-coarse:w-9"
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line-strong bg-raised text-fg transition-colors hover:border-line-hover hover:bg-raised-hover aria-busy:cursor-progress pointer-coarse:h-9 pointer-coarse:w-9"
                         >
                           {loading ? (
                             <Spinner className="h-3 w-3" />

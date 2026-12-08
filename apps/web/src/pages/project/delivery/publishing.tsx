@@ -1514,7 +1514,7 @@ const PublicationRow: React.FC<{
         <p className="text-xs text-amber-200">
           {d.uncertain
             ? `O vídeo fica no R2 até ${formatWhen(d.keep_until)}. Se o post estiver na fila do Buffer, ele sai normalmente até lá.`
-            : `O vídeo fica no R2 até ${formatWhen(d.keep_until)}: tentar de novo pelo Buffer só funciona até lá. Depois, envie outra vez pelo Vulto.`}
+            : `O vídeo fica no R2 até ${formatWhen(d.keep_until)}: tentar de novo pelo Buffer só funciona até lá. Depois, envie outra vez pelo Offscreen.`}
         </p>
       ) : null}
       {viaBuffer && d.cleanup_error ? (
@@ -1661,7 +1661,7 @@ export const PublicationsList: React.FC<{
             icon={RefreshCw}
             busy={syncBuffer.isPending}
             onClick={() => syncBuffer.mutate()}
-            title="Com o app aberto, o Vulto confere sozinho de 10 em 10 minutos"
+            title="Com o app aberto, o Offscreen confere sozinho de 10 em 10 minutos"
           >
             Conferir no Buffer
           </Button>

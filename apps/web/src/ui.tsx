@@ -35,13 +35,13 @@ export type ButtonSize = 'sm' | 'md';
 const BUTTON_BASE =
   'inline-flex select-none items-center justify-center rounded-lg font-medium leading-tight transition-colors duration-150 disabled:cursor-not-allowed aria-busy:cursor-progress aria-busy:opacity-70';
 
-// A opacidade de desabilitado fica em cada variante: o primário desabilitado vira neutro (sem âmbar a 50%),
-// para não parecer a ação âmbar da tela enquanto ainda não está liberado.
+// A opacidade de desabilitado fica em cada variante: o primário desabilitado vira neutro (sem violeta a 50%),
+// para não parecer a ação de destaque da tela enquanto ainda não está liberado.
 const BUTTON_VARIANTS: Record<Exclude<ButtonVariant, 'subtle'>, string> = {
   primary:
     'bg-accent font-semibold text-on-accent hover:bg-accent-strong disabled:bg-raised disabled:text-subtle disabled:ring-1 disabled:ring-inset disabled:ring-line-strong disabled:hover:bg-raised',
   secondary:
-    'border border-line-strong bg-raised text-fg hover:border-[#4a4a56] hover:bg-[#24242c] disabled:opacity-50 disabled:hover:border-line-strong disabled:hover:bg-raised',
+    'border border-line-strong bg-raised text-fg hover:border-line-hover hover:bg-raised-hover disabled:opacity-50 disabled:hover:border-line-strong disabled:hover:bg-raised',
   ghost: 'text-muted hover:bg-raised hover:text-fg disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-muted',
   danger:
     'border border-red-400/40 bg-red-400/10 text-red-300 hover:border-red-400/60 hover:bg-red-400/20 hover:text-red-200 disabled:opacity-50 disabled:hover:bg-red-400/10',
@@ -467,8 +467,8 @@ export const Checkbox: React.FC<{
 /* ------------------------------------------------------------------ */
 
 /**
- * Classe de uma opção do controle segmentado. A selecionada fica neutra (fundo elevado e contorno), não âmbar:
- * o âmbar fica para a ação principal da tela e para o foco do teclado.
+ * Classe de uma opção do controle segmentado. A selecionada fica neutra (fundo elevado e contorno), não violeta:
+ * o violeta fica para a ação principal da tela e para o foco do teclado.
  */
 export const segmentClass = (on: boolean, size: ButtonSize = 'md') =>
   `inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-offset-0 ${

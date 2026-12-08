@@ -326,7 +326,7 @@ const BranchCard: React.FC<{ detail: ProjectDetail; main: AbBranch; branch: AbBr
       <div className="flex flex-col gap-2 border-t border-line pt-3">
         <h4 className="text-xs font-semibold uppercase tracking-wider text-subtle">Publicar as duas e medir</h4>
         <p className="text-[13px] text-muted">
-          Publique a A pela aba Vídeo e publicação e a {L} aqui. Com as duas públicas (ou não listadas) no YouTube, o Vulto abre um
+          Publique a A pela aba Vídeo e publicação e a {L} aqui. Com as duas públicas (ou não listadas) no YouTube, o Offscreen abre um
           experimento em{' '}
           <Link to="/desempenho" className="text-accent underline-offset-2 hover:underline">
             Desempenho

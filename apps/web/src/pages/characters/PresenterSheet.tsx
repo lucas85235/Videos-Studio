@@ -47,7 +47,7 @@ const PresenterPreview: React.FC<{ presenter: Presenter; pose: PresenterPose | n
         className="relative aspect-video w-full overflow-hidden rounded-lg border border-line"
         style={{ background: 'linear-gradient(135deg, #1b1035 0%, #3a1450 45%, #ff4fa3 100%)' }}
       >
-        <div className="absolute left-[6%] top-[10%] max-w-[55%] font-display text-[clamp(14px,3.2cqw,28px)] font-bold uppercase leading-tight text-white drop-shadow">
+        <div className="absolute left-[6%] top-[10%] max-w-[55%] font-video text-[clamp(14px,3.2cqw,28px)] font-bold uppercase leading-tight text-white drop-shadow">
           Cena de exemplo
         </div>
         <div className="absolute bottom-[7%] left-1/2 -translate-x-1/2 rounded bg-black/60 px-2 py-0.5 text-[11px] text-white">legenda da narração</div>

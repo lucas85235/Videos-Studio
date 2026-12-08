@@ -57,7 +57,7 @@ AUTO_LICENSES = frozenset({"own", "cc0", "mixkit-free"})
 SFX nem meme (`publish/credits.py` só junta a mídia das cenas); o item CC BY toca só pelo `lib_id` (escolha de
 alguém), com aviso no build e na conferência final dizendo o crédito a pôr na descrição."""
 LICENSE_LABELS = {
-    "own": "próprio (gerado pelo Vulto ou pelo usuário)",
+    "own": "próprio (gerado pelo Offscreen ou pelo usuário)",
     "cc0": "CC0 (domínio público, sem crédito)",
     "mixkit-free": "Mixkit Free License (YouTube monetizado ok, sem crédito; não redistribuir o arquivo)",
     "cc_by": "CC BY (exige crédito ao autor)",
@@ -891,7 +891,7 @@ def fetch_freesound(sound: str | int, *, kind: str, tags: list[str] | None = Non
     sound_id = freesound_id(sound)
     own_client = client is None
     http = client or httpx.Client(timeout=httpx.Timeout(20.0, connect=10.0), follow_redirects=True,
-                                  headers={"User-Agent": "Vulto/0.1 (ferramenta pessoal de video)"})
+                                  headers={"User-Agent": "Offscreen/0.1 (ferramenta pessoal de video)"})
     try:
         resp = http.get(f"{FREESOUND_API}/sounds/{sound_id}/",
                         params={"fields": "id,name,username,license,previews,url"},
@@ -1083,7 +1083,7 @@ def procedural_entry(kind: str, work: Path) -> dict[str, Any]:
     x, _rate = read_wav(audio_mod.generate_sfx(kind, work / f"{kind}.wav"))
     m = analyze(x)
     return {"id": kind, "file": None, "kind": kind, "tags": BUILTIN_TAGS.get(kind, []), "license": "own",
-            "source_url": "", "author": "Vulto (procedural)", "hit_s": audio_mod.sfx_hit_s(kind), "dur": m["dur"],
+            "source_url": "", "author": "Offscreen (procedural)", "hit_s": audio_mod.sfx_hit_s(kind), "dur": m["dur"],
             "lufs": m["lufs"], "tonal": m["tonal"], "tonal_share": m["tonal_share"], "flatness": m["flatness"],
             "apito": m["apito"], "imported_from": "", "note": ""}
 
@@ -1094,7 +1094,7 @@ def write_builtin_manifest(work: Path) -> Path:
     BUILTIN_DIR.mkdir(parents=True, exist_ok=True)
     path = BUILTIN_DIR / MANIFEST
     payload = {"version": 1, "sfx_version": audio_mod.SFX_VERSION,
-               "note": "Só efeitos procedurais (código do Vulto) ou CC0 com origem e autor. Nada de terceiros.",
+               "note": "Só efeitos procedurais (código do Offscreen) ou CC0 com origem e autor. Nada de terceiros.",
                "items": entries}
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     return path

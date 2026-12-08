@@ -14,7 +14,7 @@ export const PROV: Record<Prov, { label: string; color: string }> = {
   capture: { label: 'Captura', color: '#22d3ee' },
   free: { label: 'Foto livre', color: '#2dd4bf' },
   stock: { label: 'Banco', color: '#8ea2ff' },
-  graphic: { label: 'Cartão', color: '#8b8b97' },
+  graphic: { label: 'Cartão', color: '#8a8d9e' },
   ai: { label: 'IA', color: '#e879f9' },
   meme: { label: 'Meme', color: '#fb7185' },
 };
