@@ -123,3 +123,8 @@ def test_curated_stock_photo_fits_the_scene_that_cites_its_topic():
     curated = eiffel.model_copy(update={"curated": True})
     assert fits_scene(curated, fala)
     assert not fits_scene(curated, "A China, enorme, escolheu um fuso só.")  # o tópico não está na fala
+
+
+def test_curator_is_told_to_drop_stock_animations_with_foreign_text():
+    """QA de 26/11: o "animation of bank" do Pexels mostrava a placa "DEPOSIT" num vídeo em português."""
+    assert "DEPOSIT" in pool_curation.SYSTEM and "não é em inglês" in pool_curation.SYSTEM

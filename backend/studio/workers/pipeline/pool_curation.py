@@ -50,6 +50,9 @@ Recuse o item quando:
 5. Título vago que não prova nada: uma palavra só ("Brasil", "1987"), nome de arquivo ("phone pix 075", "IMG_1234"),
    sem descrição do que aparece. Na dúvida, recuse: o vídeo tem outras saídas (mapa, cartão, imagem gerada).
 6. Pessoa real identificável que não é o assunto do vídeo (retrato, close de rosto de desconhecido).
+7. Animação, infográfico, explicativo ou tela de banco de imagens ("animation of bank", "how transactions work",
+   "infographic", interface de app) quando o vídeo não é em inglês: eles trazem texto em inglês na tela (o espectador
+   lê "DEPOSIT" num vídeo em português). Foto sem texto do mesmo assunto serve.
 
 Aceite (não liste) o que mostra o assunto, o lugar, a época ou o objeto citados: o país e a cidade certos (paisagem,
 monumento, rua), o objeto da fala, documento e mapa de época, e foto genérica coerente com a fala e a época (um rádio
