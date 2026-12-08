@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from collections import deque
 from collections.abc import Callable
 from pathlib import Path
@@ -60,6 +61,24 @@ def acha_blender() -> Path:
     if w:
         return Path(w)
     raise BlenderAusente("Blender 4.2 ou mais novo não encontrado (instale ou defina ENGINE3D_BLENDER)")
+
+
+DISPONIVEL_S = 300.0
+_achado: tuple[float, str | None, bool] | None = None  # (quando, ENGINE3D_BLENDER, achou)
+
+
+def disponivel() -> bool:
+    """O app acha o Blender? A resposta vale 5 min: a lista de estilos pergunta a cada tela que abre."""
+    global _achado
+    agora, env = time.monotonic(), os.environ.get(ENV_BLENDER)
+    if _achado is None or _achado[1] != env or agora - _achado[0] > DISPONIVEL_S:
+        try:
+            acha_blender()
+            ok = True
+        except BlenderAusente:
+            ok = False
+        _achado = (agora, env, ok)
+    return _achado[2]
 
 
 # ------------------------------------------------------------------------------------------------ trava
@@ -149,12 +168,24 @@ def comando(blender: Path, nome_set: str, encenacao: Path, trabalho: Path, qps: 
 def roda(cmd: list[str], ao_plano: Callable[[int, int, float], None] | None = None,
          log: Callable[[str], None] | None = None, cancelado: Callable[[], bool] | None = None) -> float | None:
     """Roda um Blender e chama `ao_plano(i, quadros, s_por_quadro)` a cada plano pronto. Devolve o tempo de
-    montagem do cenário. Levanta BlenderFalhou (com o fim da saída) ou Cancelado (e mata a árvore)."""
+    montagem do cenário. Levanta BlenderFalhou (com o fim da saída) ou Cancelado (e mata a árvore). O cancelamento é
+    conferido a cada segundo, não só quando o Blender escreve: um plano longo passa minutos calado."""
     extra: dict = {"creationflags": _NO_WINDOW} if sys.platform == "win32" else {"start_new_session": True}
     proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True, encoding="utf-8", errors="replace", **extra)
     fim: deque[str] = deque(maxlen=40)
     montado = None
+    parar, cancelou = threading.Event(), threading.Event()
+
+    def vigia() -> None:
+        while not parar.wait(1.0):
+            if cancelado is not None and cancelado():
+                cancelou.set()
+                kill_tree(proc)
+                return
+
+    if cancelado is not None:
+        threading.Thread(target=vigia, daemon=True, name="vigia-blender").start()
     try:
         assert proc.stdout is not None
         for linha in proc.stdout:
@@ -176,6 +207,10 @@ def roda(cmd: list[str], ao_plano: Callable[[int, int, float], None] | None = No
     except BaseException:
         kill_tree(proc)
         raise
+    finally:
+        parar.set()
+    if cancelou.is_set():
+        raise Cancelado("render 3D cancelado")
     if rc != 0:
         raise BlenderFalhou(f"Blender saiu com {rc}:\n" + "\n".join(fim))
     return montado

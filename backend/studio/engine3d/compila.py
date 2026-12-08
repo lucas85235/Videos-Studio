@@ -21,6 +21,14 @@ PLANO_MIN = 0.9  # s; menos que isso o olho não acompanha o corte
 PLANO_MAX = 7.0  # s; mais que isso fica parado demais (aviso)
 NOME = re.compile(r"^[a-z][a-z0-9_]{0,23}$")
 COR = re.compile(r"^#[0-9A-Fa-f]{6}$")
+CHUVA_NO_TEXTO = re.compile(r"chuv|chov|nuvem|nuvens|tempestade|temporal|trov[ãaoõ]|raio|rel[âa]mpag|garoa|aguaceiro|"
+                            r"dil[úu]vio|enchente|alag", re.IGNORECASE)
+"""Palavras do roteiro que pedem chuva. Sem nenhuma delas, nuvem em cima de alguém e tempo de tempestade saem da
+encenação: o diretor punha nuvem de chuva no narrador triste em todo vídeo (os 3 de 05/12)."""
+
+
+def fala_de_chuva(palavras: list[dict]) -> bool:
+    return bool(CHUVA_NO_TEXTO.search(" ".join(str(w["text"]) for w in palavras)))
 
 
 class _D(BaseModel):
@@ -318,14 +326,19 @@ def _angulo(de_pos, para_pos) -> float:
 
 def _olhar(lg: Lugar, m: K.Marca, marcas: dict[str, K.Marca]) -> tuple[float, float]:
     """(yaw do corpo, giro extra da cabeça). Olhando alguém, o corpo vira só uns 45% ("rouba" para a câmera, como
-    no teatro) e a cabeça completa um pouco; a marca de conversa do catálogo já vem virada e é mantida."""
-    if lg.olha == "":
+    no teatro) e a cabeça completa um pouco; a marca de conversa do catálogo já vem virada e é mantida. Deitado, o
+    corpo é da marca (a cadeira do dentista não gira com o paciente, que sairia atravessado nela): só a cabeça vira."""
+    deitado = any(m.rot)
+    if lg.olha == "" or (lg.olha == "camera" and deitado):
         return m.yaw, 0.0
     if lg.olha == "camera":
         return 0.0, 0.0
     ang = _angulo(m.pos, marcas[lg.olha].pos)
-    corpo = m.yaw if (m.yaw * ang > 0 and abs(m.yaw) >= 15) else max(-50.0, min(50.0, 0.45 * ang))
-    cabeca = max(-25.0, min(25.0, 0.4 * (ang - corpo)))
+    if deitado:
+        corpo = m.yaw
+    else:
+        corpo = m.yaw if (m.yaw * ang > 0 and abs(m.yaw) >= 15) else max(-50.0, min(50.0, 0.45 * ang))
+    cabeca = max(-25.0, min(25.0, 0.4 * ((ang - corpo + 180.0) % 360.0 - 180.0)))
     return corpo, cabeca
 
 
@@ -352,6 +365,7 @@ def compila(dec: Decupagem, palavras: list[dict], dur: float, audio: str | None 
     planos, avisos = _junta_curtos(dec, palavras, dur)
     n = len(palavras)
     falantes = {w["who"] for w in palavras}
+    chove = fala_de_chuva(palavras)
     elenco = {f.nome: _personagem(f) for f in dec.elenco}
     poses: dict[str, dict] = {k: dict(v) for k, v in K.POSES.items()}
     cenas: dict[str, dict] = {}
@@ -399,20 +413,28 @@ def compila(dec: Decupagem, palavras: list[dict], dur: float, audio: str | None 
             if lg.quem in falantes:  # cabeça acompanha a própria fala
                 pc.update(fala=lg.quem, fala_de=0.0, fala_ate=round(dur, 3))
             pers[lg.quem] = pc
-            pessoas[c.id][lg.quem] = camera.Pessoa(lg.quem, m.pos, yaw, K.PORTES[_figura(dec, lg.quem).porte], m.rot)
+            pessoas[c.id][lg.quem] = camera.Pessoa(lg.quem, m.pos, yaw, K.PORTES[_figura(dec, lg.quem).porte], m.rot,
+                                                   giro)
         opcoes = dict(cen.opcoes)
         clima = c.clima or (cen.climas[0] if cen.climas else "")
+        if not chove and cen.chuva and clima == cen.chove:
+            seco = next((x for x in cen.climas if x != cen.chove), "")
+            avisos.append(f"cena {c.id}: clima {clima!r} trocado por {seco!r} (o roteiro não fala de chuva)")
+            clima = seco
         if clima:
             opcoes["clima"] = clima
         cena: dict = {"cenario": cen.construtor, "opcoes": opcoes, "pers": pers, "nuvens": []}
-        for nv in c.nuvens:
+        if c.nuvens and not chove:
+            avisos.append(f"cena {c.id}: nuvem tirada de {', '.join(nv.quem for nv in c.nuvens)} "
+                          "(o roteiro não fala de chuva nem de nuvem)")
+        for nv in (c.nuvens if chove else []):
             m = marcas[nv.quem]
             spec = {"pessoa": nv.quem, "tipo": nv.tipo, "k": 0.62 if nv.tipo == "chuva" else 1.0}
             chao = m.pos[2] + (1.5 if m.sentado else 0.0)
             if chao:
                 spec["chao"] = round(chao, 2)
             cena["nuvens"].append(spec)
-        if cen.chuva and (cen.chove == "sempre" or clima == cen.chove):
+        if cen.chuva and chove and (cen.chove == "sempre" or clima == cen.chove):
             cena["chuva_global"] = {"dens": 0.85 if cen.chove == "sempre" else 1.0, "area": list(cen.chuva)}
         cenas[c.id] = cena
 

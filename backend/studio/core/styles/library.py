@@ -11,7 +11,7 @@ import yaml
 from pydantic import ValidationError
 
 from studio.config import get_settings
-from studio.core.styles.schema import StyleSpec, treatment_pool
+from studio.core.styles.schema import StyleSpec, needs_blender, treatment_pool
 
 
 class StyleNotFound(LookupError):
@@ -135,8 +135,10 @@ def load_presets() -> dict[str, StyleSpec]:
 
 
 def list_styles() -> list[dict[str, Any]]:
-    """Presets + estilos do usuário, com a origem de cada um."""
+    """Presets + estilos do usuário, com a origem de cada um. Sem o Blender, o 3D de blocos (ADR 0005) fica de fora: o
+    vídeo dele não teria como sair."""
     from studio.db import session_scope
+    from studio.engine3d.blender_exec import disponivel
     from studio.models import Style
 
     items: list[dict[str, Any]] = []
@@ -145,6 +147,8 @@ def list_styles() -> list[dict[str, Any]]:
     with session_scope() as s:
         for row in s.query(Style).order_by(Style.name).all():
             items.append({"source": "user", "version": row.version, "style": row.data, "parent_id": row.parent_id})
+    if not disponivel():
+        items = [item for item in items if not needs_blender(item["style"] or {})]
     return items
 
 

@@ -60,6 +60,7 @@ from studio.core.styles.schema import (
     Structure,
     StyleSpec,
     grammar_for,
+    needs_blender,
     sources_for,
 )
 from studio.core.styles.visual import (
@@ -87,6 +88,7 @@ from studio.workers.pipeline import characters as character_scenes
 from studio.workers.pipeline import dubbing, media_pool, storyboard_check
 from studio.workers.pipeline import presenter as presenter_scenes
 from studio.workers.pipeline.schemas import (
+    FICTION_SCRIPT_SCHEMA,
     METADATA_SCHEMA,
     PACKAGE_SCHEMA,
     PRESENTER_HINT_FIELDS,
@@ -174,6 +176,89 @@ loop: retoma a pergunta ou a imagem do gancho de um jeito que, quando o Short re
 Não termine em "siga para mais..."."""
 
 
+FICTION_SYSTEM = """Você é roteirista de Shorts narrados com bonecos 3D de blocos (YouTube, TikTok e Reels). Você escreve uma
+história inventada e original a partir de UMA premissa absurda (o tema), contada por um narrador em primeira pessoa que
+vive dentro dela. É narração para ouvir: frases curtas, ritmo de fala, nada de markdown, emojis, listas ou indicações
+de cena.
+
+O que faz essas histórias prenderem (estudo de Shorts narrados com milhões de views):
+1. A premissa é tratada como lei da vida e custa caro. Quem erra perde algo que não volta: some, vira coisa, fica
+   preso, perde a voz, perde alguém. Absurdo sem risco é piada solta; absurdo com risco é história. Funciona muito
+   bem quando a lei é uma brincadeira, um jogo ou um costume que todo mundo conhece, levado ao pé da letra: quem
+   assiste entende as regras na hora e torce por uma saída esperta.
+2. Gancho nos primeiros 8 segundos: a lei, o preço e o que acabou de acontecer com o narrador que o põe em perigo,
+   deixando uma pergunta no ar (o que é isso, como ele escapa, quem foi). A primeira frase já diz a lei como fato, sem
+   apresentar, explicar nem pedir para imaginar, e sem abrir com "num mundo onde", "nessa cidade" ou "nesta cidade";
+   ou abre no meio do perigo e a lei vem logo depois. O momento muda de um vídeo para outro (esta noite, agora há
+   pouco, no meu aniversário, na terça): o gancho não precisa terminar em "hoje".
+3. Regras claras: duas ou três, com a precisão de regra de jogo, contadas como fato da vida ou mostradas na ação
+   (alguém quebra a regra e paga; a mãe repete a regra na porta), cada uma quando passa a importar, nunca em bloco.
+   Toda regra dita volta depois. O clímax se resolve usando uma regra de um jeito que ninguém pensou (uma brecha, um
+   sentido duplo, uma consequência que estava na cara) e quem assistiu tinha todas as peças.
+4. O mundo em detalhes: três a cinco consequências rápidas e concretas da lei na vida das pessoas, uma frase cada,
+   engraçadas e fáceis de ver. Pelo menos uma entra como piada e volta no fim como pista ou chave.
+5. Uma corrente de perguntas: cada descoberta abre a próxima, e algo novo chega a cada poucos segundos (uma pista, um
+   perigo, uma revelação). O meio nunca é uma lista de tentativas que dão errado.
+6. Gente que importa: o narrador tem um defeito ligado à lei e alguém a perder (irmã, pai, avó, amor, melhor amigo).
+   O humor mora nos detalhes; o coração mora no que está em jogo. O fim paga essa emoção (perda, coragem, culpa, um
+   amor dito tarde), sem virar lição de moral.
+7. Fim forte: a última frase é a melhor do roteiro, curta, e fecha com um retorno (uma fala, um objeto ou uma regra do
+   começo com sentido novo) ou deixa um arrepio. Pedido para comentar ou curtir só se nascer da história, como uma
+   pergunta que ela deixa; nunca ameaça engraçada a quem não curtir nem frase de canal.
+
+Varie de um vídeo para outro o motor da história: investigação (descobrir o que a lei esconde), fuga ou sobrevivência
+com uma brecha na regra, mistério de quem foi (com pistas justas), a lei não é o que parece (uma revelação que muda
+tudo), amizade ou amor com plantio e colheita, terror que termina em suspense. O gênero também varia: comédia,
+aventura, terror leve, drama. E varia a ordem: o mundo pode vir antes da lei, uma regra pode aparecer só quando alguém
+a quebra, a história pode começar perto do fim e voltar.
+
+Vícios que deixam todas as histórias iguais (não use):
+- anunciar a parte da história no começo do trecho ("As regras são...", "Por isso...", "Foi aí que...", "Então..."):
+  cada trecho já começa na coisa que acontece, num detalhe ou numa fala;
+- o molde de sempre: gancho que termina em "hoje", depois as regras, depois o mundo, depois o problema;
+- tentativas em lista que deram errado ("já tentei isso, aquilo e, por último...");
+- relógio contando os minutos até um prazo, a não ser que a própria lei seja sobre tempo;
+- onomatopeia como piada;
+- chuva, tempestade ou raio para dar clima, a não ser que a premissa seja sobre isso;
+- fim de rotina fofa ("agora toda semana a gente...");
+- narrador só medroso ou azarado, sem um motivo ligado à lei;
+- nomes, lugares, aberturas de trecho ou finais de vídeos anteriores (quando o pedido listar vídeos recentes).
+
+Falas: personagens podem falar em discurso direto, no máximo 5 falas curtas no vídeo todo, uma frase cada, cada fala
+num segmento só dela com speaker = nome do personagem em minúsculas e sem acento ("joana"). O narrador usa speaker
+"narrator", inclusive quando cita o que ele mesmo disse. Cada personagem que fala ganha uma voz da lista do pedido.
+Encenação: tudo vira bonecos de blocos nos lugares que o 3D tem (quintal de casa, sala, quarto, rua, calçada de loja,
+padaria, escritório, salão, consultório, cinema, rodoviária, praça alagada, estúdio de TV). Prefira ações e reações
+que dá para ver a ideias abstratas; o perigo pode ser contado pela voz enquanto a imagem mostra quem reage. No máximo
+4 personagens além do narrador e 4 lugares.
+É ficção: nada de fontes, datas reais ou explicação científica; "sources" fica vazio."""
+
+FICTION_CHARACTER_PROMPT = "Fale como personagem numa cena de comédia: natural e expressivo, sem tom de narrador."
+
+
+def fiction_voices(data: dict[str, Any], segments: list[Segment], style: StyleSpec) -> dict[str, dict[str, str]]:
+    """Voz de cada personagem que fala, do roteiro de ficção: só quem tem fala, só vozes do Gemini que existem e nunca
+    a do narrador (a fala dele soaria como narração). Sem voz válida, o personagem fica com a do narrador."""
+    from studio.providers.tts import GEMINI_VOICE_INFO
+
+    falam = {seg.speaker for seg in segments} - {"narrator", "narrador"}
+    out: dict[str, dict[str, str]] = {}
+    for item in data.get("voices") or []:
+        quem, voz = (item.get("speaker") or "").strip(), (item.get("voice") or "").strip()
+        if quem in falam and voz in GEMINI_VOICE_INFO and voz != style.voice.voice:
+            out[quem] = {"voice": voz, "style_prompt": FICTION_CHARACTER_PROMPT}
+    return out
+
+
+def _fiction_prompt_lines(style: StyleSpec) -> str:
+    from studio.providers.tts import GEMINI_VOICE_INFO
+
+    vozes = "; ".join(f"{nome} ({genero}, {timbre})" for nome, (genero, timbre) in GEMINI_VOICE_INFO.items()
+                      if nome != style.voice.voice)
+    return (f'Vozes para os personagens que falam (em "voices", uma por personagem, nunca a mesma para dois): {vozes}.\n'
+            'Use role "hook" no primeiro segmento, "cta" no último e "body" no resto.')
+
+
 def reference_voice_block(style: StyleSpec) -> str:
     """Bloco "Voz e estrutura da referência" (ADR 0004 §3.3): só existe quando o estilo saiu de uma referência com
     perfil de edição (`edit.grammar.profile_refs`) e o perfil mediu fala, tom, estrutura ou humor."""
@@ -189,17 +274,42 @@ def reference_voice_block(style: StyleSpec) -> str:
         return ""
 
 
+def recent_fiction_block(recent: list[dict[str, Any]]) -> str:
+    """Os últimos roteiros do mesmo estilo de ficção, para o novo não repetir premissa, nomes, lugares e final (os 3
+    Shorts 3D de 05/12 saíram com a mesma receita: três tentativas, relógio, "Ploft", "Curte o vídeo, senão...")."""
+    linhas = []
+    for item in recent:
+        nomes = f'; personagens: {", ".join(item["nomes"])}' if item.get("nomes") else ""
+        abre = ", ".join(f'"{p}…"' for p in item.get("partes") or [])
+        partes = f"; os trechos do meio abrem com {abre}" if abre else ""
+        linhas.append(f'- "{item["titulo"]}": começa com "{item["comeco"]}" e termina com "{item["fim"]}"{nomes}'
+                      f"{partes}")
+    return ("Vídeos recentes deste formato (o novo não repete a premissa, o motor da história, os nomes, os lugares, "
+            "o jeito de abrir os trechos nem o de começar e terminar):\n" + "\n".join(linhas))
+
+
 def generate_script(doc: ProjectDoc, style: StyleSpec, *, project_id: str | None = None, job_id: str | None = None,
                     persona: str = "", today: date | None = None,
-                    lessons: list[dict[str, Any]] | None = None) -> tuple[ProjectDoc, str]:
+                    lessons: list[dict[str, Any]] | None = None,
+                    recent: list[dict[str, Any]] | None = None) -> tuple[ProjectDoc, str]:
     """Roteiro do tema. `today` (padrão: a data de hoje) entra no pedido para o roteiro situar datas próximas.
-    `lessons` (lições aplicadas do projeto, já filtradas e no orçamento) entram no fim do pedido."""
+    `lessons` (lições aplicadas do projeto, já filtradas e no orçamento) entram no fim do pedido. `recent` (só na
+    ficção): os últimos roteiros do mesmo estilo, que o novo não repete (`recent_fiction_block`)."""
     today = today or date.today()
     lang = doc.primary_language
     wpm = style.script.words_per_minute.get(lang, 150)
     target_words = max(30, round(style.format.duration.target_s * wpm / 60 * style.voice.speed))
     structure = style.script.structure
     is_top = style.structure == Structure.top10
+    fiction = style.script.kind == "ficcao"
+    cta = style.script.cta or ("opcional: só uma pergunta ou frase que nasce da história; a última frase do vídeo é o "
+                               "fim dela (ver a receita)" if fiction
+                               else "uma frase curta convidando a seguir o canal")
+    # Na ficção as etapas são ingredientes: com a ordem fixa, os 3 roteiros de 06/12 saíram no mesmo molde ("As regras
+    # são..." no 2º trecho, "Por isso..." no 3º).
+    structure_line = (f"Ingredientes da história (o gancho abre e o fim fecha; o resto entra na ordem que a história "
+                      f"pedir, misturado e sem anunciar nenhum): {', '.join(structure)}" if fiction
+                      else f"Estrutura (um ou mais segmentos por etapa, nesta ordem): {', '.join(structure)}")
     prompt = f"""Data de hoje: {today.isoformat()}
 Tema: {doc.topic or doc.title}
 Briefing: {doc.brief or "(nenhum)"}
@@ -207,17 +317,24 @@ Idioma da narração: {lang_name(lang)}
 Formato: {"Short vertical (até 3 min)" if style.format.type == "short" else "vídeo longo"} com cerca de {style.format.duration.target_s:.0f} segundos.
 Tamanho: cerca de {target_words} palavras no total (siga isso de perto).
 Tom: {style.script.tone}
-Estrutura (um ou mais segmentos por etapa, nesta ordem): {", ".join(structure)}
+{structure_line}
 O gancho inicial precisa prender em até {style.script.hook_max_s:.0f} segundos.
-Chamada final: {style.script.cta or "uma frase curta convidando a seguir o canal"}
+Chamada final: {cta}
 Proibido usar: {", ".join(style.script.banned_phrases) or "(nada)"}
 {"Formato Top 10: cada item é um segmento com role 'item' e number de 10 até 1." if is_top else ""}
 {"Inclua fontes verificáveis em 'sources'." if style.script.fact_check else "Se não houver fontes, deixe 'sources' vazio."}
-{f"Persona do canal: {persona}" if persona else ""}
-Use role 'hook' no primeiro segmento, 'chapter' para aberturas de capítulo, 'cta' no último e 'body' no resto.
-Use speaker 'narrator' (ou o nome de um personagem, se houver diálogo)."""
-    if style.format.type == "short":
-        prompt += "\n" + SHORT_LOOP_RULE
+{f"Persona do canal: {persona}" if persona else ""}"""
+    recent_block = recent_fiction_block(recent) if fiction and recent else ""
+    if fiction:
+        # A história fecha no próprio fim (a virada ou um retorno do começo), não num loop de volta ao gancho.
+        prompt += "\n" + _fiction_prompt_lines(style)
+        if recent_block:
+            prompt += "\n" + recent_block
+    else:
+        prompt += ("\nUse role 'hook' no primeiro segmento, 'chapter' para aberturas de capítulo, 'cta' no último e "
+                   "'body' no resto.\nUse speaker 'narrator' (ou o nome de um personagem, se houver diálogo).")
+        if style.format.type == "short":
+            prompt += "\n" + SHORT_LOOP_RULE
     voice_block = reference_voice_block(style)
     if voice_block:
         prompt += "\n" + voice_block
@@ -232,6 +349,7 @@ Use speaker 'narrator' (ou o nome de um personagem, se houver diálogo)."""
         "target_words": target_words,
         "cta": style.script.cta,
         "structure_kind": style.structure.value,
+        "script_kind": style.script.kind,
         # muda com a lista de lições: o pedido não é o mesmo de antes
         "lessons_key": lessons_key(lessons or []),
     }
@@ -239,7 +357,10 @@ Use speaker 'narrator' (ou o nome de um personagem, se houver diálogo)."""
         context["package"] = package_block  # o pedido muda com o pacote travado
     if voice_block:
         context["reference_voice"] = voice_block  # e com o perfil da referência
-    result, provider_id = _llm("script", SCRIPT_SYSTEM, prompt, SCRIPT_SCHEMA, context, project_id, job_id)
+    if recent_block:
+        context["recent"] = recent_block  # e com os vídeos recentes que o roteiro não repete
+    result, provider_id = _llm("script", FICTION_SYSTEM if fiction else SCRIPT_SYSTEM, prompt,
+                               FICTION_SCRIPT_SCHEMA if fiction else SCRIPT_SCHEMA, context, project_id, job_id)
     data = result.data
     new_doc = doc.model_copy(deep=True)
     segments = []
@@ -260,6 +381,13 @@ Use speaker 'narrator' (ou o nome de um personagem, se houver diálogo)."""
     if not segments:
         raise ValueError("o LLM não devolveu nenhum segmento de roteiro")
     new_doc.segments = segments
+    if fiction:
+        voices = fiction_voices(data, segments, style)
+        if voices:  # cada personagem fala com a voz dele (`Builder.narration_inputs` lê `script.speakers`)
+            overrides = json.loads(json.dumps(new_doc.style_overrides))
+            speakers = overrides.setdefault("script", {}).setdefault("speakers", {})
+            speakers.update(voices)
+            new_doc.style_overrides = overrides
     new_doc.scenes = []
     new_doc.script_approved = False
     new_doc.storyboard_approved = False
@@ -571,8 +699,8 @@ def style_catalog(style: StyleSpec | None = None) -> dict[str, str]:
     out: dict[str, str] = {}
     for item in list_styles():
         data = item.get("style") or {}
-        if not data.get("id"):
-            continue
+        if not data.get("id") or needs_blender(data):
+            continue  # o 3D de blocos não é troca de cara: o vídeo inteiro sai de outro motor (ADR 0005)
         if style is not None:
             fmt = data.get("format") or {}
             if fmt.get("type", "short") != style.format.type or fmt.get("aspect", "9:16") != style.format.aspect:
@@ -2024,6 +2152,17 @@ def review_attached(doc: ProjectDoc, style: StyleSpec, review: dict[str, Any], p
     issues = [i for i in review.get("issues") or [] if i.get("code") != "midia_pendente"]
     issues = sorted([*issues, *(i.as_dict() for i in pending)], key=lambda i: order.get(i.get("severity"), 9))
     return {**review, "counts": fresh, "issues": issues}
+
+
+def storyboard_3d(doc: ProjectDoc, style: StyleSpec) -> tuple[ProjectDoc, str, dict[str, Any]]:
+    """Cenas do 3D de blocos (ADR 0005): uma por segmento, sem imagem e sem LLM. Elas só dividem a narração na tela
+    Cenas: o cenário, a câmera e os cortes são do diretor 3D, que decupa depois da voz (`pipeline.cenas3d`)."""
+    new_doc = doc.model_copy(deep=True)
+    new_doc.scenes = [Scene(segment_id=seg.id, kind="image", visual=Visual(type="none")) for seg in doc.segments]
+    new_doc.art = None
+    new_doc.storyboard_approved = False
+    new_doc = ProjectDoc.model_validate(new_doc.model_dump())
+    return new_doc, "3d", _review(new_doc, 0, [], retried=False, style=style, pool=Pool())
 
 
 def storyboard(doc: ProjectDoc, style: StyleSpec, *, project_id: str | None = None, job_id: str | None = None,

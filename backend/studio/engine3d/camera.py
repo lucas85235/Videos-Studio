@@ -54,6 +54,11 @@ TAMANHOS: dict[str, Tamanho] = {  # medidos nos planos do teste
 }
 LADO_YAW = {"frente": 0.0, "esquerda": -30.0, "direita": 30.0}
 DESVIOS = (0.0, 18.0, 34.0, 50.0)  # giro da nova tentativa quando a conferência no Blender recusou a câmera
+SOBE_TENTATIVA = 10.0
+"""Graus a mais de pitch a cada nova tentativa: a câmera sobe e olha por cima de quem está no caminho. Quem está sentado
+na frente (o narrador na mesa do escritório, com os braços para a frente) fica fora da conta daqui; chegar mais perto
+pela frente punha a câmera dentro da manga dele (05/12/2026: 2,5 s de quadro liso no vídeo da firma)."""
+DE_CIMA = (0.7, 35.0)  # rosto apontando para cima (deitado): a câmera sobe 70% do ângulo dele, até 35 graus
 
 
 # ---------------------------------------------------------------------------------------------------- pessoas
@@ -75,6 +80,7 @@ class Pessoa:
     yaw: float = 0.0
     escala: float = 1.0
     rot: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    giro: float = 0.0  # cabeça virada em relação ao corpo (graus, como o yaw): gira em volta do eixo do corpo
 
     def ponto(self, altura: float) -> np.ndarray:
         """Ponto do eixo do corpo a `altura` (do boneco em escala 1) acima dos pés."""
@@ -84,8 +90,10 @@ class Pessoa:
         return self.ponto(ALTURA_CABECA)
 
     def rosto(self) -> np.ndarray:
-        """Para onde o rosto aponta (unitário)."""
-        return _gira((0.0, -1.0, 0.0), self.rot, self.yaw)
+        """Para onde o rosto aponta (unitário): o giro da cabeça vem antes da inclinação e do yaw do corpo, como na
+        cadeia de pais do boneco no Blender (raiz > corpo > pescoço > cabeça)."""
+        g = math.radians(self.giro)
+        return _gira((math.sin(g), -math.cos(g), 0.0), self.rot, self.yaw)
 
 
 # ---------------------------------------------------------------------------------------------------- geometria
@@ -271,7 +279,7 @@ def _movimento(movimento: str, yaw0: float, pitch: float, d: float, sinal: int):
 
 
 def _monta(tipo: str, foco: list[Pessoa], yaw0: float, movimento: str, sinal: int,
-           dist_max: float) -> Tomada:
+           dist_max: float, sobe: float = 0.0) -> Tomada:
     tam = TAMANHOS[tipo]
     esc = max(p.escala for p in foco)
     cabecas = np.array([p.cabeca() for p in foco])
@@ -293,13 +301,22 @@ def _monta(tipo: str, foco: list[Pessoa], yaw0: float, movimento: str, sinal: in
     if d * 1.07 > dist_max:  # parede atrás: chega mais perto com lente mais aberta
         d = dist_max / 1.07
         lente = max(22.0, SENSOR * d / alt)
-    yaw, pitch, dist = _movimento(movimento, yaw0, tam.pitch, d, sinal)
+    yaw, pitch, dist = _movimento(movimento, yaw0, _pitch(tipo, tam, foco) + sobe, d, sinal)
     if tipo == "aberto":
         alvo = [float(v) for v in alvo_pt]
     else:
         h0 = foco[0].cabeca()
         alvo = [foco[0].nome, float(alvo_pt[2] - h0[2]), [float(alvo_pt[0] - h0[0]), float(alvo_pt[1] - h0[1]), 0.0]]
     return Tomada(tipo, alvo, alvo_pt, yaw, pitch, dist, lente, tam.dof)
+
+
+def _pitch(tipo: str, tam: Tamanho, foco: list[Pessoa]) -> float:
+    """No plano fechado de quem está deitado, a câmera na altura da cabeça vê o queixo de baixo e o próprio peito
+    tampa o rosto: ela sobe e olha para baixo, na direção do rosto."""
+    if tipo not in ("close", "medio") or not foco:
+        return tam.pitch
+    sobe = max(math.degrees(math.asin(min(1.0, max(-1.0, float(p.rosto()[2]))))) for p in foco)
+    return max(tam.pitch, min(DE_CIMA[1], DE_CIMA[0] * sobe))
 
 
 def _nota(t: Tomada, yaw0: float, alt_tipo: float) -> float:
@@ -371,8 +388,9 @@ def enquadra(tipo: str, foco: list[Pessoa], pessoas: list[Pessoa], *, lado: str 
              limites: tuple[float, float, float] = (-40.0, 40.0, 25.0), tentativa: int = 0) -> Tomada:
     """Escolhe a câmera do plano. `limites` = (yaw mínimo, yaw máximo, distância máxima) do cenário. Tenta o lado
     pedido e, se a conferência reclamar, ângulos vizinhos; devolve a melhor tomada com os problemas que sobraram.
-    `tentativa` > 0 = a conferência no Blender recusou as anteriores (parede, balcão): muda o ângulo de partida,
-    chega mais perto e, no ombro, troca de lado e depois desiste dele."""
+    `tentativa` > 0 = a conferência no Blender recusou as anteriores (parede, balcão, alguém no caminho): muda o
+    ângulo de partida, chega mais perto, sobe a câmera (`SOBE_TENTATIVA`) e, no ombro, troca de lado e depois desiste
+    dele."""
     sinal = 1 if vez % 2 == 0 else -1
     if tentativa:
         limites = (limites[0], limites[1], limites[2] * 0.85 ** tentativa)
@@ -409,7 +427,7 @@ def enquadra(tipo: str, foco: list[Pessoa], pessoas: list[Pessoa], *, lado: str 
         if y in vistos:
             continue
         vistos.add(y)
-        t = _monta(tipo, foco, y, movimento, sinal, limites[2])
+        t = _monta(tipo, foco, y, movimento, sinal, limites[2], sobe=SOBE_TENTATIVA * tentativa)
         t.problemas = confere(t, foco, pessoas)
         t.foco = [p.nome for p in foco]
         if melhor is None or _nota(t, y0, alt_tipo) < _nota(melhor, y0, alt_tipo):

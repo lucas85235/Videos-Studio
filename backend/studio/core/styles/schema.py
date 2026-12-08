@@ -50,6 +50,22 @@ FAMILIES_V1 = {
     Family.screen_ui,
 }
 
+# O 3D de blocos (ADR 0005) não passa pelo renderer de imagens: o vídeo sai do motor 3D, que roda no Blender.
+FAMILIES_BLENDER = {Family.three_d}
+
+
+def implemented_families() -> set[Family]:
+    """Famílias que o app desenha nesta máquina: as do renderer e, com o Blender instalado, o 3D de blocos."""
+    from studio.engine3d.blender_exec import disponivel
+
+    return FAMILIES_V1 | FAMILIES_BLENDER if disponivel() else set(FAMILIES_V1)
+
+
+def needs_blender(style: StyleSpec | dict[str, Any]) -> bool:
+    """O vídeo do estilo sai do motor 3D (ADR 0005)? Aceita o estilo ou o JSON dele (a lista de estilos)."""
+    family = style.get("family") if isinstance(style, dict) else style.family
+    return family in FAMILIES_BLENDER
+
 
 class Structure(StrEnum):
     none = "none"
@@ -216,6 +232,10 @@ class SpeakerSpec(StrictModel):
 
 
 class ScriptSpec(StrictModel):
+    kind: Literal["informativo", "ficcao"] = "informativo"
+    """informativo: fatos reais em torno de uma pergunta. ficcao: história inventada contada como causo (o 3D de
+    blocos): outro pedido de roteiro, sem fontes, com falas de personagem em voz própria e a chamada escrita para o
+    vídeo quando o estilo não fixa uma."""
     tone: str = "narrativo, envolvente"
     structure: list[str] = ["hook", "contexto", "desenvolvimento", "cta"]
     hook_max_s: float = 3.0
@@ -767,14 +787,16 @@ def policy_warnings(style: StyleSpec) -> list[str]:
         warnings.append("Arte fotorrealista: o rótulo de conteúdo sintético será ligado em todas as plataformas.")
     if Family.ai_video in style.all_families():
         warnings.append("Vídeo IA é pago e deve ficar restrito a poucos planos-chave.")
-    if len(style.edit.camera) == 1 and len(style.edit.transitions) == 1:
+    if len(style.edit.camera) == 1 and len(style.edit.transitions) == 1 and not needs_blender(style):
+        # (no 3D de blocos a câmera e os cortes são do motor 3D: o estilo só emenda os trechos)
         warnings.append("Pouca variação de câmera e transições: risco de parecer template repetido.")
     if style.edit.grammar.meme_viral:
         warnings.append("Memes virais de terceiros no automático: podem gerar reivindicação (Content ID); uso por sua "
                         "conta.")
     if style.thumbnail.allow_editorial:
         warnings.append("Material oficial na capa: o dono pode reivindicar os direitos (Content ID); uso por sua conta.")
-    unsupported = [f for f in style.all_families() if f not in FAMILIES_V1]
+    implemented = implemented_families()
+    unsupported = [f for f in style.all_families() if f not in implemented]
     if unsupported:
         names = ", ".join(FAMILY_LABELS[f] for f in unsupported)
         warnings.append(f"Famílias ainda não implementadas no renderer (usarão o modo imagens paradas): {names}.")

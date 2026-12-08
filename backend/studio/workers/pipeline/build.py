@@ -50,7 +50,7 @@ from studio.core.speech import (
     speech_plan,
 )
 from studio.core.styles.library import get_style
-from studio.core.styles.schema import StyleSpec, grammar_for
+from studio.core.styles.schema import StyleSpec, grammar_for, needs_blender
 from studio.core.styles.visual import composition_text, language_prefix, rotate_variant, shot_text
 from studio.core.timeline import (
     PARALLAX,
@@ -75,7 +75,7 @@ from studio.models import Channel
 from studio.providers import kokoro, registry
 from studio.providers.align import map_to_script, narration_problems, word_error_rate
 from studio.providers.base import Word
-from studio.workers.pipeline import dubbing, video_clips, voice_pace
+from studio.workers.pipeline import cenas3d, dubbing, video_clips, voice_pace
 from studio.workers.pipeline.lighting import names_light, strip_light
 
 log = logging.getLogger(__name__)
@@ -2029,6 +2029,10 @@ class Builder:
 
     def run(self) -> dict[str, Any]:
         self.validate()
+        # 3D de blocos (ADR 0005): o vídeo das cenas sai do motor 3D, depois da narração (`cenas3d`).
+        engine3d = needs_blender(self.style)
+        if engine3d and self.multi_track:
+            raise BuildError(cenas3d.MULTI_TRACK)
         self.check_final_voice()
         doc = self.doc
         scenes = doc.ordered_scenes()
@@ -2039,6 +2043,8 @@ class Builder:
         record = {(seg_id, lang) for seg_id, lang, _chars in self.narrations_to_record()}
         self._total = (len(record) * W_VOICE + (n_seg - len(record)) * W_CACHED + n_seg * W_ALIGN
                        + len(drawn) * W_IMAGE + len(self.langs) * W_MIX)
+        if engine3d:
+            self._total += len(self.langs) * cenas3d.peso(self.mode)
         if self.mode == "final":
             videos_n = 1 if self.multi_track else len(self.langs)
             self._total += videos_n * (self._chunk_guess() * W_CHUNK + W_FINAL + W_THUMB)
@@ -2136,6 +2142,13 @@ class Builder:
                 hashes[seg.id] = h
                 self._tick("Alinhamento das palavras", W_ALIGN)
             timeline = self.timeline(lang, narration, timeline_images, layers, videos)
+            lang_images = images
+            if engine3d:
+                # As cenas já em quadros: o 3D sai contínuo sobre a fala e cada cena recebe o trecho dela. O pôster
+                # (quadro do meio) não vai para a tela, só para a base da capa.
+                clips3d, posters = cenas3d.build(self, lang, narration, timeline)
+                lang_images = {**images, **posters}
+                timeline = self.timeline(lang, narration, timeline_images, layers, {**videos, **clips3d})
             if pace:
                 timeline["pace"] = pace
                 self.pace[lang] = pace
@@ -2146,7 +2159,7 @@ class Builder:
             self._tick("Áudio mixado", W_MIX)
             entry = self._write_outputs(lang, timeline, mix_rel, timeline_to_srt(timeline))
             if self.mode == "final":
-                self._render_final(lang, timeline, mix_rel, images, entry)
+                self._render_final(lang, timeline, mix_rel, lang_images, entry)
             results[lang] = entry
         self.sink.progress(1.0, "Concluído")
         return {

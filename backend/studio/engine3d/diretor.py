@@ -28,7 +28,8 @@ Regras:
 - Cada cena é um cenário com as pessoas nas marcas (cada pessoa uma vez, cada marca uma pessoa). A mesma pessoa pode
   estar em várias cenas. Marca "(sentado)" só aceita as poses de sentado e as de braços.
 - Planos: o primeiro começa na palavra 0; cada um começa na palavra do corte, em ordem crescente, e dura pelo menos
-  1 segundo (o melhor é entre 1,5 e 3,5 s). Corte quando muda quem fala, quando chega a piada e quando muda de lugar.
+  1 segundo (o melhor é entre 1,2 e 2,8 s: um plano novo a cada frase ou ideia). Corte quando muda quem fala, quando
+  chega a piada ou a revelação e quando muda de lugar.
 - Tipos de plano: "aberto" para abrir um lugar novo; "geral" para mostrar todo mundo; "medio" para uma ou duas
   pessoas; "close" para a fala importante e a reação; "ombro" na conversa, por cima do ombro de "de" olhando quem está
   em "foco". Quem fala fica em foco na maior parte do tempo; mostre a reação de quem ouve num close.
@@ -39,6 +40,10 @@ Regras:
 - Poses: a pose pedida fica até outra troca. Objetos na mão ficam a cena toda.
 - Elenco: cores em #RRGGBB, bem diferentes entre as pessoas e do cenário; roupa e cabelo que contam quem é a pessoa.
 - Mostre a ideia absurda ao pé da letra sempre que der: é isso que faz rir.
+- Clima, nuvem e chuva: só quando o roteiro fala de chuva, nuvem, tempestade ou raio. Tristeza, azar, medo e raiva
+  aparecem no rosto, no corpo e na câmera, nunca numa nuvem nem em tempo fechado.
+- Variedade: cada cena no lugar que a história pede (a rua só quando a história passa por ela); a mesma ação no
+  máximo duas vezes no vídeo todo; alterne os tipos de plano.
 Devolva só o JSON no formato pedido."""
 
 
@@ -65,7 +70,7 @@ def texto_catalogo() -> str:
     for k, (descr, forma) in K.ACOES.items():
         linhas.append(f"- {k}: {descr} ({'instante: de = ate' if forma == 'instante' else 'trecho: de..ate'})")
     bloco("OBJETOS NA MÃO (\"objeto\" do lugar)", K.OBJETOS)
-    bloco("NUVEM EM CIMA DE ALGUÉM (\"nuvens\" da cena)", K.NUVENS)
+    bloco("NUVEM EM CIMA DE ALGUÉM (\"nuvens\" da cena; só se o roteiro falar de nuvem, chuva ou tempestade)", K.NUVENS)
     bloco("CABELOS", K.CABELOS)
     bloco("EXTRAS DE ROUPA", K.EXTRAS)
     bloco("PORTES", {k: f"escala {v}" for k, v in K.PORTES.items()})

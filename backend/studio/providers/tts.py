@@ -227,6 +227,7 @@ class GoogleChirp3HD(TTSProvider):
         if resp.status_code != 200:
             raise ProviderError(f"erro do Google TTS ({resp.status_code}): {resp.text[:400]}")
         audio = base64.b64decode(resp.json()["audioContent"])
+        out_dir.mkdir(parents=True, exist_ok=True)  # a 2ª tentativa do controle de qualidade grava numa subpasta nova
         raw = out_dir / "raw_chirp.wav"
         raw.write_bytes(audio)
         final = _final_wav(raw, out_dir)
@@ -254,6 +255,9 @@ class ElevenLabsTTS(TTSProvider):
         credential_fields=("api_key", "voice_id"),
         env_vars=("ELEVENLABS_API_KEY",),
         cost_note="Plano pago (Starter/Creator) para uso comercial; usado como referência no teste cego",
+        # Seed fixa (`ELEVEN_SEED`): o mesmo texto sai igual, então refazer no controle de qualidade só gasta crédito.
+        # A fala com problema fica no aviso do build ("ouça esse trecho").
+        deterministic=True,
     )
 
     _voices_cache: tuple[float, list[VoiceOption]] | None = None
@@ -320,6 +324,7 @@ class ElevenLabsTTS(TTSProvider):
         if resp.status_code != 200:
             raise ProviderError(f"erro da ElevenLabs ({resp.status_code}): {resp.text[:400]}")
         payload = resp.json()
+        out_dir.mkdir(parents=True, exist_ok=True)  # a 2ª tentativa do controle de qualidade grava numa subpasta nova
         raw = out_dir / "raw.mp3"
         raw.write_bytes(base64.b64decode(payload["audio_base64"]))
         final = _final_wav(raw, out_dir, tempo=tempo)

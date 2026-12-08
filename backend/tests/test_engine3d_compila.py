@@ -165,6 +165,12 @@ def test_rosto_e_cabeca_da_pessoa():
     assert p.rosto() == pytest.approx([1.0, 0.0, 0.0])  # yaw 90 olha para +X
     deitado = C.Pessoa("d", (0.0, 0.0, 0.0), rot=(-50.0, 0.0, 0.0))
     assert deitado.cabeca()[1] > 3 and deitado.cabeca()[2] < C.ALTURA_CABECA  # inclina para trás (+Y)
+    assert deitado.rosto()[2] == pytest.approx(math.sin(math.radians(50)))  # e olha para cima
+    # a cabeça virada gira em volta do eixo do corpo: em pé, como o yaw; deitado, continua olhando para cima
+    assert C.Pessoa("a", (0.0, 0.0, 0.0), giro=90).rosto() == pytest.approx([1.0, 0.0, 0.0])
+    virado = C.Pessoa("d", (0.0, 0.0, 0.0), rot=(-50.0, 0.0, 0.0), giro=90)
+    assert virado.rosto() == pytest.approx([1.0, 0.0, 0.0])
+    assert C.Pessoa("d", (0.0, 0.0, 0.0), rot=(-50.0, 0.0, 0.0), giro=25).rosto()[2] > 0.6
 
 
 def test_close_poe_o_rosto_acima_da_legenda_e_no_meio():
@@ -201,6 +207,27 @@ def test_ombro_deixa_a_cabeca_de_quem_esta_de_costas_na_borda_sem_tampar():
     assert za < zb  # ana na frente
     assert 0.5 < abs(xa) < 1.6 and abs(xb) < 0.45 and xa * xb < 0  # cada um de um lado
     assert not C.tampa(cam, beto.cabeca(), ana)
+
+
+def test_close_de_quem_esta_deitado_vem_de_cima_e_ve_o_rosto():
+    """Dentista do teste da fase 2: o paciente virava o corpo 50 graus para olhar o dentista (saía atravessado na
+    cadeira) e a câmera, na altura da cabeça, via a nuca e o ombro dele na frente do rosto."""
+    cen = K.CENARIOS["dentista"]
+    mc, md = cen.marcas["cadeira"], cen.marcas["ao_lado_da_cadeira"]
+    marcas = {"jair": mc, "valter": md}
+    yaw, giro = CP._olhar(CP.Lugar(quem="jair", marca="cadeira", olha="valter", objeto=""), mc, marcas)
+    assert yaw == mc.yaw and 0 < giro <= 25  # o corpo fica na cadeira; só a cabeça vira para o dentista
+    jair = C.Pessoa("jair", mc.pos, yaw, K.PORTES["idoso"], mc.rot, giro)
+    valter = C.Pessoa("valter", md.pos, md.yaw)
+    for tipo in ("close", "medio"):
+        t = C.enquadra(tipo, [jair], [jair, valter], limites=cen.cam)
+        assert not t.problemas
+        for cam in t.posicoes():
+            assert C.posicao(t.alvo_pt, t.yaw[0], t.pitch[0], t.dist[0])[2] > jair.cabeca()[2] + 1.5  # de cima
+            para_cam = (cam - jair.cabeca()) / np.linalg.norm(cam - jair.cabeca())
+            assert math.degrees(math.acos(float(jair.rosto() @ para_cam))) < 40  # quase de frente para o rosto
+    # em pé, nada muda: a câmera continua na altura da cabeça
+    assert C.enquadra("close", [valter], [jair, valter], limites=cen.cam).pitch[0] == C.TAMANHOS["close"].pitch + 1.2
 
 
 def test_conferencia_acha_rosto_tampado_camera_dentro_e_costas():
@@ -246,9 +273,29 @@ def test_parede_atras_fecha_a_lente():
     assert max(t.dist) <= 8.0 + 1e-6 and t.lente < C.TAMANHOS["geral"].lente
 
 
+def test_nova_tentativa_sobe_a_camera():
+    """Câmera recusada no Blender (alguém sentado no caminho, que a conta daqui não vê): a cada tentativa ela sobe e
+    olha por cima, em vez de só chegar mais perto pela frente (o que a punha dentro da manga de quem estava na mesa)."""
+    ana, beto = _conversa()
+    lim = K.CENARIOS["rua"].cam
+    primeira = C.enquadra("medio", [beto], [ana, beto], limites=lim)
+    for n in (1, 2, 3):
+        t = C.enquadra("medio", [beto], [ana, beto], limites=lim, tentativa=n)
+        assert t.pitch[0] == pytest.approx(primeira.pitch[0] + n * C.SOBE_TENTATIVA)
+        assert t.pitch[1] == pytest.approx(primeira.pitch[1] + n * C.SOBE_TENTATIVA)
+        cam = t.posicoes()[0]
+        assert cam[2] > beto.cabeca()[2]  # acima da cabeça de quem está em foco, olhando para baixo
+
+
 # ---------------------------------------------------------------------------------------------------- compilador
-def test_decupagem_vira_encenacao_valida():
+def _palavras_com_chuva():
     palavras, dur = _palavras()
+    palavras[48]["text"], palavras[49]["text"] = "na", "chuva."  # "Ele passa fome na chuva."
+    return palavras, dur
+
+
+def test_decupagem_vira_encenacao_valida():
+    palavras, dur = _palavras_com_chuva()
     enc, avisos = CP.compila(_dec(), palavras, dur, audio="voz/voz.wav")
     formato.valida(enc)
     assert [p["w"] for p in enc["planos"]] == [0, 5, 9, 15, 18, 32, 34, 42, 45]
@@ -279,6 +326,22 @@ def test_decupagem_vira_encenacao_valida():
     pb = beto["pers"]["beto"]
     assert pb["props"] == [list(K.OBJETOS["guarda_chuva"][2])]
     assert enc["poses"][pb["poses"][0][1]]["ombro_d"] == K.OBJETOS["guarda_chuva"][1]["ombro_d"]
+
+
+def test_sem_chuva_no_roteiro_tira_nuvem_e_tempestade():
+    """Os 3 vídeos de 05/12 saíram com nuvem de chuva em cima do narrador triste e rua de tempestade sem que o roteiro
+    falasse de chuva: virou vício. Sem palavra de chuva no roteiro, a cena fica seca e o aviso conta o que saiu."""
+    assert not CP.fala_de_chuva(_palavras()[0]) and CP.fala_de_chuva(_palavras_com_chuva()[0])
+    palavras, dur = _palavras()
+    enc, avisos = CP.compila(_dec(), palavras, dur)
+    formato.valida(enc)
+    beto = enc["cenas"]["rua_beto"]
+    assert beto["opcoes"]["clima"] == "dia" and beto["nuvens"] == []
+    assert "chuva_global" not in beto and "raios" not in beto
+    assert any("rua_beto" in a and "'dia'" in a for a in avisos)
+    assert any("nuvem tirada de beto" in a for a in avisos)
+    # o guarda-chuva na mão é objeto da cena: fica
+    assert beto["pers"]["beto"]["props"] == [list(K.OBJETOS["guarda_chuva"][2])]
 
 
 def test_rostos_piscadas_e_camera_por_plano():
@@ -383,6 +446,16 @@ def test_esquema_aceita_so_campos_conhecidos():
         _dec(dados)
 
 
+def test_extra_sem_cor_tem_cor_padrao_no_blender():
+    """O diretor pede o extra pelo nome do catálogo ("saia"), sem cor: o Blender caía em cor("") e o vídeo do 05/12
+    falhou na conferência das câmeras. Toda cor que vem do argumento do extra precisa de um padrão."""
+    src = (Path(CP.__file__).parent / "blender" / "r6.py").read_text(encoding="utf-8")
+    for no in ast.walk(ast.parse(src)):
+        if isinstance(no, ast.Call) and getattr(no.func, "id", "") == "material" and len(no.args) > 1:
+            cor = no.args[1]
+            assert not (isinstance(cor, ast.Name) and cor.id == "arg"), ast.get_source_segment(src, no)
+
+
 def test_olhar_e_angulos():
     m = K.Marca((0.0, 0.0, 0.0), 0, "x")
     outro = K.Marca((3.0, 0.0, 0.0), 0, "y")
@@ -391,6 +464,14 @@ def test_olhar_e_angulos():
     assert corpo == pytest.approx(0.45 * 90) and cabeca == pytest.approx(min(25, 0.4 * (90 - corpo)))
     assert CP._angulo((0, 0), (0, -1)) == pytest.approx(0)  # -Y = de frente para a câmera padrão
     assert math.isclose(CP._olhar(CP.Lugar(quem="a", marca="x", olha="camera", objeto=""), m, {})[0], 0.0)
+    # deitado, o corpo não sai da marca nem para olhar a câmera
+    cama = K.Marca((0.0, 0.0, 1.0), 10, "x", pose="deitado", rot=(-50.0, 0.0, 0.0))
+    assert CP._olhar(lg, cama, {"b": outro}) == (10, pytest.approx(min(25, 0.4 * (90 - 10))))
+    assert CP._olhar(CP.Lugar(quem="a", marca="x", olha="camera", objeto=""), cama, {}) == (10, 0.0)
+    # a diferença de ângulos dá a volta pelo lado mais curto: de 170 para -178 são 12 graus para a esquerda
+    atras = K.Marca((-0.1, 3.0, 0.0), 0, "y")
+    giro = CP._olhar(lg, K.Marca((0.0, 0.0, 1.0), 170, "x", rot=(-50.0, 0.0, 0.0)), {"b": atras})[1]
+    assert giro == pytest.approx(0.4 * (360 - 170 + CP._angulo((0, 0), (-0.1, 3.0))), abs=1e-6) and 0 < giro < 6
 
 
 # ---------------------------------------------------------------------------------------------------- diretor

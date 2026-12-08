@@ -293,8 +293,8 @@ def boneco(nome: str, spec: dict, rosto: str, quadros: int | None = None) -> dic
                       parent=corpo, rot=(0, 16 * sx, 0))
                 caixa(f"{nome}_bolso_jaq{sx}", (0.5, 0.06, 0.4), loc=(0.6 * sx, -0.52, 2.45), mat=escuro, chanfro=0.03,
                       parent=corpo)
-        elif tipo == "saia":
-            sm = material(f"{nome}_saia", arg, rough=0.6, spec=0.3, relevo=0.1)
+        elif tipo == "saia":  # sem cor ("saia", como o diretor pede): a da calça
+            sm = material(f"{nome}_saia", arg or spec["calca"], rough=0.6, spec=0.3, relevo=0.1)
             caixa(f"{nome}_saia", (2.1, 1.12, 1.35), loc=(0, 0, 1.55), mat=sm, chanfro=0.12, parent=corpo,
                   afina=(1.14, 1.16))
         elif tipo == "vestido":  # saia comprida, até a canela

@@ -254,8 +254,9 @@ OBJETOS_NO_COLO = frozenset({"pipoca"})
 
 # nuvenzinha que segue a cabeça de alguém e chove só nele (a piada do vídeo de teste)
 NUVENS: dict[str, str] = {
-    "chuva": "nuvem cinza pequena chovendo só em cima da pessoa (azar, tristeza, mentira)",
-    "tempestade": "nuvem escura com relâmpagos em cima da pessoa (raiva, desgraça)",
+    # Sem sentido de emoção: com "azar, tristeza" o diretor punha nuvem no narrador em todo vídeo (05/12).
+    "chuva": "nuvem cinza pequena chovendo só em cima da pessoa",
+    "tempestade": "nuvem escura com relâmpagos em cima da pessoa",
 }
 
 # tamanho do plano: altura que cabe na tela na distância do alvo (unidades do Blender; o boneco tem ~5,5 de altura)

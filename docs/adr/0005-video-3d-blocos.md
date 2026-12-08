@@ -212,6 +212,78 @@ O motor vai seguir três regras:
   - com o número exato de quadros da cena, para não cair em câmera lenta nem congelar (`fx/math.ts:371-372`).
 - **Pronto quando** você cria um Short 3D do começo ao fim pelo app.
 
+Entregue em 3 partes: (1) o motor no pipeline, (2) a tela Cenas e (3) refazer só o plano que mudou, com a boca pelo áudio.
+
+**Feito, parte 1 (05/12/2026): o motor no pipeline.**
+- **Estilo** `3d-blocos-short.yaml` (`family: three_d`):
+  - aparece em Novo vídeo só quando `blender_exec.disponivel()` acha o Blender (a resposta fica guardada por 5 min);
+  - nunca entra no catálogo que o LLM usa para sugerir estilo;
+  - sem câmera, efeito ou transição do estilo por cima: a câmera é a do 3D e o corte é seco;
+  - a legenda tem fundo transparente, o que desliga a tarja escura que o renderer põe atrás dela sobre imagem. No 3D claro a tarja virava uma faixa suja por cima dos bonecos; o contorno preto já garante a leitura, como no teste aprovado.
+- **Storyboard 3D sem LLM:** uma cena por fala, sem imagem (`Visual(type="none")`), então nada de Codex nem de aviso de imagem faltando na geração.
+- **Mudança no plano:** a encenação não sai no storyboard. Ela depende do tempo das palavras da voz final, que só existe no Builder.
+  - Por isso a voz de rascunho não roda no estilo 3D (`voice.preview.local: false`): a prévia já sai com a voz final.
+- **No Builder** (`workers/pipeline/cenas3d.py`), depois da narração e da linha do tempo, há quatro etapas, cada uma com cache próprio:
+  - `decupagem3d`: o LLM decupa. A chave é o texto e quem fala em cada palavra, a ideia, o idioma, o pedido e o catálogo.
+  - `encenacao3d`: compila com os tempos reais, confere as câmeras no Blender e grava a voz inteira ao lado (`voz.wav`, que move a boca e o aceno).
+  - `video3d`: o render. Na prévia são 25% do tamanho, 1 amostra e 1 quadro a cada 2, com cada plano voltando ao número exato de quadros a 30 qps antes de juntar; no final, é a qualidade do motor.
+  - `cena3d`: o vídeo contínuo é cortado no quadro exato de cada cena do app, com 1 quadro de folga. O pôster (quadro do meio) vira a base da capa.
+- **Mudança no plano:** não há job `cenas3d` separado. O 3D roda dentro do job de render (prévia ou final), na mesma fila do app.
+  - Um Blender por vez na máquina: o segundo vídeo 3D espera a vez ("Esperando o outro vídeo 3D terminar").
+  - Cancelar encerra o Blender, mesmo quando ele está calado no meio de um quadro.
+  - O progresso anda por plano.
+- **Mudança no plano:** o renderer não mudou. Cada cena recebe o seu trecho como mídia própria (`prov: "own"`), que toca em velocidade normal. O quadro de folga garante que ele nunca chega ao fim do arquivo.
+- **Teste pelo app:** "O dentista que cobra POR SORRISO" (`prj_i930jhonhq`), com 5 falas e 50,1 s de vídeo. Saíram 18 planos em 3 cenas.
+  - Tempos: decupagem ~70 s, câmeras ~10 s, Blender ~14 min (~45 s por plano) e Remotion ~2 min, ~18 min no total.
+  - O vídeo final bate quadro a quadro com o 3D, a −14,1 LUFS e sem aviso.
+  - Refazer sem mudança reaproveita todo o 3D do cache; só a montagem no Remotion roda de novo.
+- **Achado no teste:** o paciente deitado na cadeira do dentista virava o corpo 50° para olhar o dentista e ficava atravessado na cadeira.
+  - Os closes dele, na altura da cabeça, mostravam a nuca e o ombro na frente do rosto (6 planos de 18).
+  - Virou regra do motor (versão 0.2):
+    - deitado, o corpo fica na marca e só a cabeça vira;
+    - a câmera conhece o giro da cabeça (`Pessoa.giro`);
+    - no close e no médio de quem tem o rosto apontado para cima, a câmera sobe até 35° e olha para baixo, na direção do rosto.
+- **Roteiro de ficção.** Sua opinião sobre o vídeo do dentista: a animação ficou boa, mas o roteiro saiu fraco e sem graça perto do primeiro teste, e a chamada ficou padronizada.
+  - Causa: o roteiro saía do pedido dos vídeos informativos ("o vídeo responde UMA pergunta", "E o contrário também existe:") e virava uma lista de piadas em terceira pessoa. A chamada fixa do estilo fechava o vídeo.
+  - Agora o estilo pede `script.kind: ficcao`, que troca o pedido (`authoring.FICTION_SYSTEM`) pela receita do teste aprovado:
+    - narrador em primeira pessoa que sofre com a ideia;
+    - 3 ou 4 piadas rápidas de consequência;
+    - plantio e colheita;
+    - clímax contra o relógio, virada e fim de coração quente.
+  - A chamada é escrita para cada vídeo, brincando com a ideia dele.
+  - Quem fala ganha voz própria do Gemini. A voz vai para `style_overrides.script.speakers` do projeto, e o narrador mantém a dele.
+  - Alvo de 70 s (de 45 a 90), porque a história precisa de tempo.
+  - Mesma premissa, roteiro novo (`prj_r90m1zjxo8`): 233 palavras, com Bia e o doutor falando e a chamada "Curte o vídeo enquanto sorrir aqui ainda não custa dez reais."
+  - O vídeo dele tem 87 s, 35 planos, 6 bonecos e 7 cenas (cadeira do dentista e rua), e o render levou 26 min.
+  - Achado nesse vídeo: o diretor pediu "saia" sem cor, como o catálogo oferece, e o Blender caía na conferência das câmeras. Agora a saia sem cor usa a cor da calça, e um teste confere que toda cor de extra tem padrão.
+  - Ficou de fora: no close de quem está em pé ao lado da cadeira, o braço levantado do paciente às vezes enche a frente do quadro. A medida de quem tampa a câmera só conhece cabeça e tronco.
+- **Receita refeita (06/12).** Sua opinião sobre os 3 vídeos de 05/12 (avó lutadora, firma do espirro, bicho do cinema): os três têm os mesmos vícios (nuvem em cima de alguém, chuva, estrutura igual), ganchos fracos e conteúdo desinteressante.
+  - Causa no roteiro: a receita de 05/12 virou molde. Os três têm três tentativas em lista, relógio até um prazo, onomatopeia como piada, "Curte o vídeo, senão…" e fim de rotina fofa.
+  - Causa no diretor: o catálogo descrevia as nuvens como "azar, tristeza, mentira", e toda tristeza virava nuvem de chuva em cima do narrador. A rua com tempestade apareceu em 2 dos 3.
+  - Estudo de 6 Shorts narrados que você mandou (0,5 a 5 mi de views):
+    - uma lei com preço que não volta, quase sempre um jogo ou costume conhecido levado ao pé da letra;
+    - perigo e pergunta aberta já no gancho;
+    - 2 ou 3 regras precisas, todas reaproveitadas, e o clímax resolvido por uma brecha na regra;
+    - detalhes do mundo que viram pista;
+    - uma corrente de perguntas no lugar de uma lista de tentativas;
+    - coração (perda, sacrifício, amor);
+    - fim com retorno ou arrepio.
+    - Têm 140 a 180 s, a ~4 palavras/s, com um plano novo por frase (mediana de 1,25 a 2,25 s), insertos de objeto e texto dentro do mundo.
+  - Mudou no roteiro:
+    - `FICTION_SYSTEM` com esses 7 princípios e uma lista de vícios proibidos;
+    - na ficção, as etapas do estilo viram ingredientes, sem ordem. Com a ordem fixa, os 3 roteiros novos abriram o 2º trecho com "As regras são…" e o 3º com "Por isso…";
+    - o pedido traz os 6 roteiros recentes do estilo (começo, fim, nomes e aberturas de trecho), para o novo não repetir;
+    - alvo de 100 s, voz a 1,1 com 0,12 s entre falas.
+  - Mudou no diretor e no motor (versão 0.4):
+    - nuvem, chuva e tempestade só quando o roteiro fala delas (`compila.fala_de_chuva`). Fora disso, o compilador troca o clima e tira a nuvem, com aviso;
+    - a mesma ação no máximo duas vezes no vídeo;
+    - planos de 1,2 a 2,8 s.
+  - Ficou de fora: o motor não tem noite, multidão, objeto gigante, inserto de objeto, texto dentro do mundo nem flashback. É o que as referências mais usam no visual.
+- **Limites que ficaram (próximas partes):**
+  - com as etapas automáticas ligadas, "Criar vídeo" vai direto ao final, sem prévia 3D;
+  - a tela Cenas ainda mostra "Sem imagem" e avisos de imagem nas cenas 3D;
+  - mudar uma fala refaz o vídeo 3D inteiro.
+
 ### Fase 3: crescer, depois de usar
 
 - "Pedir à IA" mexe na encenação ("câmera mais perto", "ela ri aqui") e refaz só aquele plano.

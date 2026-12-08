@@ -6,4 +6,4 @@ conferência. Lado do Blender (`blender/`): monta, anima e renderiza um cenário
     python -m studio.engine3d render encenacao.json --trabalho PASTA
 """
 
-VERSAO_MOTOR = "0.1"
+VERSAO_MOTOR = "0.4"

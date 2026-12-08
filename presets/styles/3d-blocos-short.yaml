@@ -1,0 +1,92 @@
+id: 3d-blocos-short
+name: "3D de blocos (Short)"
+description: "Bonecos 3D de blocos encenam o roteiro: o diretor automático escolhe o cenário, a câmera, o rosto e o gesto de cada fala. Precisa do Blender instalado."
+# ADR 0005: o vídeo sai do motor 3D (`studio.engine3d`) e cada cena do app é um trecho dele. Sem imagem por cena, sem
+# câmera nem efeito do estilo por cima (a câmera é a do 3D) e corte seco: o trecho de uma cena emenda no da próxima.
+family: three_d
+families_mix: [three_d]
+structure: none
+tags: [humor, animacao, 3d, shorts]
+
+format:
+  type: short
+  aspect: "9:16"
+  resolution: 1080x1920
+  fps: 30
+  # A história precisa de tempo: regra, perigo, uma corrente de descobertas e a virada pela regra. As referências de
+  # 06/12 (Shorts narrados de 0,5 a 5 mi de views) têm de 140 a 180 s; 100 s é o meio-termo com o render 3D.
+  duration: { target_s: 100, min_s: 60, max_s: 150 }
+
+languages:
+  primary: pt-BR
+  outputs: [pt-BR]
+  delivery: separate_videos
+
+script:
+  # Ficção em primeira pessoa (`authoring.FICTION_SYSTEM`, refeita em 06/12 a partir de 6 referências). Sem chamada
+  # fixa: o vídeo fecha no fim da própria história; quem fala ganha voz própria. A receita de antes (três tentativas,
+  # relógio, "Ploft", "Curte o vídeo, senão...") deixou os 3 vídeos de 05/12 iguais.
+  kind: ficcao
+  tone: "fábula absurda contada a sério em primeira pessoa: uma lei impossível tratada como coisa da vida, com perigo de verdade, regras claras, mistério e humor nos detalhes; o gênero muda de um vídeo para outro (comédia, aventura, terror leve, drama)"
+  # Ingredientes, não uma ordem: o pedido diz que só o gancho abre e o fim fecha. Com etapas em ordem fixa ("regras",
+  # "o_mundo", "o_problema_de_hoje"), os 3 roteiros de 06/12 abriram o 2º trecho com "As regras são..." e o 3º com
+  # "Por isso...".
+  structure: [gancho, lei_e_preco, mundo_em_detalhes, quem_importa, pistas_e_descobertas, virada_pela_regra, fim_com_retorno]
+  hook_max_s: 3
+  # A narração medida nos 3 vídeos de 05/12 (ElevenLabs, com as pausas) deu ~176 palavras por minuto.
+  words_per_minute: { pt-BR: 170 }
+  banned_phrases: ["neste vídeo", "não esqueça de se inscrever", "num mundo onde", "nessa cidade", "nesta cidade", "imagine", "já tentei", "ploft", "curte o vídeo", "as regras são"]
+
+voice:
+  voice: Puck
+  style_prompt: "Narre como quem conta uma história estranha que aconteceu com você: ritmo rápido e envolvente, sério no perigo e com timing de comédia nos detalhes."
+  # As referências narram a ~4 palavras por segundo, quase sem pausa; a 1.0 com 0,2 s entre falas ficava arrastado.
+  speed: 1.1
+  gap_s: 0.12
+  # Os cortes e a boca dos bonecos seguem o tempo das palavras: a prévia já sai com a voz final (a voz local tem
+  # outro ritmo e o 3D teria de ser refeito no vídeo final).
+  preview: { local: false }
+
+art:
+  # Fontes da mídia (ADR 0004): tudo próprio. O vídeo sai do motor 3D: nem imagem de IA nem material de terceiros.
+  sources: { mix: { own: 1.0, official: 0.0, capture: 0.0, free: 0.0, stock: 0.0, graphic: 0.0, meme: 0.0, ai: 0.0 }, ai_max_share: 0.3 }
+  # Linguagem só para o que ainda pedir imagem (a capa sem pôster, uma cena trocada à mão): a mesma do vídeo.
+  languages: [render_3d]
+  bible: "bonecos 3D de blocos, estilo brinquedo, cabeça grande e rosto desenhado, cores vivas"
+  banned: ["texto", "letras", "logotipos", "marca d'água", "fotorrealismo"]
+
+edit:
+  grammar: { editor: "off" }
+  # O avatar do canal não entra: quem aparece são os bonecos.
+  presenter: "off"
+  camera: { static: 1 }
+  transitions: { cut: 1 }
+  effects: []
+  captions:
+    style: word
+    font: Montserrat
+    weight: 900
+    size: 86
+    color: "#FFFFFF"
+    highlight: "#FFD400"
+    stroke: 9
+    position: bottom
+    max_words_per_line: 1
+    uppercase: true
+    # Fundo transparente desliga a tarja escura que o renderer põe atrás da legenda sobre imagem (no 3D claro ela
+    # vira uma faixa suja por cima dos bonecos); o contorno preto já segura a leitura, como no teste aprovado.
+    background: "rgba(0,0,0,0)"
+  progress_bar: false
+
+audio:
+  music: { source: procedural, mood: playful, volume_db: -20, ducking: true }
+  # Sem efeito no corte: as cenas do app não são os cortes do 3D (o corte do 3D cai no meio delas).
+  sfx: { auto: false, pack: basic, volume_db: -9 }
+  loudness_lufs: -14
+
+thumbnail: { template: sem-texto, variations: 1, per_language: false }
+
+publish:
+  targets:
+    - { platform: youtube, driver: youtube_native, privacy: private }
+  ai_label: auto
