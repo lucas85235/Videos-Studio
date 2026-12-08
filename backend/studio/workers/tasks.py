@@ -13,6 +13,7 @@ from studio.core.project import service
 from studio.core.project.document import THUMB_WORDS_MAX, Metadata
 from studio.core.project.pool import Pool, save_pool
 from studio.core.styles.library import get_style
+from studio.core.styles.schema import needs_blender
 from studio.db import session_scope
 from studio.models import Channel, utcnow
 from studio.providers import media_search
@@ -754,6 +755,38 @@ def _auto_package(ctx: JobContext, payload: dict[str, Any]) -> list[str]:
         return [f"O pacote de título e thumb não saiu: {exc}"]
 
 
+RECENT_FICTION = 6
+"""Quantos roteiros recentes do mesmo estilo de ficção entram no pedido de um roteiro novo."""
+RECENT_PARTS = 8
+"""Quantas aberturas de trecho de cada roteiro recente entram no pedido (as 3 primeiras palavras de cada uma)."""
+
+
+def recent_fiction(project_id: str, style_id: str, limit: int = RECENT_FICTION) -> list[dict[str, Any]]:
+    """Os últimos roteiros do mesmo estilo (o mais novo primeiro): título, primeira e última frase, quem fala e as
+    primeiras palavras dos trechos do meio narrados (`partes`). Vão no pedido do roteiro de ficção para o novo não
+    repetir premissa, nomes, molde e final (`authoring.recent_fiction_block`)."""
+    out: list[dict[str, Any]] = []
+    for row in service.list_projects():
+        if len(out) >= limit:
+            break
+        if row["id"] == project_id or row["style_id"] != style_id:
+            continue
+        try:
+            other = service.get_doc(row["id"])
+        except Exception:  # noqa: BLE001 - projeto sem versão legível: fica de fora
+            continue
+        lang = other.primary_language
+        falas = [s for s in other.segments if s.text_for(lang).strip()]
+        if not falas:
+            continue
+        narra = [s.text_for(lang).split() for s in falas[1:-1] if s.speaker in ("narrator", "narrador")]
+        out.append({"titulo": other.title or row["title"], "comeco": falas[0].text_for(lang).strip(),
+                    "fim": falas[-1].text_for(lang).strip(),
+                    "nomes": sorted({s.speaker for s in falas} - {"narrator", "narrador"}),
+                    "partes": [" ".join(palavras[:3]) for palavras in narra][:RECENT_PARTS]})
+    return out
+
+
 @job("script")
 def run_script(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
     project_id = ctx.project_id
@@ -762,9 +795,10 @@ def run_script(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
     doc = service.get_doc(project_id)
     style = get_style(doc.style_id, doc.style_overrides)
     lessons = _project_lessons(doc, style)
+    recent = recent_fiction(project_id, doc.style_id) if style.script.kind == "ficcao" else None
     new_doc, provider = authoring.generate_script(doc, style, project_id=project_id, job_id=ctx.job_id,
                                                   persona=_channel_info(doc.channel_id).get("persona", ""),
-                                                  lessons=lessons)
+                                                  lessons=lessons, recent=recent)
     version = service.commit(project_id, new_doc, f"Roteiro gerado ({provider})", author="ai")
     _record_lessons(project_id, "script", lessons, version)
     service.set_status(project_id, "script_review")
@@ -780,6 +814,8 @@ def run_storyboard(ctx: JobContext, payload: dict[str, Any], *, find_inline: boo
     assert project_id
     doc = service.get_doc(project_id)
     style = get_style(doc.style_id, doc.style_overrides)
+    if needs_blender(style):
+        return _storyboard_3d(ctx, project_id, doc, style)
     ctx.progress(0.05, "Juntando material real")
     pool, edit_issues = _gather_pool(ctx, project_id, doc, style)
     ctx.progress(0.1, "Planejando as cenas")
@@ -829,6 +865,20 @@ def run_storyboard(ctx: JobContext, payload: dict[str, Any], *, find_inline: boo
     if warnings:
         result["warnings"] = warnings
     return result
+
+
+def _storyboard_3d(ctx: JobContext, project_id: str, doc: Any, style: Any) -> dict[str, Any]:
+    """3D de blocos (ADR 0005): uma cena por segmento, sem acervo, sem busca de mídia e sem imagem a gerar. O som de
+    rascunho também não sai: a prévia do 3D já vem com a voz final."""
+    ctx.progress(0.3, "Dividindo a narração em cenas")
+    new_doc, provider, review = authoring.storyboard_3d(doc, style)
+    counts = review["counts"]
+    version = service.commit(project_id, new_doc, f"Cenas 3D: {counts['scenes']} cenas", author="ai")
+    service.update_settings(project_id, {"storyboard_review": {**review, "provider": provider, "version": version}})
+    service.set_status(project_id, SCENES_REVIEW_STATUS if _gates(project_id).get("storyboard", False) else "storyboard")
+    ctx.progress(1.0, "Cenas prontas para revisão")
+    return {"version": version, "provider": provider, "scenes": counts["scenes"], "new_images": 0, "reused": 0,
+            "cards": 0}
 
 
 POOL_FAILED = "O acervo de material real não saiu nesta rodada: o storyboard seguiu sem ele (o detalhe está no log)."
@@ -934,6 +984,9 @@ def _queue_sound(ctx: JobContext, project_id: str) -> None:
 
     if get_settings().offline or ctx.cancelled() or not _gates(project_id).get("storyboard", False):
         return
+    doc = service.get_doc(project_id)
+    if not get_style(doc.style_id, doc.style_overrides).voice.preview.local:
+        return  # a prévia já sai com a voz final (ex.: o 3D de blocos): não há rascunho grátis para tocar
     try:
         get_runner().submit("sound", {"quiet": True}, project_id)
     except Exception:  # noqa: BLE001 - a tela também sabe pedir o som

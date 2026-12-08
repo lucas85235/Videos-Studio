@@ -22,7 +22,7 @@ from studio.core.styles.library import (
     load_presets,
     save_user_style,
 )
-from studio.core.styles.schema import FAMILIES_V1, FAMILY_LABELS, StyleSpec, policy_warnings
+from studio.core.styles.schema import FAMILY_LABELS, StyleSpec, implemented_families, policy_warnings
 from studio.db import session_scope
 from studio.ids import new_id
 from studio.models import Channel, CostEntry, ProviderUsage
@@ -68,8 +68,9 @@ def styles() -> list[dict[str, Any]]:
 
 @router.get("/styles/meta")
 def styles_meta() -> dict[str, Any]:
+    implemented = implemented_families()
     return {
-        "families": [{"id": f.value, "label": FAMILY_LABELS[f], "implemented": f in FAMILIES_V1} for f in FAMILY_LABELS],
+        "families": [{"id": f.value, "label": FAMILY_LABELS[f], "implemented": f in implemented} for f in FAMILY_LABELS],
         "schema": StyleSpec.model_json_schema(),
     }
 

@@ -558,3 +558,41 @@ def mock_pool_curation(ctx: dict[str, Any]) -> dict[str, Any]:
 def mock_search_queries(ctx: dict[str, Any]) -> dict[str, Any]:
     """Buscas do acervo offline (`pool_curation.english_topics`): o nome como está."""
     return {"queries": [{"label": label, "query": label} for label in ctx.get("labels", []) or []]}
+
+
+def _mock_plano_3d(palavra: int, tipo: str, foco: list[str], rostos: list[dict[str, Any]]) -> dict[str, Any]:
+    return {"palavra": palavra, "cena": "rua", "tipo": tipo, "foco": foco, "de": "", "lado": "frente",
+            "movimento": "aproxima", "rostos": rostos, "acoes": [], "poses": []}
+
+
+def mock_encenacao3d(ctx: dict[str, Any]) -> dict[str, Any]:
+    """Decupagem do vídeo 3D offline (`engine3d.diretor`): quem fala (até dois) numa calçada, um plano aberto e um
+    close a cada troca de quem fala ou a cada 3 s."""
+    palavras = ctx.get("palavras", []) or []
+    quem: list[str] = []
+    for w in palavras:
+        who = w.get("who") or "narrador"
+        if who != "narrador" and who not in quem:
+            quem.append(who)
+    quem = quem[:2] or ["narrador"]
+    elenco = [{"nome": n, "pele": "#E9A774", "cabelo": "curto", "cor_cabelo": "#3A2412",
+               "tronco": ("#D94F6B", "#3A5DB5")[i % 2], "calca": "#2F3E66", "sapato": "#F2F2F2", "manga": "curta",
+               "extras": [], "porte": "adulto"} for i, n in enumerate(quem)]
+    marcas = ["calcada_esq", "calcada_dir"] if len(quem) > 1 else ["calcada"]
+    lugares = [{"quem": n, "marca": m, "olha": "", "objeto": ""} for n, m in zip(quem, marcas, strict=False)]
+    planos = [_mock_plano_3d(0, "aberto", [], [{"quem": n, "expressao": "sorriso", "palavra": -1} for n in quem])]
+    ultimo = palavras[0]["start"] if palavras else 0.0
+    anterior = palavras[0].get("who") if palavras else None
+    fim = palavras[-1]["end"] if palavras else 0.0
+    for i, w in enumerate(palavras[1:], 1):
+        who = w.get("who") or "narrador"
+        troca = who != anterior and w["start"] - ultimo >= 1.5
+        if (troca or w["start"] - ultimo >= 3.0) and fim - w["start"] >= 1.2:
+            alvo = who if who in quem else quem[len(planos) % len(quem)]
+            planos.append(_mock_plano_3d(i, "close" if len(planos) % 2 else "medio", [alvo],
+                                         [{"quem": alvo, "expressao": "sorrisao", "palavra": -1}]))
+            ultimo = w["start"]
+        anterior = who
+    return {"titulo": "Vídeo 3D (offline)", "elenco": elenco,
+            "cenas": [{"id": "rua", "cenario": "rua", "clima": "", "lugares": lugares, "nuvens": []}],
+            "planos": planos}

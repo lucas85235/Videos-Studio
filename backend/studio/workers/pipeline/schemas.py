@@ -52,6 +52,14 @@ SCRIPT_SCHEMA = _obj(
     }
 )
 
+# Ficção (`script.kind: ficcao`): o mesmo roteiro e a voz de cada personagem que fala (um nome de `GEMINI_VOICES`).
+FICTION_SCRIPT_SCHEMA = _obj(
+    {
+        **SCRIPT_SCHEMA["properties"],
+        "voices": {"type": "array", "items": _obj({"speaker": S, "voice": S})},
+    }
+)
+
 # Tipos de cena que o storyboard pode escolher ("count" só no Top 10; "video" e "document" ficam de fora; "chart" e
 # "map" só são explicados no pedido quando o estilo é da família de dados e geografia).
 STORYBOARD_KINDS = ["image", "stat", "compare", "title", "text", "quote", "count", "chart", "map"]
