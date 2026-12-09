@@ -7,6 +7,8 @@ Para cada ação pedida (pelo cérebro ou por uma regra), em ordem:
    agente também nunca cria conta, digita senha ou cartão, mexe em pagamento ou compra anúncio: essas ações nem
    existem no catálogo.
 3. **Modo da categoria** (`settings.mode_for`): desligado bloqueia; aprovar deixa na fila; livre e avisar executam.
+   A exceção é a fase 6: agendar no YouTube num canal com a regra de publicação ligada sai sozinho (com aviso) quando
+   o vídeo passa na regra (`autonomy.publish_check`); quando não passa, a sua aprovação vem com o motivo.
 4. **Orçamento**, só quando ia executar sozinho: projetos novos por dia, gasto do dia em provedores pagos e a fração
    da cota do YouTube. Passou do teto: em vez de executar, pede a sua aprovação (com o motivo).
 """
@@ -123,6 +125,25 @@ def _budget(spec: Any, args: Any, st: dict[str, Any], now: datetime) -> str | No
     return None
 
 
+def _publish_rule(spec: Any, args: Any, channel_id: str | None, st: dict[str, Any], now: datetime) -> Decision:
+    """Agendar no YouTube: espera você, a não ser que a regra de publicação do canal deixe (fase 6)."""
+    from studio.workers.agent import autonomy
+
+    try:
+        allowed, why = autonomy.publish_check(args.project_id, getattr(args, "idioma", None), channel_id, st=st,
+                                              now=now)
+    except Exception as exc:  # noqa: BLE001 - na dúvida, espera você
+        allowed, why = False, f"não deu para conferir a regra de publicação do canal ({exc})"
+    if allowed is None:
+        return Decision(APPROVE, "aprovar", "espera a sua aprovação")
+    if allowed is False:
+        return Decision(APPROVE, "aprovar", f"pede aprovação: {why}")
+    over = _budget(spec, args, st, now)
+    if over:
+        return Decision(APPROVE, "aprovar", f"pede aprovação: {over}")
+    return Decision(EXECUTE, "avisar", why)
+
+
 def decide(spec: Any, args: Any, *, channel_id: str | None = None, st: dict[str, Any] | None = None,
            now: datetime | None = None) -> Decision:
     """O que fazer com a ação (`args` já validados pelo catálogo)."""
@@ -142,6 +163,8 @@ def decide(spec: Any, args: Any, *, channel_id: str | None = None, st: dict[str,
         return Decision(BLOCK, mode, f"a categoria '{settings.CATEGORIES.get(category, category)}' está "
                                      "desligada nos ajustes do agente")
     if mode == "aprovar":
+        if getattr(spec, "name", "") == "agendar_publicacao":
+            return _publish_rule(spec, args, channel_id, st, now)
         return Decision(APPROVE, mode, "espera a sua aprovação")
     over = _budget(spec, args, st, now)
     if over:

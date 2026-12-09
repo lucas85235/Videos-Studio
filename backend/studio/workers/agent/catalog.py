@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from studio.db import session_scope
 from studio.models import AgentFeedback, Channel, Idea, Lesson, Project, Series, YouTubeComment
@@ -1127,8 +1127,72 @@ def agendar_publicacao(a: PublishArgs, ctx: Ctx) -> dict[str, Any]:
     out = plan_youtube_batch([{"project_id": a.project_id, "lang": ready[0]["lang"]}], ctx.submit)[0]
     if out.get("error"):
         raise ActionFailed(out["error"])
-    return {"texto": f"{out.get('title') or a.project_id} agendado para {out['publish_at']}",
+    try:  # no fuso do canal, como na agenda
+        when = datetime.fromisoformat(str(out["publish_at"]).replace("Z", "+00:00")).strftime("%d/%m/%Y às %H:%M")
+    except ValueError:
+        when = str(out["publish_at"])
+    return {"texto": f"{out.get('title') or a.project_id} agendado para {when}",
             "job_id": out.get("job_id"), "publish_at": out["publish_at"]}
+
+
+@action("conferir_video", label="Conferir o vídeo final", category="producao", level=1, args=PublishArgs,
+        description="roda a conferência do vídeo final (volume, tela preta, textos perto do corte, novidade frente "
+                    "aos últimos vídeos do canal); a publicação automática do canal só sai com ela feita e limpa")
+def conferir_video(a: PublishArgs, ctx: Ctx) -> dict[str, Any]:
+    from studio.workers.publish.schedule import ready_for_youtube
+
+    ready = [r for r in ready_for_youtube() if r["project_id"] == a.project_id and (not a.idioma or r["lang"] == a.idioma)]
+    if not ready:
+        raise ActionFailed("sem vídeo final novo para conferir (ou já foi enviado)")
+    job = ctx.submit("final_check", {"lang": ready[0]["lang"]}, a.project_id)
+    return {"texto": f"conferência do vídeo final de {ready[0]['title']} na fila", "job_id": job.get("id")}
+
+
+class AutonomyArgs(Args):
+    channel_id: str = Field(min_length=1, max_length=32)
+    categoria: str = Field(min_length=1, max_length=30)
+    modo: Literal["livre", "avisar"] = "avisar"
+    formatos: list[Literal["short", "long"]] = Field(default_factory=lambda: ["short"], min_length=1, max_length=2)
+    por_dia: int = Field(default=1, ge=1, le=10)
+    aceitar_avisos: bool = False
+
+    @field_validator("categoria")
+    @classmethod
+    def _category(cls, value: str) -> str:
+        from studio.workers.agent import settings
+
+        if value not in settings.CATEGORIES:
+            raise ValueError(f"categoria desconhecida: '{value}'")
+        if value != "publicacao" and value in settings.FLOOR:
+            raise ValueError(f"'{settings.CATEGORIES[value]}' sempre pede a sua aprovação")
+        return value
+
+
+@action("liberar_autonomia", label="Liberar mais autonomia", category="autonomia", level=2, args=AutonomyArgs,
+        description="pede para você liberar mais autonomia num canal, com os seus dados (aprovações seguidas sem "
+                    "mudança): ligar a publicação automática (categoria publicacao, com formatos short/long, por_dia "
+                    "e aceitar_avisos) ou passar uma categoria que pede aprovação para modo 'avisar'")
+def liberar_autonomia(a: AutonomyArgs, ctx: Ctx) -> dict[str, Any]:
+    from studio.workers.agent import autonomy, settings
+
+    with session_scope() as s:
+        row = s.get(Channel, a.channel_id)
+        if row is None:
+            raise ActionFailed(f"canal não encontrado: {a.channel_id}")
+        name = row.name
+    if a.categoria == "publicacao":
+        autonomy.set_publish_rule(a.channel_id, ligada=True, formatos=list(a.formatos), por_dia=a.por_dia,
+                                  aceitar_avisos=a.aceitar_avisos, origem="você aprovou o pedido do agente",
+                                  now=ctx.now)
+        what = " e ".join(settings.PUBLISH_FORMATS[f] for f in a.formatos)
+        return {"texto": f"publicação automática ligada em {name}: {what}, até {a.por_dia} por dia",
+                "channel_id": a.channel_id}
+    try:
+        settings.set_category_mode(a.categoria, a.modo, a.channel_id)
+    except settings.SettingsError as exc:
+        raise ActionFailed(str(exc)) from exc
+    return {"texto": f"{settings.CATEGORIES[a.categoria]} em {name}: {settings.MODES[a.modo].lower()}",
+            "channel_id": a.channel_id}
 
 
 class ReplyArgs(Args):

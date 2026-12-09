@@ -89,8 +89,23 @@ def _shorts_work(projects: list[dict[str, Any]]) -> dict[str, list[dict[str, Any
     return {"sem_sugestao": suggest[:5], "para_cortar": cut[:5]}
 
 
+def _ready_items(channel_id: str, ready: list[dict[str, Any]], auto: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Vídeos finais prontos para agendar. Com a publicação automática do canal ligada, diz se a conferência do vídeo
+    final já foi feita (sem ela, a regra não agenda sozinho)."""
+    items = [{"project_id": r["project_id"], "titulo": r["title"], "idioma": r["lang"]}
+             for r in ready if r["channel_id"] == channel_id][:6]
+    if auto and auto.get("ligada"):
+        from studio.workers.finalcheck.report import preflight
+
+        for item in items:
+            item["conferido"] = bool(_safe("conferencia", lambda item=item: preflight(
+                item["project_id"], item["idioma"]).get("fresh"), False))
+    return items
+
+
 def _channel_summary(row: Channel, projects: list[dict[str, Any]], ready: list[dict[str, Any]],
                      upcoming: list[dict[str, Any]], now: datetime) -> dict[str, Any]:
+    from studio.workers.agent import autonomy
     from studio.workers.agent.catalog import _metrics_rows
     from studio.workers.business import ideas
     from studio.workers.ops.stock import channel_stock
@@ -112,6 +127,7 @@ def _channel_summary(row: Channel, projects: list[dict[str, Any]], ready: list[d
     by_status: dict[str, int] = {}
     for p in projects:
         by_status[p["status"]] = by_status.get(p["status"], 0) + 1
+    auto = _safe("regra", lambda: autonomy.brief(row.id, now), None)
     return {
         "id": row.id,
         "nome": row.name,
@@ -129,12 +145,12 @@ def _channel_summary(row: Channel, projects: list[dict[str, Any]], ready: list[d
         "series": series,
         "projetos_por_status": by_status,
         "esperando_sua_revisao": in_review,
-        "prontos_para_agendar": [{"project_id": r["project_id"], "titulo": r["title"], "idioma": r["lang"]}
-                                 for r in ready if r["channel_id"] == row.id][:6],
+        "prontos_para_agendar": _ready_items(row.id, ready, auto),
         "agendados": [u for u in upcoming if u.get("channel_id") == row.id][:6],
         "shorts": _shorts_work(projects),
         "videos_top": _safe("metricas", lambda: _metrics_rows(row.id, 5), []),
         "pausado": bool(((row.settings or {}).get("agent") or {}).get("paused")),
+        "publicacao_automatica": auto,
         "meta": _safe("meta", lambda: _goal(row.id), None),
         "demanda": _safe("demanda", lambda: _demand(row.id, now), []),
     }
