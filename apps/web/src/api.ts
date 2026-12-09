@@ -1322,6 +1322,8 @@ export const JOB_LABELS: Record<string, string> = {
   media_find: 'Busca de mídia oficial',
   video_research: 'Pesquisa de vídeos',
   video_library: 'Analisando seus vídeos',
+  // Agente (ADR 0006)
+  agent_cycle: 'Agente pensando',
 };
 
 /* ------------------------------------------------------------------ */

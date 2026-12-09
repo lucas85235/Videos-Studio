@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { analyticsApi, type Lesson } from '../../apiAnalytics';
 import { Badge, Button, Empty, ErrorBox, Field, Input, Select, Skeleton, Textarea, useToast } from '../../ui';
 
-const ORIGIN_LABELS: Record<string, string> = { manual: 'à mão', experimento: 'experimento', metricas: 'métricas', retro: 'retro' };
+const ORIGIN_LABELS: Record<string, string> = { manual: 'à mão', experimento: 'experimento', metricas: 'métricas', retro: 'retro', agente: 'agente' };
 
 const scopeLabel = (scope: string, channels: Record<string, string>) => {
   if (scope === 'global') return 'Todos os canais';

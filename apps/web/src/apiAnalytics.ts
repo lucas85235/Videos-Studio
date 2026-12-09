@@ -128,7 +128,7 @@ export type ExperimentInput = {
 };
 
 export type LessonStatus = 'proposta' | 'aplicada' | 'descartada';
-export type LessonOrigin = 'manual' | 'experimento' | 'metricas' | 'retro';
+export type LessonOrigin = 'manual' | 'experimento' | 'metricas' | 'retro' | 'agente';
 export type Lesson = {
   id: string;
   scope: string;

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { HeartPulse } from 'lucide-react';
 import React from 'react';
+import { Link } from 'react-router-dom';
 import { JOB_LABELS } from '../../api';
 import { AGENT_STATUS_KEY, agentApi, type AgentEvent, type AgentStatus } from '../../apiAgent';
 import { Badge, type BadgeTone, ErrorBox, Section, Skeleton, formatRelative } from '../../ui';
@@ -78,9 +79,35 @@ const AgentBody: React.FC<{ s: AgentStatus }> = ({ s }) => {
   const counts = Object.entries(s.events_today).filter(([kind]) => kind !== 'relogio');
   const events = s.recent_events.slice(0, 8);
 
+  const brain = s.brain;
   return (
     <>
+      {brain.pending_approvals ? (
+        <Link
+          to="/agente?aba=aprovacoes"
+          className="mb-3 block rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-200 hover:bg-amber-500/15"
+        >
+          {brain.pending_approvals === 1 ? '1 ação esperando a sua aprovação' : `${brain.pending_approvals} ações esperando a sua aprovação`}
+        </Link>
+      ) : null}
+      {brain.last_run?.summary ? (
+        <div className="mb-3 rounded-lg border border-line px-3 py-2 text-sm">
+          <p className="text-xs text-subtle">
+            {brain.last_run.kind_label}
+            {brain.last_run.started_at ? ` · ${formatRelative(brain.last_run.started_at)}` : ''} ·{' '}
+            <Link to="/agente" className="text-accent hover:underline">
+              abrir o Agente
+            </Link>
+          </p>
+          <p className="mt-1 text-fg">{brain.last_run.summary}</p>
+        </div>
+      ) : null}
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] content-start gap-x-4 gap-y-2 text-sm">
+        <dt className="text-muted">Cérebro</dt>
+        <dd className="text-fg">
+          {brain.thinking ? 'pensando agora' : brain.active ? 'ligado' : 'desligado nos ajustes'}
+          <span className="text-subtle">{` · ${brain.cycles_today} de ${brain.cycles_per_day} ciclos hoje`}</span>
+        </dd>
         <dt className="text-muted">Última volta</dt>
         <dd className="text-fg">{s.heartbeat ? formatRelative(s.heartbeat) : 'ainda não deu nenhuma'}</dd>
         {rt.started_at ? (

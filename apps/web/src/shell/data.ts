@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
 import { api, type Agenda, type Job, type Provider } from '../api';
+import { AGENT_STATUS_KEY, agentApi } from '../apiAgent';
 import { JOBS_QUERY_KEY, JOBS_QUERY_PATH, useBackendConnection } from '../useEvents';
 
 export type ProjectIndexItem = { id: string; title: string; status: string };
@@ -35,6 +36,9 @@ export const useProjectsIndex = () => useQuery({ queryKey: ['projects'], queryFn
 
 /** Agenda (mesma chave da página Agenda), para o contador de pacotes manuais pendentes. */
 export const useAgenda = () => useQuery({ queryKey: ['agenda'], queryFn: () => api.get<Agenda>('/api/agenda'), refetchInterval: 60_000 });
+
+/** Resumo do agente (mesma chave do painel em Hoje e da página Agente): a barra mostra a fila de aprovação. */
+export const useAgentStatus = () => useQuery({ queryKey: AGENT_STATUS_KEY, queryFn: agentApi.status, refetchInterval: 60_000 });
 
 /** Provedores (mesma chave da página Configurações). */
 export const useProviders = () => useQuery({ queryKey: ['providers'], queryFn: () => api.get<Provider[]>('/api/providers'), staleTime: 60_000 });

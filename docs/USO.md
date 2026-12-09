@@ -27,8 +27,17 @@ Onde ficam os arquivos: `%USERPROFILE%\VideosStudioData` (banco, cache, vídeos 
 O agente do Offscreen (ADR 0006) roda dentro do app, enquanto ele está aberto. Não há processo à parte no Windows.
 
 - A cada minuto ele confere as rotinas do dia (a cópia do banco e a rotina da manhã), acompanha as tarefas que terminam e guarda o que aconteceu. Com o app fechado ele não roda; quando você abre, ele retoma o que ficou para trás.
-- Em **Hoje → Agente** aparecem se o laço está rodando, a última volta, os eventos do dia e o último erro.
+- Em **Hoje → Agente** aparecem se o laço está rodando, o cérebro, as ações esperando você, o último ciclo, os eventos do dia e o último erro.
 - A tarefa **Vulto Rotinas** (rotinas com o app fechado, em 5) continua valendo e não roda junto com o app aberto.
+
+A página **Agente** (primeiro item da barra) tem quatro abas:
+
+- **Conversa**: peça um plano, uma pesquisa, ideias para um canal, pergunte dos números ou ensine o que você prefere ("lembre: nunca use a palavra insano"). Cada mensagem vira um ciclo do cérebro; a resposta aparece quando ele termina. **Pensar agora** pede um ciclo sem mensagem. Depois da rotina da manhã, ele faz o plano do dia sozinho.
+- **Aprovações**: o que é público (agendar, responder comentário), muda a estratégia ou passou de um teto do dia espera você aqui. **Aprovar** faz na hora; **Editar** muda os campos antes; **Recusar** pede um motivo opcional. O agente guarda cada decisão sua para aprender com ela.
+- **Diário**: tudo o que ele fez, tentou ou deixou de fazer, com o motivo, e os ciclos do cérebro.
+- **Ajustes**: ligar e desligar, o modo de cada categoria (faz sem perguntar, faz e avisa, pede aprovação ou não faz), os tetos do dia (ciclos, projetos novos, gasto em provedores pagos, cota do YouTube) e a lista do que ele sabe fazer.
+
+Sozinho, ele cria e dá nota a ideias, aprova as melhores, mantém o estoque dos canais (roda a série ou transforma ideia aprovada em projeto, que para no roteiro esperando você), sugere e corta Shorts dos longos prontos e pede para agendar o que tem vídeo final. Nunca publica, gasta, cria conta ou aprova uma etapa de projeto no seu lugar.
 
 ## 3. Primeiro vídeo (4 passos)
 

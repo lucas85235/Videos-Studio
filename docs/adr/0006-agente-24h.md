@@ -1,8 +1,8 @@
 # ADR 0006: Agente para canais, conteúdo e dinheiro, que aprende com os resultados e com você
 
 - **Status:** aceita (08/12/2026). Fase 0 feita em 08/12/2026 e simplificada em 09/12/2026: o agente roda dentro
-  do app, só enquanto ele está aberto (decisão 1). Cada fase seguinte sai num ramo próprio, a partir da anterior. As
-  suas decisões estão no fim.
+  do app, só enquanto ele está aberto (decisão 1). Fase 1 (cérebro e governador) feita em 09/12/2026. Cada fase sai
+  num ramo próprio, a partir da anterior. As suas decisões estão no fim, junto com as que eu tomei sem você.
 - **Contexto:** o Offscreen já faz quase tudo que um canal precisa, mas só quando você pede. O que existe (radar,
   ideias, séries, produção, publicação, métricas, experimentos, lições, comentários, afiliados, rotinas) funciona como
   ferramentas soltas, e a única coisa automática é a rotina da manhã. O pedido é transformar o app num **agente
@@ -302,7 +302,7 @@ Regras duras no governador:
 | Fase | Entrega | Tamanho |
 |---|---|---|
 | **0. O laço** | Laço dentro do app, batida visível em Hoje, `AgentEvent`, manhã movida para o laço. Sem LLM novo. **Feita em 08/12/2026; simplificada em 09/12/2026 (só com o app aberto).** | ~1 semana |
-| **1. Cérebro e governador** | Ciclo, catálogo de ações, níveis, orçamento, diário com previsões, página Agente (conversa, aprovações, diário). Pronto quando ele planeja o dia, mantém o estoque, corta Shorts e pede para publicar. | ~2 semanas |
+| **1. Cérebro e governador** | Ciclo, catálogo de ações, níveis, orçamento, diário com previsões, página Agente (conversa, aprovações, diário). Pronto quando ele planeja o dia, mantém o estoque, corta Shorts e pede para publicar. **Feita em 09/12/2026.** | ~2 semanas |
 | **2. Aprendizado** | Fechamento das previsões, placar de acerto, retro semanal, lições com revisão, preferências a partir do seu feedback, 80/20, "Por quê?". | ~2 semanas |
 | **3. Celular** | Adiada (Decisão sua 3): por enquanto, só no app. | — |
 | **4. Criação de canais** | Proposta de canal a partir do radar, montagem no app, critério de parada. | ~1–2 semanas |
@@ -323,6 +323,56 @@ Cada fase é um ramo próprio, com testes e o padrão das outras ADRs: fundaçã
 - **Tela**: painel **Agente** em Hoje (`GET /api/agent/status`).
 - **Saiu em 09/12/2026:** o supervisor e o vigia (`studio/supervisor.py`), o `scripts/agente-sempre-ligado.ps1`, o
   `serve --background`, as rotas de desligar e de energia, as janelas paradas e o "tempo no ar".
+
+### Fase 1: como ficou (09/12/2026)
+
+- **Tabelas novas** (`models.py`): `AgentRun` (ciclo), `AgentAction` (ação e o que aconteceu com ela),
+  `AgentPrediction` (previsão; a fase 2 fecha), `AgentMessage` (conversa) e `AgentFeedback` (sinal seu).
+- **Ajustes** (`workers/agent/settings.py`, `AppSetting["agent_settings"]`): agente ligado ou desligado, modo por
+  categoria (livre, avisar, aprovar, desligado), modo por canal por cima do geral, e o orçamento do dia (24 ciclos,
+  3 projetos novos, US$ 0 em provedores pagos, 80% da cota do YouTube, 20% para explorar).
+- **Catálogo** (`workers/agent/catalog.py`): 30 ações tipadas sobre os serviços que já existiam, em 9 das 12 categorias (canais novos, produtos e dinheiro chegam nas fases 4 e 5).
+  Leituras: estado do canal, métricas, ideias, comentários, radar, projeto, lições. Pesquisa: métricas, radar,
+  pesquisa de vídeos. Ideias: criar, dar nota, aprovar, descartar. Produção: ideia → projeto (para no primeiro
+  portão), rodar série, sugerir e cortar Shorts, vídeo final de Short cortado, prévia de projeto já aprovado.
+  Aprendizado: propor e aplicar lição, abrir experimento, anotar preferência. Conversa: pendência, aviso, pergunta.
+  Nível 2: agendar no YouTube (pelo mesmo caminho do botão Agendar), responder comentário, mudar a estratégia.
+- **Governador** (`workers/agent/governor.py`): regras duras no texto das ações (promessa de ganho, resultado
+  garantido, escassez inventada), modo da categoria e orçamento (projetos do dia, custo estimado em provedores
+  pagos, cota do YouTube). Passou de um teto: em vez de fazer, pede a sua aprovação.
+- **Diário** (`workers/agent/journal.py`): toda ação passa por ele. Ação fora do catálogo ou com argumento inválido
+  fica bloqueada com o motivo; a mesma proposta não se repete; aprovar, editar e recusar viram `AgentFeedback`.
+- **Cérebro** (`workers/agent/brain.py` e `context.py`): job `agent_cycle`, tarefa `agent_cycle` no Claude
+  (`VS_AGENT_MODEL` escolhe o modelo; padrão, o de `VS_CLAUDE_MODEL`). O contexto (24 mil caracteres no máximo) tem
+  o retrato de cada canal (estoque, ideias, séries, projetos esperando você, vídeos prontos para agendar, Shorts a
+  sugerir e a cortar, vídeos mais vistos), o que espera você, as aprovações pendentes, as ações da semana, a
+  conversa, as lições aplicadas, a autonomia e o orçamento. Até 4 voltas quando ele pede leitura.
+- **Regras** (`workers/agent/rules.py`): a manhã põe o plano do dia na fila; vídeo final de um longo pronto →
+  sugerir Shorts e pedir para agendar; sugestões prontas → cortar as 2 melhores e gerar o vídeo final de cada uma;
+  vídeo final de um Short cortado → pedir para agendar.
+- **Tela:** página **Agente** (primeiro item da barra, também no modo simples) com Conversa, Aprovações, Diário e
+  Ajustes, e o número de aprovações pendentes na barra. Em Hoje, o painel mostra o cérebro, a fila e o último ciclo.
+- **Offline:** `mock_agent_cycle` segue as mesmas prioridades por regras, para os testes e para usar sem internet.
+
+### Decisões que tomei sem você (09/12/2026)
+
+Você pediu para eu seguir todas as fases enquanto dormia. Estas escolhas não estavam na ADR; dá para mudar qualquer
+uma:
+
+1. **O que é público, mexe com dinheiro ou muda a estratégia sempre pede aprovação**, mesmo que você tente soltar a
+   categoria nos ajustes: publicação, comentários, estratégia, canais novos, produtos e dinheiro têm piso "Pede
+   aprovação". A fase 6 abre a publicação automática por regras de cada canal, não por este ajuste.
+2. **O agente nunca aprova uma etapa de projeto no seu lugar** (título e thumb, roteiro, cenas, prévia). Ideia →
+   projeto para no primeiro portão; "gerar prévia" só roda com roteiro e cenas já aprovados por você; "vídeo final"
+   só para Short cortado de um longo que você já revisou.
+3. **As ações vêm achatadas** no esquema do Claude (todos os campos possíveis, anuláveis), como no agente de edição,
+   para o esquema estrito funcionar. Cada ação pega só os campos que o catálogo dela conhece.
+4. **A conversa não espera o teto de ciclos do dia** (você está esperando a resposta), mas conta nele. Depois de
+   bater no limite do plano do Claude, os ciclos automáticos esperam 60 min.
+5. **Os ajustes ficam em `AppSetting["agent_settings"]`**, separados do estado do laço (`AppSetting["agent"]`).
+6. **Lição criada pelo agente** tem a origem nova `agente`, e você aplica ou descarta em Desempenho, como as outras.
+   Lição de experimento com escopo de canal ou formato ele aplica sozinho (nível 1); as outras são estratégia e pedem
+   a sua aprovação.
 
 ## Riscos e limites
 

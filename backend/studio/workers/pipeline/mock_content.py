@@ -596,3 +596,77 @@ def mock_encenacao3d(ctx: dict[str, Any]) -> dict[str, Any]:
     return {"titulo": "Vídeo 3D (offline)", "elenco": elenco,
             "cenas": [{"id": "rua", "cenario": "rua", "clima": "", "lugares": lugares, "nuvens": []}],
             "planos": planos}
+
+
+def _agent_item(tipo: str, motivo: str, **args: Any) -> dict[str, Any]:
+    return {"tipo": tipo, "motivo": motivo, **args}
+
+
+def mock_agent_cycle(ctx: dict[str, Any]) -> dict[str, Any]:
+    """Ciclo do agente offline (ADR 0006): o mesmo roteiro de prioridades do pedido, por regras, sobre o contexto.
+
+    - mensagem com "métrica" ou "views": lê as métricas na 1ª volta e responde com o que leu na 2ª;
+    - mensagem com "lembre" ou "nunca": anota a preferência;
+    - canal abaixo do estoque mínimo: roda a série (ou transforma a melhor ideia aprovada em projeto);
+    - longo pronto sem sugestão de Shorts: sugere; com sugestões ainda não cortadas: corta a primeira;
+    - vídeo final pronto: pede para agendar;
+    - ideia nova sem nota: dá nota 6.
+    """
+    message = str(ctx.get("mensagem_sua") or "")
+    low = message.lower()
+    volta = int(ctx.get("volta") or 1)
+    reads = ctx.get("leituras") or []
+    done = {(a.get("tipo"), json.dumps(a.get("args") or {}, sort_keys=True)) for a in ctx.get("acoes_deste_ciclo") or []}
+    waiting = {(a.get("tipo"), json.dumps(a.get("args") or {}, sort_keys=True))
+               for a in ctx.get("esperando_sua_aprovacao") or []}
+    acoes: list[dict[str, Any]] = []
+
+    def add(item: dict[str, Any]) -> None:
+        args = {k: v for k, v in item.items() if k not in ("tipo", "motivo")}
+        key = (item["tipo"], json.dumps(args, sort_keys=True))
+        if key not in done and key not in waiting and len(acoes) < 8:
+            acoes.append(item)
+
+    if ("métrica" in low or "metrica" in low or "views" in low) and volta == 1 and not ctx.get("ultima_volta"):
+        return {"resumo": "Vou ler as métricas antes de responder.", "resposta": "", "perguntas": [],
+                "acoes": [_agent_item("ler_metricas", "você perguntou dos números", limite=5)],
+                "proxima_revisao": ""}
+    resposta = ""
+    if message:
+        resposta = f"Recebi: {message[:200]}"
+        if reads:
+            resposta += f". Li {len(reads)} conjunto(s) de dados."
+    if "lembre" in low or "nunca" in low:
+        add(_agent_item("anotar_preferencia", "você ensinou na conversa", texto=message[:300]))
+    canais = ctx.get("canais") or []
+    for canal in canais:
+        estoque = canal.get("estoque") or {}
+        if estoque.get("below"):
+            serie = next((s for s in canal.get("series") or [] if s.get("ativa")), None)
+            ideia = next(iter(canal.get("ideias_aprovadas_sem_projeto") or []), None)
+            if serie:
+                add(_agent_item("rodar_serie", f"{canal['nome']} está abaixo do estoque mínimo", series_id=serie["id"],
+                                quantidade=1))
+            elif ideia:
+                add(_agent_item("ideia_para_projeto", f"{canal['nome']} está abaixo do estoque mínimo",
+                                idea_id=ideia["id"]))
+        shorts = canal.get("shorts") or {}
+        for item in (shorts.get("sem_sugestao") or [])[:1]:
+            add(_agent_item("sugerir_shorts", "longo pronto sem Shorts sugeridos", project_id=item["project_id"]))
+        for item in (shorts.get("para_cortar") or [])[:1]:
+            add(_agent_item("cortar_short", "Short sugerido ainda não cortado", project_id=item["project_id"],
+                            indice=int(item.get("cortados") or 0)))
+        for item in (canal.get("prontos_para_agendar") or [])[:2]:
+            add(_agent_item("agendar_publicacao", "vídeo final pronto", project_id=item["project_id"]))
+        for ideia in (canal.get("ideias_novas") or [])[:2]:
+            if ideia.get("nota") is None:
+                add(_agent_item("dar_nota", "ideia nova sem nota", idea_id=ideia["id"], nota=6))
+    perguntas = [] if canais else ["Qual nicho você quer que eu pesquise primeiro para montar o primeiro canal?"]
+    nomes = ", ".join(c["nome"] for c in canais[:3]) or "nenhum canal ainda"
+    return {
+        "resumo": f"Olhei {len(canais)} canal(is) ({nomes}) e separei {len(acoes)} ação(ões).",
+        "resposta": resposta,
+        "acoes": acoes,
+        "perguntas": perguntas,
+        "proxima_revisao": "amanhã de manhã, depois da rotina",
+    }

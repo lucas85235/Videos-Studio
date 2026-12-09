@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  Bot,
   CalendarClock,
   ChevronDown,
   Clapperboard,
@@ -28,7 +29,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { OffscreenLogo } from '../brand';
 import { IconButton, buttonClass } from '../ui';
 import { setAdvanced, useAdvanced } from './advanced';
-import { isActiveJob, isBoolean, readLocal, useAgenda, useJobs, writeLocal } from './data';
+import { isActiveJob, isBoolean, readLocal, useAgenda, useAgentStatus, useJobs, writeLocal } from './data';
 import { JobsDock } from './JobsDock';
 import { StudioStatus } from './StudioStatus';
 
@@ -37,6 +38,7 @@ const DISCLAIMER = 'Uso pessoal. Revise cada vídeo antes de publicar: o YouTube
 type NavDef = { to: string; label: string; icon: LucideIcon; match: (path: string) => boolean };
 
 const PRODUCTION: NavDef[] = [
+  { to: '/agente', label: 'Agente', icon: Bot, match: (p) => p.startsWith('/agente') },
   { to: '/hoje', label: 'Hoje', icon: Sun, match: (p) => p.startsWith('/hoje') },
   { to: '/', label: 'Projetos', icon: Clapperboard, match: (p) => p === '/' || p.startsWith('/projetos') },
   { to: '/ideias', label: 'Ideias', icon: Lightbulb, match: (p) => p.startsWith('/ideias') },
@@ -56,8 +58,8 @@ const LIBRARY: NavDef[] = [
   { to: '/referencias', label: 'Referências', icon: Film, match: (p) => p.startsWith('/referencias') },
   { to: '/canais', label: 'Canais', icon: Tv, match: (p) => p.startsWith('/canais') },
 ];
-/** Modo simples: o caminho do vídeo (criar, achar o projeto, postar) e o que é do canal. O resto fica em "Mais telas". */
-const SIMPLE_PATHS = ['/', '/ideias', '/agenda', '/videos', '/canais'];
+/** Modo simples: o agente, o caminho do vídeo (criar, achar o projeto, postar) e o que é do canal. O resto fica em "Mais telas". */
+const SIMPLE_PATHS = ['/agente', '/', '/ideias', '/agenda', '/videos', '/canais'];
 const EVERY = [...PRODUCTION, ...MANAGEMENT, ...LIBRARY];
 const SIMPLE = SIMPLE_PATHS.map((to) => EVERY.find((d) => d.to === to)!);
 const MORE = EVERY.filter((d) => !SIMPLE_PATHS.includes(d.to));
@@ -133,6 +135,8 @@ export const Sidebar: React.FC<{
   const { pathname } = useLocation();
   const jobs = useJobs();
   const agenda = useAgenda();
+  const agent = useAgentStatus();
+  const approvals = agent.data?.brain?.pending_approvals ?? 0;
   const running = (jobs.data ?? []).filter(isActiveJob).length;
   const manual = agenda.data?.manual.length ?? 0;
 
@@ -156,7 +160,23 @@ export const Sidebar: React.FC<{
     </span>
   ) : null;
 
+  const agentExtra = approvals ? (
+    <span aria-hidden="true" className="rounded-md border border-amber-500/50 bg-amber-500/10 px-1.5 text-xs font-semibold leading-5 text-amber-200 tabular-nums">
+      {approvals}
+    </span>
+  ) : null;
+  const agentExtraCollapsed = approvals ? (
+    <span aria-hidden="true" className="absolute -right-0.5 top-0 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500/20 px-1 text-xs font-semibold leading-none text-amber-200 tabular-nums ring-1 ring-amber-500/50">
+      {approvals}
+    </span>
+  ) : null;
+
   const extras: Record<string, { extra: React.ReactNode; extraCollapsed: React.ReactNode; sr?: string }> = {
+    '/agente': {
+      extra: agentExtra,
+      extraCollapsed: agentExtraCollapsed,
+      sr: approvals ? `${approvals} ${approvals === 1 ? 'ação esperando a sua aprovação' : 'ações esperando a sua aprovação'}` : undefined,
+    },
     '/': {
       extra: jobsExtra,
       extraCollapsed: jobsExtraCollapsed,
