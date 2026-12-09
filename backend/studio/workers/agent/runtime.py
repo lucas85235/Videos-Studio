@@ -1,20 +1,21 @@
-"""O laço do agente (ADR 0006, fase 0): um só, ligado enquanto o servidor estiver de pé.
+"""O laço do agente (ADR 0006): um só, dentro do app, rodando enquanto ele está aberto.
 
 Substitui o laço das rotinas (ADR 0002, decisão 5): a cópia do banco e a manhã continuam sendo submetidas por
-`routines.tick`, agora daqui. A cada volta (`TICK_S`):
+`routines.tick`, agora daqui. Com o app fechado, quem roda as rotinas do dia é o comando `rotinas` (a tarefa agendada
+da ADR 0002), se você a instalou. A cada volta (`TICK_S`):
 
-1. batida (`state.beat`): grava a hora; uma batida atrasada fecha uma janela parada (app fechado ou PC suspenso);
-   na primeira volta do processo, o evento `app_subiu` (com o tempo parado antes, se houve);
-2. energia: na tomada, pede ao Windows para não suspender por inatividade (`power.keep_awake`), se ligado;
-3. rotinas do dia (`routines.tick`) a cada `ROUTINES_EVERY_S`, renovando a trava das rotinas (o comando `rotinas`,
-   da tarefa agendada, não roda junto com o app);
-4. relógio: um evento `relogio` por hora (local);
-5. tarefas terminadas desde a volta anterior viram `job_terminou`; a manhã concluída vira também `manha`;
-6. despacha os eventos novos (`handlers.dispatch`);
-7. uma vez por dia (local), apaga os eventos com mais de 30 dias.
+1. batida (`state.beat`): grava a hora; na primeira volta do processo, o evento `app_subiu`, com quanto tempo o
+   agente ficou sem rodar antes (o app fechado ou o computador dormindo);
+2. rotinas do dia (`routines.tick`) a cada `ROUTINES_EVERY_S`, renovando a trava das rotinas (o comando `rotinas`
+   não roda junto com o app);
+3. relógio: um evento `relogio` por hora (local);
+4. tarefas terminadas desde a volta anterior viram `job_terminou`; a manhã concluída vira também `manha`;
+5. despacha os eventos novos (`handlers.dispatch`);
+6. uma vez por dia (local), apaga os eventos com mais de 30 dias.
 
-Cada parte é isolada: uma quebrada fica registrada (`last_error`) e não derruba as outras nem o laço. `wake()` faz a
-próxima volta acontecer já. `health()` só lê a memória (nada de banco): o vigia usa para saber se o laço travou.
+Ao abrir o app, o agente retoma o que ficou para trás: as rotinas que não rodaram hoje rodam na primeira olhada, e
+os eventos não tratados continuam na fila. Cada parte é isolada: uma quebrada fica registrada (`last_error`) e não
+derruba as outras nem o laço. `wake()` faz a próxima volta acontecer já. `health()` só lê a memória do processo.
 """
 
 from __future__ import annotations
@@ -29,15 +30,15 @@ from typing import Any
 from studio.config import get_settings
 from studio.db import session_scope
 from studio.models import Job, Project
-from studio.workers.agent import events, files, handlers, power, state
+from studio.workers.agent import events, handlers, state
 
 log = logging.getLogger(__name__)
 
 TICK_S = 60.0  # uma volta por minuto
-FIRST_WAIT_S = 2.0  # a primeira volta logo depois de subir: a batida aparece rápido
-ROUTINES_FIRST_S = 30  # como no laço antigo: as rotinas esperam 30 s depois de o app subir
+FIRST_WAIT_S = 2.0  # a primeira volta logo depois de abrir: a batida aparece rápido
+ROUTINES_FIRST_S = 30  # como no laço antigo: as rotinas esperam 30 s depois de o app abrir
 ROUTINES_EVERY_S = 300
-STALE_S = 600  # sem volta há mais que isto: o laço travou (o vigia confere duas vezes antes de reiniciar)
+STALE_S = 600  # sem volta há mais que isto: o laço travou (o painel em Hoje avisa)
 JOB_OVERLAP = timedelta(minutes=5)  # tarefas gravadas fora de ordem entram na volta seguinte
 JOB_BATCH = 500
 MORNING_LINES_MAX = 40
@@ -56,7 +57,6 @@ class _Runtime:
         self.rounds = 0
         self.next_routines_at: datetime | None = None
         self.announced = False
-        self.awake: bool | None = None
 
 
 _rt = _Runtime()
@@ -66,27 +66,15 @@ _rt = _Runtime()
 
 
 def _beat(now: datetime) -> dict[str, Any]:
-    started = _rt.started_at or now
-    gap = state.beat(now, os.getpid(), started)
+    away = state.beat(now)
     if not _rt.announced:
         _rt.announced = True
-        events.emit(events.APP_SUBIU, {
-            "pid": os.getpid(), "service": files.service_mode(),
-            "down_minutes": gap["minutes"] if gap else None, "gap_kind": gap["kind"] if gap else None,
-        }, dedupe_key=f"app_subiu:{os.getpid()}:{started.isoformat()}", now=now)
-    elif gap:
-        log.info("agente: voltou depois de %s min sem bater (%s)", gap["minutes"], gap["kind"])
-    return {"gap": gap}
-
-
-def _energy() -> bool:
-    want = bool(state.get_state()["keep_awake"]) and power.on_ac_power() is True
-    if want != _rt.awake:
-        power.keep_awake(want)
-        _rt.awake = want
-        log.info("agente: %s", "na tomada, o Windows não suspende por inatividade" if want
-                 else "sem pedido para ficar acordado")
-    return want
+        started = _rt.started_at or now
+        events.emit(events.APP_SUBIU, {"pid": os.getpid(), "away_minutes": away},
+                    dedupe_key=f"app_subiu:{os.getpid()}:{started.isoformat()}", now=now)
+    elif away:
+        log.info("agente: voltou depois de %s min sem rodar (o computador dormiu?)", away)
+    return {"away_minutes": away}
 
 
 def _routines(now: datetime, submit: Callable[..., dict[str, Any]] | None) -> Any:
@@ -172,7 +160,6 @@ def run_round(now: datetime | None = None, submit: Callable[..., dict[str, Any]]
                 log.exception("agente: não deu para registrar o erro")
 
     part("batida", lambda: _beat(now))
-    part("energia", _energy)
     part("rotinas", lambda: _routines(now, submit))
     part("relogio", lambda: clock(now))
     part("tarefas", lambda: scan_jobs(now))
@@ -188,21 +175,16 @@ def run_round(now: datetime | None = None, submit: Callable[..., dict[str, Any]]
 
 def _run() -> None:
     wait = FIRST_WAIT_S
-    try:
-        while not _rt.stop.is_set():
-            _rt.wake.wait(wait)
-            _rt.wake.clear()
-            if _rt.stop.is_set():
-                break
-            wait = TICK_S
-            try:
-                run_round()
-            except Exception:  # noqa: BLE001 - o laço não pode morrer
-                log.exception("agente: falha numa volta do laço")
-    finally:
-        if _rt.awake:
-            power.keep_awake(False)
-            _rt.awake = False
+    while not _rt.stop.is_set():
+        _rt.wake.wait(wait)
+        _rt.wake.clear()
+        if _rt.stop.is_set():
+            break
+        wait = TICK_S
+        try:
+            run_round()
+        except Exception:  # noqa: BLE001 - o laço não pode morrer
+            log.exception("agente: falha numa volta do laço")
 
 
 def start_agent() -> None:
@@ -214,13 +196,7 @@ def start_agent() -> None:
     from studio.workers.ops import lock
 
     lock.acquire("app", lock.APP_TTL)  # já na abertura: o comando `rotinas` não roda junto com o app
-    now = datetime.now(UTC)
-    _rt.reset(now)
-    try:
-        files.write_server_file(now)
-        files.ensure_token()
-    except OSError:
-        log.exception("agente: não deu para gravar os arquivos do servidor")
+    _rt.reset(datetime.now(UTC))
     _rt.stop.clear()
     _rt.wake.clear()
     _rt.thread = threading.Thread(target=_run, name="agente", daemon=True)
@@ -237,10 +213,6 @@ def stop_agent() -> None:
         from studio.workers.ops import lock
 
         lock.release()
-        try:
-            files.remove_server_file()
-        except OSError:
-            log.exception("agente: não deu para apagar o servidor.json")
     _rt.thread = None
 
 
@@ -262,10 +234,7 @@ def health(now: datetime | None = None) -> dict[str, Any]:
     since_start = (now - _rt.started_at).total_seconds() if _rt.started_at else None
     late = age if age is not None else since_start
     return {
-        "ok": True,
         "pid": os.getpid(),
-        "instance": files.instance(),
-        "service": files.service_mode(),
         "enabled": enabled,
         "running": running,
         "started_at": _iso(_rt.started_at),
@@ -273,5 +242,4 @@ def health(now: datetime | None = None) -> dict[str, Any]:
         "round_age_s": round(age, 1) if age is not None else None,
         "rounds": _rt.rounds,
         "stale": bool(enabled and running and late is not None and late > STALE_S),
-        "awake": bool(_rt.awake),
     }

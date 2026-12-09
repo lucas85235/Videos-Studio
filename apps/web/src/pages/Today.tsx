@@ -21,7 +21,7 @@ const dayTitle = (iso: string) => {
   return text.charAt(0).toUpperCase() + text.slice(1);
 };
 
-/** Hoje: o que espera você, pendências, estoque, ontem, o agente sempre ligado, rotinas e onde vai o tempo. */
+/** Hoje: o que espera você, pendências, estoque, ontem, o agente, rotinas e onde vai o tempo. */
 export const TodayPage: React.FC = () => {
   const today = useQuery({ queryKey: TODAY_KEY, queryFn: opsApi.today, refetchInterval: 60_000, refetchOnWindowFocus: true });
   const data = today.data;

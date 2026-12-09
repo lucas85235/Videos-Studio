@@ -1,12 +1,14 @@
-# ADR 0006: Agente 24 horas para canais, conteúdo e dinheiro, que aprende com os resultados e com você
+# ADR 0006: Agente para canais, conteúdo e dinheiro, que aprende com os resultados e com você
 
-- **Status:** aceita (08/12/2026). Fase 0 (sempre ligado) feita em 08/12/2026 (ramo `feat/agente-fase0`); ela fecha
-  quando o app ficar 7 dias no ar sem você abrir. A próxima entrega é a fase 1. As suas decisões estão no fim.
+- **Status:** aceita (08/12/2026). Fase 0 feita em 08/12/2026 e simplificada em 09/12/2026: o agente roda dentro
+  do app, só enquanto ele está aberto (decisão 1). Cada fase seguinte sai num ramo próprio, a partir da anterior. As
+  suas decisões estão no fim.
 - **Contexto:** o Offscreen já faz quase tudo que um canal precisa, mas só quando você pede. O que existe (radar,
   ideias, séries, produção, publicação, métricas, experimentos, lições, comentários, afiliados, rotinas) funciona como
   ferramentas soltas, e a única coisa automática é a rotina da manhã. O pedido é transformar o app num **agente
-  especializado** em criar canais, produzir conteúdo e monetizar (inclusive com info produtos). Ele deve funcionar
-  **24 horas por dia** e **aprender sozinho**, revendo os próprios dados e resultados e também com você.
+  especializado** em criar canais, produzir conteúdo e monetizar (inclusive com info produtos), que trabalhe sozinho
+  e **aprenda sozinho**, revendo os próprios dados e resultados e também com você. O pedido original falava em 24
+  horas por dia; em 09/12/2026 você decidiu que basta ele trabalhar enquanto o app está aberto (decisão 1).
 
 ## Resumo
 
@@ -15,7 +17,7 @@
   app; o acesso pelo celular ficou para depois.
 - **Por baixo:** o agente não substitui o app. Ele é uma camada de decisão em cima das ferramentas que já existem. As
   peças novas são seis:
-  1. um processo sempre ligado;
+  1. um laço dentro do app, enquanto ele está aberto;
   2. um laço que acorda por eventos;
   3. um cérebro que propõe **ações tipadas**;
   4. um **governador** que decide o que pode ser feito sem você;
@@ -45,7 +47,7 @@
 
 ## O que falta
 
-1. **Ficar ligado de verdade.** Hoje o laço só roda com o app aberto, e a tarefa do Windows roda uma vez por dia.
+1. **Um laço do agente.** Hoje só as rotinas têm laço, e nada guarda o que acontece para o agente decidir depois.
 2. **Um cérebro que decida.** Hoje cada automação é uma regra fixa. Ninguém olha o todo, ou seja, metas, estoque,
    resultados e dinheiro, para decidir o que fazer em seguida.
 3. **Previsão antes de agir.** Sem previsão gravada, não há como saber se uma decisão foi boa. Lições hoje são
@@ -57,18 +59,18 @@
 
 ## Decisões
 
-### 1. Um processo sempre ligado (o app vira serviço)
+### 1. O agente roda dentro do app, enquanto ele está aberto
 
-- O backend (API, fila de jobs e agente) passa a subir **sozinho ao entrar no Windows**, sem janela, por uma tarefa
-  agendada com reinício em caso de falha. Continua sendo **um processo só**, para manter a fila dentro do processo da
-  ADR 0001. A interface web vira opcional: abrir o navegador não liga nada, só mostra.
-- **Vigia:** uma segunda tarefa, a cada 5 min, confere a batida do agente (`AppSetting["agent"].heartbeat` e
-  `/api/health`) e reinicia o processo se ele parou.
-- **Ao subir, recupera:** jobs são retomados (`recover()` já existe) e eventos não tratados continuam na fila. Rotinas
-  perdidas (a manhã, a retro da semana) rodam assim que der, sem duplicar.
-- **Notebook:** `scripts/agente-sempre-ligado.ps1` ajusta o plano de energia (nunca suspender na tomada; fechar a tampa
-  não faz nada) e as horas ativas do Windows Update. Ele também mostra como ligar o limite de carga da bateria.
-- O comando `rotinas` (app fechado) continua existindo como reserva.
+- **Mudou em 09/12/2026.** A primeira versão da fase 0 (08/12/2026) fazia o app virar serviço: supervisor, vigia a
+  cada 5 min, tarefas no Agendador do Windows e energia ajustada para o notebook não dormir. Você achou demais manter
+  um processo no Windows só para isso, e tudo isso saiu.
+- O agente é o laço do próprio app (`workers/agent/runtime.py`), ligado no `lifespan`. Continua sendo **um processo
+  só**, com a fila de jobs dentro dele (ADR 0001).
+- **Ao abrir, retoma:** os jobs são retomados (`recover()`), os eventos não tratados continuam na fila e as rotinas
+  que não rodaram hoje rodam na primeira olhada, sem duplicar. O evento `app_subiu` diz quanto tempo o agente ficou
+  sem rodar.
+- Com o app fechado, só sai o que já está agendado no YouTube. O comando `rotinas` (tarefa "Vulto Rotinas", ADR 0002)
+  continua sendo a reserva das rotinas do dia com o app fechado.
 
 ### 2. Laço por eventos, não "pensando sem parar"
 
@@ -299,7 +301,7 @@ Regras duras no governador:
 
 | Fase | Entrega | Tamanho |
 |---|---|---|
-| **0. Sempre ligado** | Processo no logon com reinício, vigia, energia, batida visível em Hoje, `AgentEvent`, manhã movida para o laço. Sem LLM novo. Pronto quando o app fica 7 dias de pé sem você abrir. **Feita em 08/12/2026; falta a semana no ar.** | ~1 semana |
+| **0. O laço** | Laço dentro do app, batida visível em Hoje, `AgentEvent`, manhã movida para o laço. Sem LLM novo. **Feita em 08/12/2026; simplificada em 09/12/2026 (só com o app aberto).** | ~1 semana |
 | **1. Cérebro e governador** | Ciclo, catálogo de ações, níveis, orçamento, diário com previsões, página Agente (conversa, aprovações, diário). Pronto quando ele planeja o dia, mantém o estoque, corta Shorts e pede para publicar. | ~2 semanas |
 | **2. Aprendizado** | Fechamento das previsões, placar de acerto, retro semanal, lições com revisão, preferências a partir do seu feedback, 80/20, "Por quê?". | ~2 semanas |
 | **3. Celular** | Adiada (Decisão sua 3): por enquanto, só no app. | — |
@@ -309,33 +311,27 @@ Regras duras no governador:
 
 Cada fase é um ramo próprio, com testes e o padrão das outras ADRs: fundação primeiro, blocos depois.
 
-### Fase 0: como ficou (08/12/2026)
+### Fase 0: como ficou (09/12/2026)
 
 - **Laço** (`backend/studio/workers/agent/runtime.py`): uma volta por minuto, ligado no `lifespan` do app no lugar do
-  laço das rotinas (`ops/routines.py` ficou só com o `tick`). Partes: batida, energia, rotinas (de 5 em 5 min, com a
-  trava `rotinas.lock`), relógio (um evento por hora), tarefas terminadas, despacho e limpeza diária.
+  laço das rotinas (`ops/routines.py` ficou só com o `tick`). Partes: batida, rotinas (de 5 em 5 min, com a trava
+  `rotinas.lock`), relógio (um evento por hora), tarefas terminadas, despacho e limpeza diária.
 - **Eventos** (`workers/agent/events.py`, tabela `agent_events`): `app_subiu`, `relogio`, `job_terminou` e `manha`,
   com chave de dedupe. O despachante (`workers/agent/handlers.py`) marca cada um; sem regra, fica `ignorado`.
-- **Estado** (`workers/agent/state.py`, `AppSetting["agent"]`): batida, primeira batida, paradas, cursor das tarefas,
-  opção de não suspender e último erro.
-- **Supervisor e vigia** (`backend/studio/supervisor.py`, só biblioteca padrão): `run`, `vigia`, `parar`, `ligar` e
-  `status`. Contrato com o app só por arquivos em `<dados>/agente/` (`servidor.json`, `supervisor.json`, `.token`,
-  `parado`) e pela rota `GET /api/agent/health`.
-- **Instalação** (`scripts/agente-sempre-ligado.ps1`): as tarefas "Offscreen Agente" e "Offscreen Vigia" e a energia
-  na tomada, com os valores de antes guardados em `<dados>/agente/energia-antes.json`.
-- **Tela**: painel "Agente sempre ligado" em Hoje (`GET /api/agent/status`).
+- **Estado** (`workers/agent/state.py`, `AppSetting["agent"]`): batida, cursor das tarefas, dia da limpeza e último
+  erro. A batida diz quanto tempo o agente ficou sem rodar.
+- **Tela**: painel **Agente** em Hoje (`GET /api/agent/status`).
+- **Saiu em 09/12/2026:** o supervisor e o vigia (`studio/supervisor.py`), o `scripts/agente-sempre-ligado.ps1`, o
+  `serve --background`, as rotas de desligar e de energia, as janelas paradas e o "tempo no ar".
 
 ## Riscos e limites
 
 1. **Política do YouTube** (conteúdo inautêntico e produzido em massa, README §2.2 item 8). Publicar em volume sem
    revisão é o caminho mais rápido para perder a monetização do **canal inteiro**. Publicar começa no nível 2, e a
    conferência final continua obrigatória.
-2. **Notebook 24 horas:**
-   - calor, bateria, reinícios do Windows Update e queda de internet;
-   - o vigia e a recuperação ao subir cobrem os reinícios, mas só depois que você entra no Windows (as tarefas da
-     fase 0 rodam com você logado, sem senha guardada);
-   - o que já está agendado no YouTube sai mesmo com o notebook desligado;
-   - o que **não** sai: produção, respostas e o próprio agente.
+2. **Só com o app aberto:**
+   - o que já está agendado no YouTube sai mesmo com o app fechado;
+   - o que **não** sai: produção, respostas e o próprio agente. Ao abrir, ele retoma o que ficou para trás.
 3. **Limites do plano do Claude:** produção e cérebro dividem o mesmo plano. Com uso pesado o limite chega. O
    orçamento de ciclos e a prioridade da produção seguram isso, mas o volume de vídeos por dia tem teto real.
 4. **Pouco dado no começo:** um canal novo leva semanas para dar sinal estatístico. Lições precipitadas são piores
@@ -349,8 +345,8 @@ Cada fase é um ramo próprio, com testes e o padrão das outras ADRs: fundaçã
 
 Respondidas em 08/12/2026:
 
-1. **Onde o agente roda 24 horas:** **no notebook**, ligado na tomada. Custo zero; nada de servidor na nuvem por
-   enquanto.
+1. **Onde o agente roda:** **no notebook**, custo zero, nada de servidor na nuvem por enquanto. Em 09/12/2026 você
+   ajustou: só com o app aberto, sem processo no Windows (decisão 1).
 2. **Quanto ele publica sozinho no começo:** **nada sem aprovação.** Ele prepara tudo e pede aprovação. A autonomia
    sobe por canal e por categoria quando você liberar (decisão 4).
 3. **Falar com ele fora do app:** **só no app, por enquanto.** A fase 3 (celular) sai da sequência.

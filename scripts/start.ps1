@@ -1,4 +1,4 @@
-﻿# Inicia o Offscreen (API + interface) em http://127.0.0.1:8765
+# Inicia o Offscreen (API + interface) em http://127.0.0.1:8765
 param([switch]$NoBrowser, [switch]$Dev)
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -7,29 +7,6 @@ Set-Location $root
 $data = if ($env:VS_DATA_DIR) { $env:VS_DATA_DIR } else { Join-Path $env:USERPROFILE "VideosStudioData" }
 $env:UV_PROJECT_ENVIRONMENT = Join-Path $data ".venv-backend"
 $env:PYTHONUTF8 = "1"
-
-# O app já no ar (o agente sempre ligado, ADR 0006, ou outra janela): só abre o navegador. Um segundo servidor não
-# subiria (a porta está ocupada) e o uv sync abaixo falharia com os arquivos em uso.
-$port = $env:VS_PORT
-$dotenv = Join-Path $root ".env"
-if (-not $port -and (Test-Path $dotenv)) {
-    $found = Select-String -Path $dotenv -Pattern '^\s*VS_PORT\s*=\s*["'']?(\d+)' | Select-Object -First 1
-    if ($found) { $port = $found.Matches[0].Groups[1].Value }
-}
-if (-not $port) { $port = "8765" }
-$ProgressPreference = "SilentlyContinue"
-$running = $false
-try { $running = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 "http://127.0.0.1:$port/api/health").StatusCode -eq 200 } catch { }
-if ($running) {
-    if ($Dev) {
-        Write-Host "O Offscreen já está no ar na porta $port. Para desenvolver, pause o agente antes:" -ForegroundColor Yellow
-        Write-Host "  powershell -ExecutionPolicy Bypass -File scripts\agente-sempre-ligado.ps1 -Parar"
-        exit 1
-    }
-    Write-Host "O Offscreen já está no ar: abrindo no navegador." -ForegroundColor Green
-    if (-not $NoBrowser) { Start-Process "http://127.0.0.1:$port/" }
-    exit
-}
 
 # App atualizado com dependência nova (ex.: Alembic): sincroniza o venv uma vez, quando o uv.lock muda.
 # --inexact não remove o que já está instalado (ex.: o Whisper local).

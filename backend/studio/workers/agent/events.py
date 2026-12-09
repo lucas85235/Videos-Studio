@@ -28,7 +28,7 @@ MANHA = "manha"
 JOB_TERMINOU = "job_terminou"
 
 KINDS: dict[str, str] = {
-    APP_SUBIU: "O app subiu",
+    APP_SUBIU: "O app abriu",
     RELOGIO: "Relógio",
     MANHA: "Rotina da manhã",
     JOB_TERMINOU: "Tarefa terminou",

@@ -128,7 +128,7 @@ def create_app() -> FastAPI:
     app.include_router(routes_scene_ai.router)  # pedir à IA nas cenas
     # Caixa de comentários do YouTube
     app.include_router(routes_comments.router)
-    # O agente sempre ligado (ADR 0006)
+    # O agente (ADR 0006): roda dentro do app, enquanto ele está aberto
     app.include_router(routes_agent.router)
 
     @app.get("/api/health")

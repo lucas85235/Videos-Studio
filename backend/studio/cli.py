@@ -5,15 +5,8 @@ from __future__ import annotations
 import argparse
 import importlib
 import logging
-import os
 import webbrowser
-from pathlib import Path
 from types import ModuleType
-
-LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
-BACKGROUND_LOG = "agente.log"
-BACKGROUND_LOG_BYTES = 5 * 1024 * 1024
-BACKGROUND_LOG_FILES = 5
 
 # Subcomandos em arquivo próprio (cada fase cuida do seu sem disputar este arquivo). Contrato de cada módulo:
 #   COMMAND: str                                      nome do subcomando ("thumbkit", "presenter")
@@ -43,20 +36,6 @@ def _load_plugins() -> dict[str, ModuleType]:
     return plugins
 
 
-def background_logging(data_dir: Path) -> Path:
-    """Servidor em segundo plano: o log vai só para `<dados>/logs/agente.log`, com rotação (5 arquivos de 5 MB)."""
-    from logging.handlers import RotatingFileHandler
-
-    logs = data_dir / "logs"
-    logs.mkdir(parents=True, exist_ok=True)
-    path = logs / BACKGROUND_LOG
-    handler = RotatingFileHandler(path, maxBytes=BACKGROUND_LOG_BYTES, backupCount=BACKGROUND_LOG_FILES,
-                                  encoding="utf-8")
-    handler.setFormatter(logging.Formatter(LOG_FORMAT))
-    logging.basicConfig(level=logging.INFO, handlers=[handler], force=True)
-    return path
-
-
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="videos-studio", description="Offscreen: estúdio de vídeos sem rosto")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -65,9 +44,6 @@ def main(argv: list[str] | None = None) -> None:
     serve.add_argument("--port", type=int, default=None)
     serve.add_argument("--open", action="store_true", help="abre o navegador")
     serve.add_argument("--reload", action="store_true", help="recarrega ao editar o código (desenvolvimento)")
-    serve.add_argument("--background", action="store_true",
-                       help="segundo plano (agente sempre ligado, ADR 0006): sem navegador, log em "
-                            "<dados>/logs/agente.log com rotação e sem log de acesso")
     sub.add_parser("check", help="verifica FFmpeg, Node, renderer e provedores")
     clean = sub.add_parser("clean", help="limpa renders antigos e sobras do cache (narração e imagens só com --versoes-antigas ou pelo limite)")
     clean.add_argument("--dry-run", action="store_true", help="só mostra o que seria apagado")
@@ -91,17 +67,13 @@ def main(argv: list[str] | None = None) -> None:
         module.register(sub)
     args = parser.parse_args(argv)
 
-    from studio.config import get_settings
-
-    settings = get_settings()
-    background = args.command == "serve" and args.background
-    if background:
-        background_logging(settings.data_dir)
-    else:
-        logging.basicConfig(level=logging.INFO, format=LOG_FORMAT)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     # O httpx registra em INFO a URL inteira de cada chamada, e algumas APIs (Instagram) levam segredo e token na
     # query string. Só avisos e erros do httpx vão para o log.
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    from studio.config import get_settings
+
+    settings = get_settings()
     if args.command in plugins:
         code = plugins[args.command].run(args)
         if code:
@@ -111,17 +83,6 @@ def main(argv: list[str] | None = None) -> None:
 
         host = args.host or settings.host
         port = args.port or settings.port
-        if background:
-            from studio.workers.agent.files import SERVICE_ENV
-
-            os.environ[SERVICE_ENV] = "1"
-            try:
-                # log_config=None: o uvicorn não troca o log configurado acima (vai tudo para o arquivo)
-                uvicorn.run("studio.api.app:create_app", factory=True, host=host, port=port, log_level="info",
-                            log_config=None, access_log=False)
-            except KeyboardInterrupt:  # o uvicorn repete o Ctrl+C (ou o pedido de desligar) depois de fechar
-                logging.getLogger(__name__).info("servidor fechado")
-            return
         if args.open:
             webbrowser.open(f"http://{host}:{port}/")
         uvicorn.run("studio.api.app:create_app", factory=True, host=host, port=port, reload=args.reload, log_level="info")
