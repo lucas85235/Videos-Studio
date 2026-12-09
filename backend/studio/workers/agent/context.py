@@ -134,7 +134,28 @@ def _channel_summary(row: Channel, projects: list[dict[str, Any]], ready: list[d
         "agendados": [u for u in upcoming if u.get("channel_id") == row.id][:6],
         "shorts": _shorts_work(projects),
         "videos_top": _safe("metricas", lambda: _metrics_rows(row.id, 5), []),
+        "pausado": bool(((row.settings or {}).get("agent") or {}).get("paused")),
+        "meta": _safe("meta", lambda: _goal(row.id), None),
     }
+
+
+def _goal(channel_id: str) -> dict[str, Any] | None:
+    from studio.workers.agent.channels import active_goal
+
+    g = active_goal(channel_id)
+    if g is None:
+        return None
+    return {"tipo": g["kind"], "alvo": g["target"], "piso": g["floor"], "atual": g["current"],
+            "progresso": g["progress"], "videos": g["videos"], "checagem": g["checkpoint_at"],
+            "prazo": g["deadline"], "descricao": g["description"]}
+
+
+def _proposals() -> list[dict[str, Any]]:
+    from studio.workers.agent.channels import list_proposals
+
+    return [{"id": p["id"], "nicho": p["niche"], "status": p["status"], "nome": p["chosen_name"] or
+             ((p["data"].get("nomes") or [""])[0] if p["data"] else "")}
+            for p in list_proposals(10) if p["status"] in ("gerando", "pronta", "montada")][:6]
 
 
 def _upcoming(now: datetime) -> list[dict[str, Any]]:
@@ -296,6 +317,7 @@ def build(kind: str, *, channel_id: str | None = None, message: str | None = Non
         "memoria": _safe("memoria", lambda: _memory([c.id for c in channels], now), []),
         "placar": _safe("placar", lambda: _scoreboard(now), {}),
         "exploracao": _safe("exploracao", lambda: _explore(now, st), {}),
+        "propostas_de_canal": _safe("propostas", _proposals, []),
         **_safe("agente", lambda: _agent_state(now), {}),
     }
     if kind in ("semana", "mes"):

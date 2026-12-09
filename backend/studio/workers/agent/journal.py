@@ -30,6 +30,7 @@ from studio.models import (
     AgentMemory,
     AgentPrediction,
     Channel,
+    ChannelProposal,
     Idea,
     Lesson,
     Project,
@@ -107,6 +108,10 @@ def _subject(s: Any, args: dict[str, Any]) -> str:
     if isinstance(ids, list) and ids:
         titles = [r.title for r in s.query(Idea).filter(Idea.id.in_([str(i) for i in ids[:10]])).all()]
         return "Ideias: " + "; ".join(t[:60] for t in titles)
+    if isinstance(args.get("proposal_id"), str) and (row := s.get(ChannelProposal, args["proposal_id"])) is not None:
+        return f"Canal novo: {args.get('nome') or row.chosen_name or row.niche} ({row.niche[:80]})"
+    if isinstance(args.get("nicho"), str) and args["nicho"]:
+        return f"Nicho: {args['nicho'][:120]}"
     return ""
 
 
@@ -344,7 +349,15 @@ def reject(action_id: str, *, reason: str = "", now: datetime | None = None) -> 
         if reason.strip():
             row.decision_note = f"recusada: {reason.strip()[:500]}"
         _feedback(s, row, "recusou", before=dict(row.args or {}), reason=reason)
-        return action_dict(row)
+        out = action_dict(row)
+        kind, raw = row.kind, dict(row.args or {})
+    spec = _spec(kind)
+    if spec is not None and spec.on_reject is not None:
+        try:
+            spec.on_reject(spec.parse(raw), reason)
+        except Exception:  # noqa: BLE001 - a recusa já valeu; o efeito colateral só fica no log
+            log.exception("agente: o efeito da recusa de %s (%s) falhou", kind, action_id)
+    return out
 
 
 def get_action(action_id: str) -> dict[str, Any]:

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, CheckCircle2, Pencil, X } from 'lucide-react';
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { AGENT_ACTIONS_KEY, AGENT_KEY, agentApi, type AgentAction } from '../../apiAgent';
 import { Badge, Button, Card, Empty, ErrorBox, Input, Skeleton, Textarea, errorMessage, formatRelative, useToast } from '../../ui';
 
@@ -83,6 +84,14 @@ const ApprovalCard: React.FC<{ a: AgentAction }> = ({ a }) => {
         <span className="ml-auto text-xs text-subtle">{a.created_at ? formatRelative(a.created_at) : ''}</span>
       </div>
       {a.subject ? <p className="text-sm text-fg">{a.subject}</p> : null}
+      {a.kind === 'montar_canal' ? (
+        <Link className="text-xs text-accent hover:underline" to="/agente?aba=canais">
+          Ver a proposta completa e escolher o nome em Canais novos
+        </Link>
+      ) : null}
+      {a.kind === 'revisar_canal' ? (
+        <p className="text-xs text-subtle">Em Editar, troque a decisão para pivotar (com o novo_nicho) ou continuar (mais 30 dias).</p>
+      ) : null}
       {a.reason ? <p className="text-sm text-muted">{a.reason}</p> : null}
       {a.decision_note && a.decision_note !== 'espera a sua aprovação' ? <p className="text-xs text-amber-300">{a.decision_note}</p> : null}
       {editing ? (

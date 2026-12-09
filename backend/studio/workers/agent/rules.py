@@ -1,7 +1,8 @@
 """Regras do agente por evento (ADR 0006, decisão 2): o que não precisa do cérebro anda por regra.
 
 - `manha` (a rotina da manhã terminou): fecha as previsões maduras, marca a revisão das lições aplicadas, tira
-  preferências das suas decisões (fase 2) e põe na fila o ciclo do dia: `mes` no dia 1, `semana` na segunda-feira e
+  preferências das suas decisões (fase 2), mede as metas dos canais e propõe revisar o canal sem tração (fase 4) e
+  põe na fila o ciclo do dia: `mes` no dia 1, `semana` na segunda-feira e
   `manha` nos outros dias (as retros também planejam o dia).
 - `job_terminou`:
   - coleta de métricas pronta → fecha as previsões que ficaram maduras;
@@ -92,6 +93,15 @@ def _learn(now: datetime) -> str:
             notes.append("preferências: " + ", ".join(f"{k} {v}" for k, v in found.items() if v))
     except Exception:  # noqa: BLE001
         log.exception("agente: a reflexão sobre as suas decisões falhou")
+    try:
+        from studio.workers.agent import channels
+
+        goals = channels.check_goals(now)
+        notes.extend(goals)
+        if goals:
+            chat.post_agent("Metas dos canais:\n" + "\n".join(f"- {g}" for g in goals))
+    except Exception:  # noqa: BLE001
+        log.exception("agente: a conferência das metas falhou")
     return "; ".join(notes)
 
 

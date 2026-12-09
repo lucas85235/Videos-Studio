@@ -127,6 +127,11 @@ def decide(spec: Any, args: Any, *, channel_id: str | None = None, st: dict[str,
     broken = hard_rule(args.model_dump() if hasattr(args, "model_dump") else dict(args))
     if broken:
         return Decision(BLOCK, "", f"regra dura: {broken}")
+    if getattr(spec, "creates_project", False) and channel_id:
+        from studio.workers.agent.channels import paused
+
+        if paused(channel_id):
+            return Decision(BLOCK, "", "canal pausado: o agente não começa projeto novo nele")
     category, level = spec.category_level(args)
     mode = settings.mode_for(category, level, channel_id, st)
     if mode == "desligado":

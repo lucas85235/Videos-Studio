@@ -1,8 +1,8 @@
 # ADR 0006: Agente para canais, conteúdo e dinheiro, que aprende com os resultados e com você
 
 - **Status:** aceita (08/12/2026). Fase 0 feita em 08/12/2026 e simplificada em 09/12/2026: o agente roda dentro
-  do app, só enquanto ele está aberto (decisão 1). Fases 1 (cérebro e governador) e 2 (aprendizado) feitas em
-  09/12/2026. Cada fase sai num ramo próprio, a partir da anterior. As suas decisões estão no fim, junto com as que eu tomei sem você.
+  do app, só enquanto ele está aberto (decisão 1). Fases 1 (cérebro e governador), 2 (aprendizado) e 4 (criação de
+  canais) feitas em 09/12/2026. Cada fase sai num ramo próprio, a partir da anterior. As suas decisões estão no fim, junto com as que eu tomei sem você.
 - **Contexto:** o Offscreen já faz quase tudo que um canal precisa, mas só quando você pede. O que existe (radar,
   ideias, séries, produção, publicação, métricas, experimentos, lições, comentários, afiliados, rotinas) funciona como
   ferramentas soltas, e a única coisa automática é a rotina da manhã. O pedido é transformar o app num **agente
@@ -224,9 +224,14 @@ class AgentMemory(Base):      # preferência, estratégia, fato
     signals: int, confidence: float, origin (voce|reflexao), status (candidata|ativa|vencida|descartada),
     uses: int, last_used_at, review_at, created_at
 
-class AgentGoal(Base):        # meta por canal
-    id, channel_id, kind (inscritos|horas|views|receita|vendas|personalizada), target, deadline,
-    baseline, current, status (ativa|batida|abandonada), plan: JSON (90 dias), created_at
+class AgentGoal(Base):        # meta por canal (como ficou na fase 4)
+    id ("gol"), channel_id, kind (views|inscritos|videos|receita), target, floor (piso aos 60 dias), description,
+    baseline, current, videos, deadline, checkpoint_at, checkpoint_videos,
+    status (ativa|batida|pausada|abandonada), plan: JSON (90 dias), proposal_id|None, note, created_at, checked_at
+
+class ChannelProposal(Base):  # proposta de canal novo (fase 4)
+    id ("cpr"), niche, note, status (gerando|pronta|montada|recusada|falhou), data: JSON (a proposta),
+    evidence: JSON (o radar), chosen_name, channel_id|None, job_id, action_id, error, reason, created_at, decided_at
 
 class AgentMessage(Base):     # conversa
     id, role (voce|agente), via (app|telegram), text, refs: JSON, created_at
@@ -305,7 +310,7 @@ Regras duras no governador:
 | **1. Cérebro e governador** | Ciclo, catálogo de ações, níveis, orçamento, diário com previsões, página Agente (conversa, aprovações, diário). Pronto quando ele planeja o dia, mantém o estoque, corta Shorts e pede para publicar. **Feita em 09/12/2026.** | ~2 semanas |
 | **2. Aprendizado** | Fechamento das previsões, placar de acerto, retro semanal, lições com revisão, preferências a partir do seu feedback, 80/20, "Por quê?". **Feita em 09/12/2026.** | ~2 semanas |
 | **3. Celular** | Adiada (Decisão sua 3): por enquanto, só no app. | — |
-| **4. Criação de canais** | Proposta de canal a partir do radar, montagem no app, critério de parada. | ~1–2 semanas |
+| **4. Criação de canais** | Proposta de canal a partir do radar, montagem no app, critério de parada. **Feita em 09/12/2026.** | ~1–2 semanas |
 | **5. Info produtos** | Produto, validação, página, divulgação, vendas pela API, retro de dinheiro. | ~3 semanas |
 | **6. Mais autonomia** | Publicação automática dentro de regras por canal, servidor MCP para conversar com o agente pelo Claude, e-mail para lista. | contínuo |
 
@@ -411,6 +416,53 @@ Mais decisões que tomei sem você (fase 2):
     semana contra a meta (20%). Nada bloqueia quando a conta foge da meta.
 11. **Nenhum argumento de ação pode se chamar `tipo`** (é o nome da ação no item achatado); o motivo do item vale
     também como argumento `motivo` das ações que têm um.
+
+### Fase 4: como ficou (09/12/2026)
+
+- **Proposta** (`workers/agent/channels.py`, tabela `ChannelProposal`, job `channel_proposal`): você pede na aba
+  **Canais novos** ou na conversa ("crie um canal novo: …"), ou o cérebro propõe (`propor_canal`) quando o radar mostra
+  um nicho com canal para modelar. A evidência do radar vai junto (nichos parecidos com mediana, hits e RPM; canais
+  "Modelar" e "Observar" do nicho). Uma chamada ao Claude devolve a proposta inteira:
+  - por que agora e os canais de referência, com o que modelar;
+  - público, promessa, persona, 3 nomes, estilo, formato, cadência, estoque mínimo e horários;
+  - 30 ideias com nota, plano de 90 dias, meta com piso, caminhos de dinheiro e riscos;
+  - textos para gerar banner e avatar.
+  O app confere a resposta: referência só do radar, estilo só da lista e do formato certo, regras duras.
+- **Montagem** (`montar_canal`, sempre com a sua aprovação; a aba mostra a proposta e deixa escolher o nome):
+  - cria o canal no app (nicho, persona, público, cadência, estoque, estilo e horários) e as 30 ideias;
+  - aprova as 10 melhores (nota 7 ou mais);
+  - cria a série inicial (fonte: ideias aprovadas, piloto desligado), a meta e o plano de 90 dias na memória do canal;
+  - deixa as pendências em Hoje: criar o canal no YouTube e vincular, e o banner e o avatar.
+  Recusar a montagem marca a proposta como recusada.
+- **Metas e parada** (tabela `AgentGoal`; `definir_meta` e `revisar_canal`, as duas com a sua aprovação):
+  - toda manhã a meta é medida pelos números dos vídeos do canal: a última leitura de cada vídeo, menos a linha de
+    base do dia da meta; para "vídeos", as publicações desde então;
+  - meta batida vira "batida";
+  - no ponto de checagem (60 dias ou 30 vídeos, o que vier primeiro), abaixo do piso, o agente propõe pausar. Em
+    Editar dá para trocar por pivotar (com o nicho novo) ou continuar (mais 30 dias ou 15 vídeos);
+  - canal pausado: a série desliga e o governador bloqueia projeto novo do agente nele.
+- **No cérebro:** o contexto traz a meta e o "pausado" de cada canal e as propostas abertas; a regra 12 diz quando
+  propor canal (com evidência ou a pedido, um por ciclo, sem repetir nicho).
+
+Mais decisões que tomei sem você (fase 4):
+
+12. **Nichos que o agente não propõe:** apostas e cassino, e conteúdo adulto. Ele recusa propor ou pivotar para eles.
+    A lista é curta de propósito; a regra 2 do pedido ao Claude cobre o resto (promessa de ganho, Content ID).
+13. **Banner e avatar viram texto, não imagem:** a proposta traz o texto para gerar cada um, e a montagem deixa a
+    pendência. Gerar imagem pode custar (provedor pago), e a cara do canal é decisão sua.
+14. **Requisitos do Programa de Parcerias** vêm dos fatos do radar (1.000 inscritos e 4.000 horas em 12 meses, ou
+    10 milhões de views em Shorts em 90 dias), sempre com "confira no YouTube Studio". O plano dizia "conferidos na
+    hora", mas não há API oficial para isso.
+15. **Montar aprova as 10 melhores ideias** (nota 7 ou mais): aprovar a montagem vale como aprovar essas ideias. As
+    outras ficam como sugestão na página Ideias.
+16. **A série inicial nasce com o piloto desligado:** produzir em volume para um canal que ainda não existe no
+    YouTube não faz sentido. Você liga quando vincular.
+17. **Critério de parada:**
+    - checagem aos 60 dias ou 30 vídeos;
+    - abaixo do piso, a proposta é sempre "pausar", e você troca na edição;
+    - no máximo uma proposta de revisão por canal a cada 30 dias;
+    - pausar desliga a série e bloqueia projeto novo do agente, mas não mexe no que já está agendado.
+18. **No máximo 3 propostas abertas** (gerando ou esperando você), e o mesmo nicho não abre duas.
 
 ## Riscos e limites
 

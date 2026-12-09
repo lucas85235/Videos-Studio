@@ -642,6 +642,9 @@ def mock_agent_cycle(ctx: dict[str, Any]) -> dict[str, Any]:
             resposta += f". Li {len(reads)} conjunto(s) de dados."
     if "lembre" in low or "nunca" in low:
         add(_agent_item("anotar_preferencia", "você ensinou na conversa", texto=message[:300]))
+    if "canal" in low and any(w in low for w in ("novo", "crie", "criar", "monte", "montar")):
+        nicho = message.split(":", 1)[1].strip() if ":" in message else message
+        add(_agent_item("propor_canal", "você pediu um canal novo", nicho=nicho[:120]))
     canais = ctx.get("canais") or []
     for canal in canais:
         estoque = canal.get("estoque") or {}
@@ -682,4 +685,54 @@ def mock_agent_cycle(ctx: dict[str, Any]) -> dict[str, Any]:
         "acoes": acoes,
         "perguntas": perguntas,
         "proxima_revisao": "amanhã de manhã, depois da rotina",
+    }
+
+
+def mock_channel_proposal(ctx: dict[str, Any]) -> dict[str, Any]:
+    """Proposta de canal offline (ADR 0006, fase 4): o mesmo formato do pedido, com o nicho e a evidência do radar."""
+    nicho = str(ctx.get("nicho") or "curiosidades")
+    small = {"de", "do", "da", "dos", "das", "e", "em", "para", "com"}
+    base = " ".join(w if w in small and n else w.capitalize()
+                    for n, w in enumerate(nicho.split(" · ")[0].strip().lower().split()))
+    estilos = ctx.get("estilos") or []
+    estilo = next((e for e in estilos if e.get("formato") == "short"), estilos[0] if estilos else {"id": ""})
+    refs = (ctx.get("evidencia_radar") or {}).get("referencias") or []
+    angulos = ("o que quase ninguém sabe", "o erro mais comum", "em 60 segundos", "o mito que todo mundo repete",
+               "o detalhe que muda tudo")
+    ideias = [{"titulo": f"{base}: {angulos[n % len(angulos)]} #{n + 1}",
+               "angulo": f"Um fato curto e verificável sobre {nicho}, com gancho nos 2 primeiros segundos.",
+               "nota": round(9 - (n % 6) * 0.7, 1), "formato": "short"} for n in range(30)]
+    return {
+        "nicho": nicho,
+        "por_que_agora": ("O radar mostra canais novos com hits neste nicho." if refs
+                          else "Você pediu este nicho; fatos curtos e verificáveis rendem Shorts constantes."),
+        "referencias": [{"id": r["id"], "o_que_modelar": "o ritmo e o gancho, não os vídeos"} for r in refs[:3]],
+        "publico": f"Quem gosta de {nicho} e assiste Shorts no celular, de 18 a 34 anos.",
+        "promessa": f"Um fato surpreendente de {nicho} por dia, em menos de um minuto.",
+        "persona": "Narrador curioso e direto, frases curtas, sem exagero.",
+        "nomes": [f"{base} em 1 Minuto", f"Fatos de {base}", f"{base} Explicado"],
+        "estilo_id": estilo.get("id") or "",
+        "formato": "short",
+        "cadencia": "1 Short por dia",
+        "posts_por_dia": 1,
+        "estoque_minimo": 3,
+        "horarios": [{"dias": [0, 1, 2, 3, 4, 5, 6], "hora": "18:00"}],
+        "ideias": ideias,
+        "plano_90_dias": [
+            {"periodo": "Dias 1 a 30", "objetivo": "Publicar 30 Shorts e achar o formato que segura a audiência",
+             "acoes": ["1 Short por dia", "testar 3 ganchos diferentes"]},
+            {"periodo": "Dias 31 a 60", "objetivo": "Dobrar o que funcionou", "acoes": ["série com o melhor tema"]},
+            {"periodo": "Dias 61 a 90", "objetivo": "Primeiro longo com os temas campeões",
+             "acoes": ["1 longo por semana", "Shorts apontando para o longo"]},
+        ],
+        "meta": {"tipo": "views", "alvo": 300000, "piso": 20000,
+                 "descricao": "300 mil views em 90 dias; abaixo de 20 mil aos 60 dias, rever"},
+        "dinheiro": [
+            {"caminho": "Programa de Parcerias do YouTube", "como": "anúncios nos Shorts e nos longos",
+             "quando": "depois de 1.000 inscritos e as horas ou views de Shorts exigidas (confira no YouTube Studio)"},
+            {"caminho": "Afiliados", "como": "livros e produtos citados nos vídeos", "quando": "a partir do mês 2"},
+        ],
+        "riscos": ["Conteúdo repetitivo desmonetiza: varie o formato", "Confira cada fato antes de publicar"],
+        "banner_prompt": f"Banner de canal do YouTube sobre {nicho}, tipografia grande, fundo escuro, sem rosto.",
+        "avatar_prompt": f"Ícone simples e legível em tamanho pequeno representando {nicho}.",
     }
