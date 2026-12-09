@@ -256,7 +256,7 @@ const PublishRules: React.FC = () => {
     <Section
       title="Publicação automática por canal"
       icon={Send}
-      description="Desligada em todos os canais até você ligar (ou aprovar o pedido do agente). Ligada, ele agenda sozinho, no próximo horário livre do canal, só o vídeo com a conferência do vídeo final feita e limpa, no formato liberado e dentro do limite do dia. O resto continua esperando você, com o motivo. Um envio que falha pausa a regra."
+      description="Desligada em todos os canais até você ligar (ou aprovar o pedido do agente). Ligada, ele agenda sozinho, no próximo horário livre do canal, só o vídeo com a conferência do vídeo final feita e limpa, no formato liberado e dentro do limite do dia. O resto continua esperando você, com o motivo, e toda manhã ele confere de novo (o que passou do limite do dia sai no dia seguinte). Vídeo que você recusou agendar sempre espera você. Um envio que falha pausa a regra."
     >
       {data.isLoading ? <Skeleton className="h-24" /> : null}
       <ErrorBox error={data.error} title="Não foi possível ler a autonomia por canal" onRetry={() => data.refetch()} />

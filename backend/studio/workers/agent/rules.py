@@ -2,8 +2,9 @@
 
 - `manha` (a rotina da manhã terminou): fecha as previsões maduras, marca a revisão das lições aplicadas, tira
   preferências das suas decisões (fase 2), mede as metas dos canais e propõe revisar o canal sem tração (fase 4),
-  fecha as validações de produto que venceram (fase 5), pede mais autonomia quando os seus dados justificam (fase 6)
-  e põe na fila o ciclo do dia: `mes` no dia 1, `semana` na segunda-feira e `manha` nos outros dias (as retros
+  fecha as validações de produto que venceram (fase 5), pede mais autonomia quando os seus dados justificam, reavalia
+  os pedidos de agendar que esperam você num canal com a regra de publicação ligada (fase 6) e põe na fila o ciclo do
+  dia: `mes` no dia 1, `semana` na segunda-feira e `manha` nos outros dias (as retros
   também planejam o dia).
 - `job_terminou`:
   - coleta de métricas pronta → fecha as previsões que ficaram maduras;
@@ -119,6 +120,15 @@ def _learn(now: datetime) -> str:
         notes.extend(autonomy.suggest(now))
     except Exception:  # noqa: BLE001
         log.exception("agente: o pedido de mais autonomia falhou")
+    try:
+        from studio.workers.agent import autonomy
+
+        retried = autonomy.retry_waiting(now)  # o envio pega o executor só se algum sair
+        if retried:
+            _notify(retried, "Pela regra de publicação do canal:")
+            notes.append(f"{len(retried)} agendamento(s) reavaliado(s) pela regra")
+    except Exception:  # noqa: BLE001
+        log.exception("agente: reavaliar os agendamentos pela regra falhou")
     return "; ".join(notes)
 
 

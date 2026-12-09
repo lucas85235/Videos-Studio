@@ -13,9 +13,11 @@ cada canal.
      nem aviso (a não ser que a regra aceite avisos);
   3. o rótulo de IA: estilo que pede para nunca declarar, com imagem realista ou vídeo de IA, não sai sozinho;
   4. no máximo `por_dia` agendamentos sozinho por dia no canal;
-  5. o canal não está pausado.
-  O que não passa espera a sua aprovação, com o motivo. Com a regra ligada, o agente roda a conferência sozinho
-  depois do vídeo final (`conferir_video`) e só então pede para agendar.
+  5. o canal não está pausado;
+  6. você nunca recusou agendar este vídeo.
+  O que não passa espera a sua aprovação, com o motivo, e volta ao governador toda manhã (`retry_waiting`: o que
+  passou do limite do dia sai no dia seguinte). Com a regra ligada, o agente roda a conferência sozinho depois do
+  vídeo final (`conferir_video`) e só então pede para agendar.
 - **Pausa sozinha:** o envio ao YouTube de um agendamento automático que falhou pausa a regra do canal e avisa na
   conversa. Você liga de novo em Agente → Ajustes.
 """
@@ -183,6 +185,19 @@ def _check_problem(project_id: str, lang: str, accept_warnings: bool) -> str | N
     return None
 
 
+def _refused(project_id: str) -> str | None:
+    """Você já recusou agendar este vídeo: a regra não o agenda sozinho (o pedido novo espera você)."""
+    with session_scope() as s:
+        when = [_aware(a.decided_at) or _aware(a.created_at)
+                for a in s.query(AgentAction).filter(AgentAction.kind == PUBLISH_KIND,
+                                                     AgentAction.status == "recusada").all()
+                if (a.args or {}).get("project_id") == project_id]
+    if not when:
+        return None
+    dates = [w for w in when if w is not None]
+    return "você recusou agendar este vídeo" + (f" em {_date(max(dates))}" if dates else "")
+
+
 def _ready(project_id: str, lang: str | None) -> dict[str, Any] | None:
     from studio.workers.publish.schedule import ready_for_youtube
 
@@ -207,6 +222,9 @@ def publish_check(project_id: str, lang: str | None, channel_id: str | None, *, 
 
     if paused(channel_id):
         return False, "o canal está pausado"
+    refused = _refused(project_id)
+    if refused:
+        return False, refused
     fmt = _format_of(project_id)
     if fmt not in r["formatos"]:
         what = settings.PUBLISH_FORMATS.get(fmt or "", "este formato").lower()
@@ -265,6 +283,31 @@ def after_check(project_id: str, *, submit: Any = None, now: datetime | None = N
         return [journal.regovern(waiting[0], submit=submit, now=now)]
     return [journal.record(PUBLISH_KIND, {"project_id": project_id}, origin="regra", submit=submit, now=now,
                            reason=f"a conferência do vídeo final de '{title}' terminou")]
+
+
+def retry_waiting(now: datetime | None = None, *, submit: Any = None) -> list[dict[str, Any]]:
+    """Na rotina da manhã: cada pedido de agendar que espera você, num canal com a regra ligada, vai de novo ao
+    governador, do mais velho para o mais novo (o limite do dia virou; a conferência pode ter rodado). Sai sozinho se
+    passar; senão continua esperando, com o motivo de hoje. Devolve só os que saíram (ou falharam ao sair)."""
+    from studio.workers.agent import journal
+
+    now = now or datetime.now(UTC)
+    with session_scope() as s:
+        waiting = [(a.id, a.channel_id) for a in s.query(AgentAction).filter(
+            AgentAction.kind == PUBLISH_KIND, AgentAction.status == "proposta").order_by(AgentAction.created_at)]
+    st = settings.get()
+    out: list[dict[str, Any]] = []
+    for action_id, channel_id in waiting:
+        if active_rule(channel_id, st) is None:
+            continue
+        try:
+            done = journal.regovern(action_id, submit=submit, now=now)
+        except Exception:  # noqa: BLE001 - um pedido que quebra não para os outros
+            log.exception("agente: reavaliar o agendamento %s falhou", action_id)
+            continue
+        if done["status"] != "proposta":
+            out.append(done)
+    return out
 
 
 def after_publish_failed(job_id: str | None, project_id: str | None, error: str,

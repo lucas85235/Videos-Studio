@@ -123,23 +123,36 @@ def test_rule_schedules_a_clean_video_by_itself(monkeypatch):
     assert (waiting["status"], waiting["decision_note"]) == ("proposta", "espera a sua aprovação")
     journal.reject(waiting["id"], now=NOW)
 
+    # O vídeo que você recusou agendar nunca sai sozinho: com a regra ligada, o pedido novo espera você.
     autonomy.set_publish_rule(cid, ligada=True, now=NOW)
+    again = journal.record("agendar_publicacao", {"project_id": pid}, submit=Submit(), now=NOW)
+    assert (again["status"], again["decision_note"]) == \
+        ("proposta", "pede aprovação: você recusou agendar este vídeo em 09/12/2026")
+
+    clean = _project(cid, "Short limpo")
+    studio.video(clean, cid)
     submit = Submit()
-    done = journal.record("agendar_publicacao", {"project_id": pid}, submit=submit, now=NOW)
+    done = journal.record("agendar_publicacao", {"project_id": clean}, submit=submit, now=NOW)
     assert (done["status"], done["decided_by"], done["mode"]) == ("executada", "agente", "avisar")
     assert done["decision_note"] == autonomy.RULE_NOTE
     assert "agendado para 10/12/2026 às 18:00" in done["result"]["texto"]
     assert submit.calls[0][0] == "publish_youtube"
     assert autonomy.scheduled_today(cid, NOW) == 1
 
-    # O limite por dia: o segundo do dia espera você; no dia seguinte sai sozinho.
+    # O limite por dia: o segundo do dia espera você; a rotina da manhã seguinte o reavalia, e ele sai sozinho.
     pid2 = _project(cid, "Outro Short")
     studio.video(pid2, cid)
     second = journal.record("agendar_publicacao", {"project_id": pid2}, submit=Submit(), now=NOW)
     assert second["status"] == "proposta" and "a regra deixa 1" in second["decision_note"]
-    journal.reject(second["id"], now=NOW)
-    later = journal.record("agendar_publicacao", {"project_id": pid2}, submit=Submit(), now=NOW + timedelta(days=1))
-    assert later["status"] == "executada"
+    assert autonomy.retry_waiting(NOW) == []  # no mesmo dia, nada muda
+    monkeypatch.setattr(journal, "_default_submit", lambda: Submit())
+    note = rules._learn(NOW + timedelta(days=1))
+    assert "1 agendamento(s) reavaliado(s) pela regra" in note
+    assert "Pela regra de publicação do canal:" in chat.list_messages()[-1]["text"]
+    assert {second["id"], done["id"]} <= {a["id"] for a in journal.list_actions(status="executada")}
+    # O recusado continua esperando você, com o motivo.
+    still = next(a for a in journal.list_actions(status="proposta") if a["id"] == again["id"])
+    assert "você recusou agendar este vídeo" in still["decision_note"]
 
 
 def test_what_does_not_pass_the_rule_waits_for_you_with_the_reason(monkeypatch):

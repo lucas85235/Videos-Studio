@@ -536,6 +536,9 @@ Mais decisões que tomei sem você (fase 5):
 - **Conferência antes:** com a regra ligada, o vídeo final pronto vira `conferir_video` (nível 1, produção), que roda
   a mesma conferência da tela, com o verificador de novidade. Conferência pronta → agendar. Um pedido de agendar
   que já esperava você é reavaliado nessa hora (`journal.regovern`).
+- **Toda manhã**, os pedidos de agendar que esperam você num canal com a regra ligada voltam ao governador
+  (`autonomy.retry_waiting`): o que passou do limite do dia sai no dia seguinte, com aviso. Um vídeo que você recusou
+  agendar nunca sai sozinho.
 - **Pausa sozinha:** se o envio de um agendamento automático falha, a regra do canal fica pausada, com o motivo, e o
   agente avisa na conversa. Você liga de novo em Ajustes.
 - **Pedido de mais autonomia** (rotina da manhã, sem LLM): a sequência das suas aprovações sem mudança, por canal,
@@ -562,9 +565,12 @@ Mais decisões que tomei sem você (fase 6):
     - nenhum aviso da conferência, a não ser que você marque "aceitar avisos";
     - o formato liberado (Shorts, por padrão) e no máximo N agendamentos sozinho por dia (1, por padrão);
     - o canal sem pausa e nenhum provedor só de prévia;
-    - o rótulo de IA: estilo que pede para nunca declarar, com imagem realista ou vídeo de IA, sempre espera você.
+    - o rótulo de IA: estilo que pede para nunca declarar, com imagem realista ou vídeo de IA, sempre espera você;
+    - um vídeo que você recusou agendar sempre espera você (o pedido novo diz quando você recusou).
 30. **Com a regra ligada, o agente roda a conferência sozinho** (nível 1): ela não publica nada e é o que a regra
-    exige.
+    exige. E toda manhã ele leva de novo ao governador, do mais velho para o mais novo, os pedidos de agendar que
+    esperam você nesse canal, inclusive os de antes de você ligar a regra: o que passa (o limite do dia virou, por
+    exemplo) sai sozinho, com aviso; o resto continua esperando, com o motivo do dia.
 31. **Envio que falhou pausa a regra do canal**, com o motivo na conversa e em Ajustes. A regra só volta quando você
     liga.
 32. **Os números do pedido:**
