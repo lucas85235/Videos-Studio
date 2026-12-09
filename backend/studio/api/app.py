@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 
 from studio.api import (
+    routes_agent,
     routes_analytics,
     routes_audio,
     routes_background,
@@ -73,15 +74,15 @@ async def lifespan(app: FastAPI):
     # Rotina: ao abrir o app, se o cache passou do limite (e a limpeza automática está ligada), limpa em segundo
     # plano. Com tarefas na fila ela não roda; o próximo build tenta de novo.
     threading.Thread(target=gc.auto_clean, name="limpeza-cache", daemon=True).start()
-    from studio.workers.ops.routines import start_routines, stop_routines
+    from studio.workers.agent.runtime import start_agent, stop_agent
 
-    start_routines()  # rotinas automáticas (só agem com workers_enabled)
+    start_agent()  # o laço do agente, que também roda as rotinas do dia (ADR 0006; só age com workers_enabled)
     settings = get_settings()
     watcher = asyncio.create_task(_buffer_watch()) if settings.workers_enabled and not settings.offline else None
     yield
     if watcher is not None:
         watcher.cancel()
-    stop_routines()
+    stop_agent()
     from studio.media.render import get_render_client
 
     get_render_client().shutdown()
@@ -127,6 +128,8 @@ def create_app() -> FastAPI:
     app.include_router(routes_scene_ai.router)  # pedir à IA nas cenas
     # Caixa de comentários do YouTube
     app.include_router(routes_comments.router)
+    # O agente sempre ligado (ADR 0006)
+    app.include_router(routes_agent.router)
 
     @app.get("/api/health")
     def health() -> dict[str, str]:

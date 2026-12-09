@@ -1,8 +1,9 @@
-"""Rotinas automáticas num laço dentro do processo (ADR 0002, decisão 5; origem: estudio/rotinas.py do canais).
+"""Rotinas automáticas dentro do processo (ADR 0002, decisão 5; origem: estudio/rotinas.py do canais).
 
-Uma thread daemon acorda a cada 5 min e, uma vez por dia, submete os jobs `backup` (cópia do banco) e
-`routine_morning` (a manhã, depois do horário configurado, na hora local). Só roda com
-`get_settings().workers_enabled` (os testes desligam). O estado fica em `AppSetting["routines"]`.
+`tick` submete, uma vez por dia, os jobs `backup` (cópia do banco) e `routine_morning` (a manhã, depois do horário
+configurado, na hora local). Quem chama o `tick` de 5 em 5 min é o laço do agente (`workers/agent/runtime.py`,
+ADR 0006), que também segura a trava das rotinas; com o app fechado, o comando `rotinas` (`ops/offline.py`). O laço
+só roda com `get_settings().workers_enabled` (os testes desligam). O estado fica em `AppSetting["routines"]`.
 
 A manhã (`morning`), cada parte isolada (uma quebrada não derruba as outras):
 1. pede a coleta de métricas (job `metrics_collect`, se registrado) quando há canal com YouTube;
@@ -32,8 +33,6 @@ from studio.models import AffiliateOffer, AppSetting, Channel, Project, Publicat
 log = logging.getLogger(__name__)
 
 KEY = "routines"
-INTERVAL_S = 300  # o laço acorda a cada 5 min
-FIRST_WAIT_S = 30  # primeira volta logo depois de o app subir
 MARCOS = ((48, "48 h"), (24 * 7, "7 dias"), (24 * 28, "28 dias"))
 JANELA_MARCO_H = 72  # análise só se o marco foi atingido há menos de 3 dias (nada retroativo)
 REVENUE_LAST_DAY = 10  # pedido dos números das lojas só nos dias 1 a 10
@@ -145,53 +144,6 @@ def tick(now: datetime | None = None, submit: Any = None) -> list[str]:
         update_state(morning_day=today, last_morning_job=job.get("id"))
         done.append("routine_morning")
     return done
-
-
-_stop = threading.Event()
-_thread: threading.Thread | None = None
-
-
-def _loop() -> None:
-    wait = FIRST_WAIT_S
-    while not _stop.wait(wait):
-        wait = INTERVAL_S
-        try:
-            from studio.workers.ops import lock
-
-            other = lock.acquire("app", lock.APP_TTL)  # o comando `rotinas` rodando: esta volta fica para ele
-            if other is not None:
-                log.info("rotinas: volta pulada, %s", lock.describe(other))
-                continue
-            tick()
-        except Exception:  # noqa: BLE001 - o laço não pode morrer
-            log.exception("rotinas: falha numa volta do laço")
-
-
-def start_routines() -> None:
-    """Inicia o laço das rotinas (chamado no `lifespan` depois do `recover()`)."""
-    global _thread
-    if not get_settings().workers_enabled:
-        return
-    if _thread is not None and _thread.is_alive():
-        return
-    from studio.workers.ops import lock
-
-    lock.acquire("app", lock.APP_TTL)  # já na abertura: o comando `rotinas` não roda junto com o app
-    _stop.clear()
-    _thread = threading.Thread(target=_loop, name="rotinas", daemon=True)
-    _thread.start()
-
-
-def stop_routines() -> None:
-    """Para o laço das rotinas (chamado no fim do `lifespan`)."""
-    global _thread
-    _stop.set()
-    if _thread is not None:
-        _thread.join(timeout=5)
-        from studio.workers.ops import lock
-
-        lock.release()
-    _thread = None
 
 
 # ----------------------------------------------------------------------------- manhã

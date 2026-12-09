@@ -22,6 +22,26 @@ Depois de atualizar o app (ex.: `git pull`), o `iniciar.cmd` instala sozinho as 
 
 Onde ficam os arquivos: `%USERPROFILE%\VideosStudioData` (banco, cache, vídeos finais em `outputs\<projeto>\<idioma>\`).
 
+### Deixar o app sempre ligado (agente 24 horas)
+
+Para o Offscreen trabalhar sem você abrir (ADR 0006), instale o agente sempre ligado, uma vez só, no PowerShell, na pasta do projeto:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\agente-sempre-ligado.ps1            # instala e liga
+powershell -ExecutionPolicy Bypass -File scripts\agente-sempre-ligado.ps1 -Status    # mostra como está
+powershell -ExecutionPolicy Bypass -File scripts\agente-sempre-ligado.ps1 -Parar     # pausa: o app fecha e não volta sozinho
+powershell -ExecutionPolicy Bypass -File scripts\agente-sempre-ligado.ps1 -Ligar     # tira a pausa
+powershell -ExecutionPolicy Bypass -File scripts\agente-sempre-ligado.ps1 -Remover   # desinstala e devolve a energia como era
+```
+
+- A instalação cria duas tarefas no Agendador do Windows: **Offscreen Agente** sobe o app em segundo plano, sem janela, quando você entra no Windows, e o sobe de novo se ele cair; **Offscreen Vigia** confere a cada 5 min e, se o app travar, derruba para ele subir de novo. As tarefas rodam só com você logado: depois de um reinício (o do Windows Update, por exemplo), o agente volta quando você entra no Windows.
+- **Energia, só na tomada**: fechar a tampa deixa de suspender, e o Windows não suspende nem hiberna por inatividade. Os valores de antes ficam em `<pasta de dados>\agente\energia-antes.json` e voltam com `-Remover`. Para instalar sem mexer na energia, acrescente `-SemEnergia`; para ver o que seria feito sem mudar nada, `-Simular`. Na bateria nada muda: o Windows pode suspender, e o agente para junto até o computador acordar. Com a tampa fechada, confira se o notebook não esquenta.
+- Com o agente no ar, o `iniciar.cmd` só abre o navegador (o app já está rodando). Se o app estiver aberto pelo `iniciar.cmd` quando o agente subir, ele espera você fechar aquela janela e assume em seguida.
+- Depois de atualizar o app (`git pull`), rode `-Parar` e `-Ligar`: o servidor sobe com o código novo, e as dependências são atualizadas antes, quando o `uv.lock` muda.
+- Em **Hoje → Agente sempre ligado** aparecem a última batida, o tempo no ar nos últimos 7 dias (com as paradas: app fechado ou computador suspenso), o que falta para ficar ligado 24 horas e esses comandos, prontos para copiar. A opção *Na tomada, não deixar o Windows suspender por inatividade* vale enquanto o agente está no ar.
+- A cópia do banco e a rotina da manhã rodam dentro do laço do agente, como antes rodavam no laço das rotinas. A tarefa **Vulto Rotinas** (rotinas com o app fechado, em 5) continua valendo e não roda junto com o app no ar.
+- Logs em `<pasta de dados>\logs\`: `agente.log` (o app em segundo plano, até 5 arquivos de 5 MB), `supervisor.log` e `vigia.log`.
+
 ## 3. Primeiro vídeo (4 passos)
 
 O app abre no **modo simples**: só o que serve para fazer o vídeo. Painéis técnicos, avisos da checagem e telas de gestão aparecem com **Modo avançado** ligado (no pé da barra lateral); nada some, é só esconder. As outras telas ficam em *Mais telas*.
@@ -331,6 +351,7 @@ Ao enviar ao YouTube, a opção **Incluir título e descrição traduzidos** col
 | "nenhum provedor de llm funcionou: claude_code…" | O Claude Code não está logado ou o limite do plano acabou. Rode `claude auth login` (ou espere o limite voltar) e gere de novo. |
 | Cota do Gemini esgotada | O app segue para o próximo provedor da cadeia e tenta o Gemini de novo no dia seguinte. |
 | Porta 8765 ocupada | Defina outra porta: `$env:VS_PORT=8766` antes de iniciar. |
+| A janela do `iniciar.cmd` fecha logo e só abre o navegador | É o agente sempre ligado no ar: o app já roda em segundo plano. Para fechar o app, `scripts\agente-sempre-ligado.ps1 -Parar` (e `-Ligar` para voltar). |
 | Erro ao conectar o YouTube | Confira se o cliente OAuth é do tipo "App para computador" e se a tela de consentimento está publicada. |
 | "já está ligado ao canal…" ao vincular | Esse canal do YouTube já pertence a outro canal do app. Use **Atualizar dados** nele, ou **Remover link** lá antes de vincular aqui. |
 | Colar o link do canal falha | Cole no formato `youtube.com/channel/UC…` (o id fica em YouTube Studio › Personalização › Informações básicas). |
@@ -343,6 +364,8 @@ cd backend; $env:UV_PROJECT_ENVIRONMENT="$env:USERPROFILE\VideosStudioData\.venv
 $env:VS_TEST_RENDER="1"; uv run pytest tests/test_pipeline.py::test_full_render_short   # render real
 npm run renderer:studio       # Remotion Studio para ajustar as composições
 ```
+
+Com o agente sempre ligado no ar, pause antes de usar o `-Dev` (`scripts\agente-sempre-ligado.ps1 -Parar`): os dois usam a mesma porta.
 
 ### Testes de interface (Playwright)
 
