@@ -31,6 +31,15 @@ def _sem_chave_do_ambiente(monkeypatch):
     monkeypatch.delenv("YOUTUBE_API_KEY", raising=False)
 
 
+@pytest.fixture(autouse=True)
+def _relogio_do_radar_em_now(monkeypatch):
+    """Os vídeos simulados são datados a partir de NOW, mas quem chama a coleta sem `agora` (o job
+    `radar_collect`, as rotas) cai no relógio de verdade: com a janela de `dias`, os vídeos mais velhos
+    sumiriam com o passar das semanas. Sem `agora`, a coleta conta a partir de NOW."""
+    real = collect._now
+    monkeypatch.setattr(collect, "_now", lambda agora: real(agora or NOW))
+
+
 def _iso(days_ago: float) -> str:
     return (NOW - timedelta(days=days_ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
 

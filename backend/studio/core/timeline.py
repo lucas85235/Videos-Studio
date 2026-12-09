@@ -42,12 +42,10 @@ from studio.core.project.presenter import parse_at, resolve_pose, trigger_index
 from studio.core.regions import region_codes, region_name
 from studio.core.sources import (
     CARD_BACKDROP_KINDS,
-    KNOWN_OUTLETS,
     REAL_TIERS,
     ai_weight,
-    cites_source,
-    is_social_post,
     is_presenter_stage,
+    is_social_post,
     outlet_for_url,
     outlet_names,
     prov_of_item,

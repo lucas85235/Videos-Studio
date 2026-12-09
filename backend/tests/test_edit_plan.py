@@ -128,10 +128,17 @@ def test_mock_project_comes_out_with_shots_and_fx_within_quotas(isolated_setting
     # conferido nos testes de acervo largo (`_wide_pool`).
     assert len(pooled) <= grammar.switch_per_min * _duration(doc, style) / 60
     minutes = _duration(doc, style) / 60
+    # O punch do cartão parado (`CARD_STILL_S`) é trava (ADR 0004 §3.6, item 7): entra mesmo sem cota e gasta
+    # a cota antes do guloso. No mock offline, sem material real, a maior parte do tempo é cartão sem imagem
+    # e a trava sozinha passa da cota: o alvo do punch é a cota ou a trava, o que for maior (além da trava, o
+    # guloso não põe quase nada).
+    cards = {s.id for s in doc.scenes if s.kind in edit_plan.CARD_KINDS}
+    trava = len([1 for sid, _e in _fx(doc, "punch") if sid in cards]) / minutes
     for fx_type, rate in (("punch", grammar.punch_per_min), ("text_pop", grammar.text_pop_per_min),
                           ("sfx", grammar.sfx_per_min)):
         per_min = len(_fx(doc, fx_type)) / minutes
-        assert abs(per_min - rate) <= grammar.tolerance * rate, (fx_type, per_min, rate)
+        target = max(rate, trava) if fx_type == "punch" else rate
+        assert abs(per_min - target) <= grammar.tolerance * rate, (fx_type, per_min, target)
     # ritmo humano: durações variadas
     shots = edit_plan.timed_shots(doc, style, pool)
     durs = [d for _s, _a, d, _p in shots]

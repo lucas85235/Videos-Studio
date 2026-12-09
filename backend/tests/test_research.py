@@ -36,6 +36,15 @@ def _sem_chave_do_ambiente(monkeypatch):
     monkeypatch.delenv("YOUTUBE_API_KEY", raising=False)
 
 
+@pytest.fixture(autouse=True)
+def _rodada_em_now(monkeypatch):
+    """Os vídeos simulados são datados a partir de NOW, mas o job `video_research` chama `service.run` sem
+    `now` e cai no relógio de verdade: com a janela de `days`, os vídeos sairiam dela com o passar das
+    semanas. Sem `now`, a rodada conta a partir de NOW."""
+    real = service.run
+    monkeypatch.setattr(service, "run", lambda *a, now=None, **kw: real(*a, now=now or NOW, **kw))
+
+
 def _iso(days_ago: float) -> str:
     return (NOW - timedelta(days=days_ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
 

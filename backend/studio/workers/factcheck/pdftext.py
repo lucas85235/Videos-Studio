@@ -77,7 +77,8 @@ def extract(data: bytes, *, max_pages: int | None = None, max_chars: int | None 
     size = 0
     deadline = time.monotonic() + max_seconds
     for number in range(min(total, max_pages)):
-        if number and time.monotonic() > deadline:
+        # `>=`: no Windows o `monotonic` anda em passos de ~16 ms; com `>`, o prazo zero lia o PDF inteiro.
+        if number and time.monotonic() >= deadline:
             out.cut = True  # leitura lenta demais: fica com as páginas já lidas
             break
         try:
