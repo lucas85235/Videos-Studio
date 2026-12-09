@@ -11,4 +11,6 @@ Ele roda dentro do app, enquanto o app está aberto, sem processo à parte no Wi
   (`memory`), e as previsões, o placar, a revisão das lições e as contas de sinais e de exploração (`learning`).
 - Fase 4, os canais novos: a proposta de canal (job `channel_proposal`), a montagem no app depois da sua aprovação,
   as metas e o critério de parada (`channels`).
+- Fase 5, os info produtos: sinais de demanda, hipótese, validação, peças de venda, lançamento e vendas por CSV
+  (`products`, jobs `product_proposal` e `product_assets`).
 """

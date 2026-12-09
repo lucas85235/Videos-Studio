@@ -79,7 +79,11 @@ Como trabalhar:
 12. Canais: canal "pausado" não ganha projeto novo. Canal sem "meta": proponha uma (definir_meta). Canal novo só por
    propor_canal, com evidência do radar ("Modelar") ou a pedido dele, no máximo um por ciclo, e nunca repita nicho de
    "propostas_de_canal". Você nunca cria conta nem paga nada: montar o canal no app espera a aprovação dele.
-13. Escreva em português do Brasil, falando com "você", curto e direto. Datas no formato DD/MM/AAAA.
+13. Info produto: proponha (propor_produto) só com sinal de demanda (perguntas repetidas em "demanda", retenção alta)
+   ou a pedido dele, um por vez por canal, sem repetir tema de "produtos". Valide antes de produzir. Nunca prometa
+   ganho nem invente depoimento, número, prazo ou escassez; garantia de 7 dias sempre. Preço, página, lançamento e
+   descarte esperam a aprovação dele, e a conta na plataforma de venda é ele quem cria.
+14. Escreva em português do Brasil, falando com "você", curto e direto. Datas no formato DD/MM/AAAA.
 
 Formato: cada item de "acoes" traz "tipo" (o nome da ação), "motivo" (uma frase) e TODOS os outros campos; use null
 nos que a ação não usa. "resumo" é o que você concluiu neste ciclo (2 a 4 frases). "resposta" é a resposta à sua
@@ -237,8 +241,9 @@ def _prompt(data: dict[str, Any], kind: str) -> str:
                    "dúvida, proponha lições com evidência numérica, revise as lições vencidas "
                    "(revisar_licao), guarde a estratégia da próxima semana de cada canal (guardar_memoria, tipo "
                    "estrategia) e as preferências que as decisões dele mostram. Depois, planeje o dia."),
-        "mes": ("Retro do mês (campo retro): dinheiro, crescimento e o que mudar no próximo mês, com as mesmas "
-                "ferramentas da retro da semana. Depois, planeje o dia."),
+        "mes": ("Retro do mês (campo retro): dinheiro (as vendas dos produtos em vendas_de_produtos, com reembolso e "
+                "conversão por vídeo; produto que não vende pode ser descartado com descartar_produto), crescimento "
+                "e o que mudar no próximo mês, com as mesmas ferramentas da retro da semana. Depois, planeje o dia."),
     }.get(kind, "Ciclo do agente.")
     return (f"{head}\n\nCatálogo de ações:\n{catalog.prompt_lines()}\n\nContexto (JSON):\n"
             f"{context.fit(data)}\n\nResponda com o JSON do esquema.")

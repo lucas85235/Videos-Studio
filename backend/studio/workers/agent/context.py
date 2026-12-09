@@ -136,7 +136,22 @@ def _channel_summary(row: Channel, projects: list[dict[str, Any]], ready: list[d
         "videos_top": _safe("metricas", lambda: _metrics_rows(row.id, 5), []),
         "pausado": bool(((row.settings or {}).get("agent") or {}).get("paused")),
         "meta": _safe("meta", lambda: _goal(row.id), None),
+        "demanda": _safe("demanda", lambda: _demand(row.id, now), []),
     }
+
+
+def _demand(channel_id: str, now: datetime) -> list[dict[str, Any]]:
+    """As perguntas que mais se repetem nos comentários do canal (sinal para info produto)."""
+    from studio.workers.agent.products import signals
+
+    return [{"tema": t["tema"], "vezes": t["vezes"], "exemplo": t["exemplos"][0] if t["exemplos"] else ""}
+            for t in signals(channel_id, now=now)["perguntas"][:3]]
+
+
+def _products() -> list[dict[str, Any]]:
+    from studio.workers.agent.products import brain_rows
+
+    return brain_rows()
 
 
 def _goal(channel_id: str) -> dict[str, Any] | None:
@@ -262,7 +277,14 @@ def _retro(kind: str, now: datetime) -> dict[str, Any]:
         "previsoes_fechadas": closed[:20],
         "licoes_para_revisar": learning.lessons_due(now),
         "experimentos_abertos": _safe("experimentos", _experiments, []),
+        "vendas_de_produtos": _safe("vendas", lambda: _sales(since), []),
     }
+
+
+def _sales(since: datetime) -> list[dict[str, Any]]:
+    from studio.workers.agent.products import sales_since
+
+    return sales_since(since)
 
 
 def _experiments() -> list[dict[str, Any]]:
@@ -318,6 +340,7 @@ def build(kind: str, *, channel_id: str | None = None, message: str | None = Non
         "placar": _safe("placar", lambda: _scoreboard(now), {}),
         "exploracao": _safe("exploracao", lambda: _explore(now, st), {}),
         "propostas_de_canal": _safe("propostas", _proposals, []),
+        "produtos": _safe("produtos", _products, []),
         **_safe("agente", lambda: _agent_state(now), {}),
     }
     if kind in ("semana", "mes"):

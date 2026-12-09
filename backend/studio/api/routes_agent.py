@@ -1,11 +1,13 @@
 """Rotas do agente (ADR 0006): resumo, eventos, conversa, aprovações, diário, ciclos, ajustes, catálogo e o
-aprendizado (memória, placar das previsões, lições a revisar e os seus sinais) e os canais novos (propostas e metas)."""
+aprendizado (memória, placar das previsões, lições a revisar e os seus sinais), os canais novos (propostas e metas) e
+os info produtos (hipótese, validação, peças de venda e vendas)."""
 
 from __future__ import annotations
 
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from studio.workers.agent import (
@@ -17,6 +19,7 @@ from studio.workers.agent import (
     journal,
     learning,
     memory,
+    products,
     settings,
     status,
 )
@@ -331,3 +334,134 @@ def reject_proposal(proposal_id: str, body: RejectBody | None = None) -> dict[st
 def list_goals(channel_id: str | None = Query(default=None, max_length=32),
                status: str | None = Query(default=None, max_length=20)) -> list[dict[str, Any]]:
     return channels.list_goals(channel_id, status=status)
+
+
+# Info produtos (fase 5) --------------------------------------------------------------------------------------------
+
+
+class ProductBody(BaseModel):
+    channel_id: str = Field(min_length=1, max_length=32)
+    theme: str = Field(default="", max_length=300)
+    note: str = Field(default="", max_length=2000)
+
+
+class PlatformBody(BaseModel):
+    platform: str | None = Field(default=None, max_length=60)
+    checkout_url: str | None = Field(default=None, max_length=500)
+    waitlist_url: str | None = Field(default=None, max_length=500)
+
+
+class LaunchResultBody(BaseModel):
+    signups: int | None = Field(default=None, ge=0, le=10_000_000)
+    clicks: int | None = Field(default=None, ge=0, le=10_000_000)
+
+
+class AssetEditBody(BaseModel):
+    title: str | None = Field(default=None, max_length=300)
+    body: str | None = Field(default=None, max_length=20000)
+    data: dict[str, Any] | None = None
+
+
+class SalesBody(BaseModel):
+    csv: str = Field(min_length=1, max_length=products.CSV_MAX)
+    platform: str = Field(default="", max_length=60)
+
+
+def _product_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, LookupError):
+        return HTTPException(status_code=404, detail="não encontrado")
+    return HTTPException(status_code=422, detail=str(exc))
+
+
+@router.get("/products")
+def list_products(channel_id: str | None = Query(default=None, max_length=32)) -> list[dict[str, Any]]:
+    return products.list_products(channel_id)
+
+
+@router.get("/products/signals")
+def product_signals(channel_id: str | None = Query(default=None, max_length=32)) -> dict[str, Any]:
+    """Sinais de demanda: perguntas repetidas nos comentários, retenção alta e ideias com nota alta."""
+    return products.signals(channel_id)
+
+
+@router.get("/products/{product_id}")
+def get_product(product_id: str) -> dict[str, Any]:
+    try:
+        return products.get_product(product_id)
+    except LookupError as exc:
+        raise _product_error(exc) from exc
+
+
+@router.post("/products")
+def start_product(body: ProductBody) -> dict[str, Any]:
+    """Você pede a hipótese de um info produto para o canal (o Claude monta num job)."""
+    try:
+        return products.start(body.channel_id, theme=body.theme, note=body.note)
+    except products.ProductError as exc:
+        raise _product_error(exc) from exc
+
+
+@router.post("/products/{product_id}/platform")
+def set_product_platform(product_id: str, body: PlatformBody) -> dict[str, Any]:
+    """A plataforma que você escolheu e os links (checkout e lista de espera), sempre https."""
+    try:
+        return products.set_platform(product_id, platform=body.platform, checkout_url=body.checkout_url,
+                                     waitlist_url=body.waitlist_url)
+    except (LookupError, products.ProductError) as exc:
+        raise _product_error(exc) from exc
+
+
+@router.post("/products/launches/{launch_id}/result")
+def record_launch_result(launch_id: str, body: LaunchResultBody) -> dict[str, Any]:
+    """Os números da validação: inscritos na lista de espera e cliques."""
+    try:
+        return products.record_launch(launch_id, signups=body.signups, clicks=body.clicks)
+    except (LookupError, products.ProductError) as exc:
+        raise _product_error(exc) from exc
+
+
+@router.put("/products/assets/{asset_id}")
+def edit_product_asset(asset_id: str, body: AssetEditBody) -> dict[str, Any]:
+    try:
+        return products.edit_asset(asset_id, title=body.title, body=body.body, data=body.data)
+    except (LookupError, products.ProductError) as exc:
+        raise _product_error(exc) from exc
+
+
+@router.post("/products/assets/{asset_id}/approve")
+def approve_product_asset(asset_id: str) -> dict[str, Any]:
+    try:
+        return products.decide_asset(asset_id, True)
+    except LookupError as exc:
+        raise _product_error(exc) from exc
+
+
+@router.post("/products/assets/{asset_id}/discard")
+def discard_product_asset(asset_id: str) -> dict[str, Any]:
+    try:
+        return products.decide_asset(asset_id, False)
+    except LookupError as exc:
+        raise _product_error(exc) from exc
+
+
+@router.get("/products/assets/{asset_id}/page.html", response_class=HTMLResponse)
+def product_page(asset_id: str, download: bool = False) -> HTMLResponse:
+    """A página de vendas em HTML estático (sem script). `download=1` baixa o arquivo para você hospedar."""
+    try:
+        page = products.page_html(asset_id, preview=not download)
+    except LookupError as exc:
+        raise _product_error(exc) from exc
+    headers = {"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:",
+               "X-Content-Type-Options": "nosniff"}
+    if download:
+        headers["Content-Disposition"] = f'attachment; filename="pagina-de-vendas-{asset_id}.html"'
+    return HTMLResponse(page, headers=headers)
+
+
+@router.post("/products/{product_id}/sales")
+def import_product_sales(product_id: str, body: SalesBody) -> dict[str, Any]:
+    """Importa o CSV de vendas exportado da plataforma (sem dado de quem comprou)."""
+    try:
+        return products.import_sales(product_id, body.csv, platform=body.platform)
+    except (LookupError, products.ProductError) as exc:
+        raise _product_error(exc) from exc

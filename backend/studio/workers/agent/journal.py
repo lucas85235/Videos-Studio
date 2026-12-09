@@ -33,6 +33,7 @@ from studio.models import (
     ChannelProposal,
     Idea,
     Lesson,
+    Product,
     Project,
     Series,
     YouTubeComment,
@@ -108,6 +109,8 @@ def _subject(s: Any, args: dict[str, Any]) -> str:
     if isinstance(ids, list) and ids:
         titles = [r.title for r in s.query(Idea).filter(Idea.id.in_([str(i) for i in ids[:10]])).all()]
         return "Ideias: " + "; ".join(t[:60] for t in titles)
+    if isinstance(args.get("product_id"), str) and (product := s.get(Product, args["product_id"])) is not None:
+        return f"Produto: {(product.name or product.theme or product.id)[:120]}"
     if isinstance(args.get("proposal_id"), str) and (row := s.get(ChannelProposal, args["proposal_id"])) is not None:
         return f"Canal novo: {args.get('nome') or row.chosen_name or row.niche} ({row.niche[:80]})"
     if isinstance(args.get("nicho"), str) and args["nicho"]:

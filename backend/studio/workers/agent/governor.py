@@ -30,9 +30,13 @@ BLOCK = "bloqueada"
 
 # Promessas e pressões que o agente nunca escreve (ADR 0006: regras duras de info produto e de publicação).
 FORBIDDEN: list[tuple[re.Pattern[str], str]] = [
-    (re.compile(r"\b(lucro|renda|ganhos?|resultados?|retorno)\s+(\w+\s+)?garantid[oa]s?\b", re.I),
+    # A negação honesta não conta: "sem resultado garantido", "não há lucro garantido", "não garantimos que você vai
+    # ganhar" (um lookbehind de largura fixa para cada forma).
+    (re.compile(r"(?<!sem\s)(?<!nenhum\s)(?<!h[aá]\s)\b(lucro|renda|ganhos?|resultados?|retorno)\s+(\w+\s+)?"
+                r"garantid[oa]s?\b", re.I),
      "promessa de ganho ou de resultado garantido"),
-    (re.compile(r"\bgarant\w*\s+(que\s+)?(voc[eê]\s+)?(vai\s+)?(ganhar|lucrar|faturar|ficar\s+rico)", re.I),
+    (re.compile(r"(?<!n[aã]o\s)\bgarant\w*\s+(que\s+)?(voc[eê]\s+)?(vai\s+)?(ganhar|lucrar|faturar|ficar\s+rico)",
+                re.I),
      "promessa de ganho"),
     (re.compile(r"\bganhe\s+(at[eé]\s+)?(R\$|US\$|\$)\s?\d", re.I), "promessa de ganho em dinheiro"),
     (re.compile(r"\b(fique|ficar)\s+rico\b|\bdinheiro\s+f[aá]cil\b|\brenda\s+passiva\s+garantida\b", re.I),

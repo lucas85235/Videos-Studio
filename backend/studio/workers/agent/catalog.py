@@ -858,6 +858,112 @@ def definir_meta(a: GoalArgs, ctx: Ctx) -> dict[str, Any]:
             "goal_id": goal["id"], "channel_id": a.channel_id}
 
 
+@action("ler_produtos", label="Ler os info produtos", category="leitura", level=0, args=OptionalChannelArgs,
+        read=True, description="info produtos (status, validação, vendas, receita, reembolso) e os sinais de demanda "
+                               "do canal (perguntas repetidas nos comentários, retenção alta, ideias com nota alta)")
+def ler_produtos(a: OptionalChannelArgs, ctx: Ctx) -> dict[str, Any]:
+    from studio.workers.agent import products
+
+    rows = products.list_products(a.channel_id, limit=20)
+    return {"dados": {"produtos": [{k: r[k] for k in ("id", "channel_id", "name", "status", "format", "price_brl",
+                                                       "stats")} for r in rows],
+                      "sinais": products.signals(a.channel_id, now=ctx.now)}}
+
+
+class ProductProposalArgs(Args):
+    channel_id: str = Field(min_length=1, max_length=32)
+    tema: str = Field(default="", max_length=300)
+    observacao: str = Field(default="", max_length=2000)
+
+
+@action("propor_produto", label="Propor um info produto", category="pesquisa", level=0, args=ProductProposalArgs,
+        description="monta (job) a hipótese de um info produto para o canal a partir dos sinais de demanda: público, "
+                    "dor, promessa honesta, formato, preço, conteúdo e o plano de validação. Só com sinal de demanda "
+                    "ou pedido dele; preço, página e lançamento sempre esperam a aprovação dele")
+def propor_produto(a: ProductProposalArgs, ctx: Ctx) -> dict[str, Any]:
+    from studio.workers.agent import products
+
+    try:
+        out = products.start(a.channel_id, theme=a.tema, note=a.observacao, submit=ctx.submit, now=ctx.now)
+    except products.ProductError as exc:
+        raise ActionFailed(str(exc)) from exc
+    if out.get("duplicate"):
+        return {"texto": f"já há produto em andamento sobre {out['theme']}", "product_id": out["id"],
+                "duplicado": True}
+    return {"texto": f"hipótese de produto em preparo{': ' + out['theme'] if out['theme'] else ''}",
+            "product_id": out["id"], "job_id": out["job_id"]}
+
+
+class ValidateProductArgs(Args):
+    product_id: str = Field(min_length=1, max_length=32)
+    preco_brl: float = Field(ge=9, le=5000)
+
+
+def _product_rejected(args: Any, reason: str) -> None:
+    from studio.workers.agent import products
+
+    products.discard(args.product_id, f"você recusou a hipótese{': ' + reason if reason else ''}")
+
+
+@action("validar_produto", label="Validar o info produto (preço e lista de espera)", category="produtos", level=2,
+        args=ValidateProductArgs, on_reject=_product_rejected,
+        description="aprova a hipótese e o preço e abre a validação: um vídeo com chamada para a lista de espera e a "
+                    "meta de inscritos; recusar descarta a hipótese")
+def validar_produto(a: ValidateProductArgs, ctx: Ctx) -> dict[str, Any]:
+    from studio.workers.agent import products
+
+    try:
+        return products.validate(a.product_id, a.preco_brl, now=ctx.now)
+    except products.ProductError as exc:
+        raise ActionFailed(str(exc)) from exc
+    except Exception as exc:
+        raise ActionFailed(_http_detail(exc)) from exc
+
+
+class ProductArgs(Args):
+    product_id: str = Field(min_length=1, max_length=32)
+
+
+@action("produzir_produto", label="Produzir o info produto", category="produtos", level=2, args=ProductArgs,
+        description="escreve (job) a página de vendas, os e-mails, a divulgação e o roteiro do conteúdo; depois da "
+                    "validação passar (ou a pedido dele)")
+def produzir_produto(a: ProductArgs, ctx: Ctx) -> dict[str, Any]:
+    from studio.workers.agent import products
+
+    try:
+        return products.produce(a.product_id, submit=ctx.submit, now=ctx.now)
+    except products.ProductError as exc:
+        raise ActionFailed(str(exc)) from exc
+
+
+@action("lancar_produto", label="Pôr o info produto à venda", category="produtos", level=2, args=ProductArgs,
+        description="com a página aprovada e o link do checkout colado por ele: o produto fica à venda, entra nas "
+                    "frentes de dinheiro do canal e ganha os links por vídeo")
+def lancar_produto(a: ProductArgs, ctx: Ctx) -> dict[str, Any]:
+    from studio.workers.agent import products
+
+    try:
+        return products.launch(a.product_id, now=ctx.now)
+    except products.ProductError as exc:
+        raise ActionFailed(str(exc)) from exc
+
+
+class DiscardProductArgs(Args):
+    product_id: str = Field(min_length=1, max_length=32)
+    motivo: str = Field(min_length=3, max_length=2000)
+
+
+@action("descartar_produto", label="Descartar o info produto", category="produtos", level=2, args=DiscardProductArgs,
+        description="validação que não passou ou produto que não vende: descarta e guarda o motivo")
+def descartar_produto(a: DiscardProductArgs, ctx: Ctx) -> dict[str, Any]:
+    from studio.workers.agent import products
+
+    try:
+        return products.discard(a.product_id, a.motivo, now=ctx.now)
+    except products.ProductError as exc:
+        raise ActionFailed(str(exc)) from exc
+
+
 class MemoryArgs(Args):
     # "tipo" e "motivo" são do item do cérebro (o nome da ação e o porquê): aqui o campo tem outro nome.
     tipo_memoria: Literal["preferencia", "estrategia", "fato"]

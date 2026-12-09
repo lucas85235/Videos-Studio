@@ -642,10 +642,13 @@ def mock_agent_cycle(ctx: dict[str, Any]) -> dict[str, Any]:
             resposta += f". Li {len(reads)} conjunto(s) de dados."
     if "lembre" in low or "nunca" in low:
         add(_agent_item("anotar_preferencia", "você ensinou na conversa", texto=message[:300]))
-    if "canal" in low and any(w in low for w in ("novo", "crie", "criar", "monte", "montar")):
+    if "canal" in low and "produto" not in low and any(w in low for w in ("novo", "crie", "criar", "monte", "montar")):
         nicho = message.split(":", 1)[1].strip() if ":" in message else message
         add(_agent_item("propor_canal", "você pediu um canal novo", nicho=nicho[:120]))
     canais = ctx.get("canais") or []
+    if "produto" in low and canais:
+        tema = message.split(":", 1)[1].strip() if ":" in message else ""
+        add(_agent_item("propor_produto", "você pediu um info produto", channel_id=canais[0]["id"], tema=tema[:200]))
     for canal in canais:
         estoque = canal.get("estoque") or {}
         if estoque.get("below"):
@@ -735,4 +738,72 @@ def mock_channel_proposal(ctx: dict[str, Any]) -> dict[str, Any]:
         "riscos": ["Conteúdo repetitivo desmonetiza: varie o formato", "Confira cada fato antes de publicar"],
         "banner_prompt": f"Banner de canal do YouTube sobre {nicho}, tipografia grande, fundo escuro, sem rosto.",
         "avatar_prompt": f"Ícone simples e legível em tamanho pequeno representando {nicho}.",
+    }
+
+
+def mock_product_proposal(ctx: dict[str, Any]) -> dict[str, Any]:
+    """Hipótese de info produto offline (ADR 0006, fase 5), a partir do tema ou da pergunta que mais se repete."""
+    canal = ctx.get("canal") or {}
+    perguntas = (ctx.get("sinais_de_demanda") or {}).get("perguntas") or []
+    tema = str(ctx.get("tema") or (perguntas[0]["tema"] if perguntas else "") or canal.get("nicho") or "o tema do canal")
+    nome = f"Guia prático de {tema}"[:120]
+    partes = ("O básico sem enrolação", "Os erros mais comuns", "Passo a passo", "Checklist para consultar")
+    return {
+        "nome": nome,
+        "publico": f"Quem acompanha {canal.get('nome') or 'o canal'} e quer ir além dos vídeos.",
+        "dor": f"As dúvidas sobre {tema} aparecem nos comentários e ficam espalhadas.",
+        "promessa": f"Tudo o que você precisa saber de {tema} em um só lugar, para consultar quando precisar.",
+        "formato": "guia",
+        "preco_brl": 47.0,
+        "por_que": (f"A pergunta sobre {tema} apareceu {perguntas[0]['vezes']} vezes nos comentários."
+                    if perguntas else "Pedido seu; ainda não há perguntas repetidas nos comentários."),
+        "conteudo": [{"titulo": p, "entrega": f"{p} de {tema}, com exemplos."} for p in partes],
+        "validacao": {"formato": "short", "titulo_video": f"O que ninguém te conta sobre {tema}",
+                      "chamada": "Estou montando um guia sobre isso: entre na lista de espera pelo link da descrição.",
+                      "meta_inscritos": 50, "dias": 14},
+        "riscos": ["O guia ensina; quem aplica é a pessoa: nada de prometer resultado",
+                   "Confira cada informação antes de publicar"],
+        "perguntas": [{"pergunta": "Para quem é?", "resposta": f"Para quem está começando em {tema}."}],
+    }
+
+
+def mock_product_assets(ctx: dict[str, Any]) -> dict[str, Any]:
+    """Peças de venda offline (fase 5): página, 3 e-mails, divulgação e roteiro do conteúdo."""
+    produto = ctx.get("produto") or {}
+    nome = str(produto.get("nome") or "o guia")
+    preco = str(produto.get("preco") or "")
+    modulos = produto.get("conteudo") or [{"titulo": "Parte 1", "entrega": ""}]
+    link = "{{link}}"
+    return {
+        "pagina": {
+            "titulo": nome,
+            "subtitulo": str(produto.get("promessa") or ""),
+            "para_quem": [str(produto.get("publico") or "Quem quer aprender o tema do canal.")],
+            "nao_e_para": ["Quem procura atalho ou promessa de resultado rápido."],
+            "o_que_tem": [{"titulo": m["titulo"], "entrega": m.get("entrega", "")} for m in modulos],
+            "como_funciona": "Você recebe o acesso por e-mail logo depois da compra e lê no seu ritmo.",
+            "sobre": "Feito pelo canal, com o mesmo cuidado dos vídeos.",
+            "chamada": "Quero o guia",
+            "faq": [{"pergunta": "Como recebo?", "resposta": "Por e-mail, logo depois da compra."},
+                    {"pergunta": "E se não for para mim?", "resposta": "Você tem 7 dias para pedir o reembolso integral."}],
+        },
+        "emails": [
+            {"assunto": f"Você está na lista de {nome}",
+             "texto": "Obrigado por entrar na lista. Eu aviso aqui quando o guia sair, com o preço e o que tem dentro.",
+             "quando": "logo depois da inscrição"},
+            {"assunto": f"{nome} saiu",
+             "texto": f"O guia está pronto: {preco}, com 7 dias de garantia. O link: " + link,
+             "quando": "no dia do lançamento"},
+            {"assunto": "As dúvidas sobre o guia",
+             "texto": "Juntei as perguntas que chegaram: como recebo, para quem é e a garantia. O link: " + link,
+             "quando": "3 dias depois do lançamento"},
+        ],
+        "divulgacao": {
+            "roteiro": "Se você quer tudo isso organizado num guia, o link está na descrição.",
+            "descricao": f"{nome}: " + link,
+            "comentario": f"Montei {nome} com tudo isso organizado: " + link,
+            "short": "Um Short com a dúvida mais comum e a resposta curta, apontando para o guia.",
+        },
+        "conteudo": [{"modulo": m["titulo"], "partes": ["Explicação", "Exemplo", "Checklist"],
+                      "entrega": m.get("entrega", "")} for m in modulos],
     }

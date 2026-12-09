@@ -913,3 +913,95 @@ class AgentGoal(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
     checked_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
+
+
+class Product(Base):
+    """Info produto de um canal (ADR 0006, fase 5): da hipótese à venda.
+
+    O agente monta a hipótese, a validação, a página, os e-mails e a divulgação; preço, página, lançamento e descarte
+    esperam a sua aprovação. A conta e o produto na plataforma de venda quem cria é você (`platform` é texto livre).
+    """
+
+    __tablename__ = "products"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)  # new_id("prd")
+    channel_id: Mapped[str | None] = mapped_column(ForeignKey("channels.id", ondelete="SET NULL"), nullable=True,
+                                                   index=True)
+    name: Mapped[str] = mapped_column(String(200), default="")
+    theme: Mapped[str] = mapped_column(String(300), default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    # gerando|hipotese|validando|produzindo|pronto|a_venda|pausado|descartado|falhou
+    status: Mapped[str] = mapped_column(String(20), default="gerando", index=True)
+    format: Mapped[str] = mapped_column(String(20), default="")  # guia|minicurso|planilhas|presets|mentoria
+    price_brl: Mapped[float | None] = mapped_column(Float, nullable=True)
+    guarantee_days: Mapped[int] = mapped_column(Integer, default=7)
+    data: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)  # a hipótese
+    evidence: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)  # os sinais de demanda
+    platform: Mapped[str] = mapped_column(String(60), default="")
+    checkout_url: Mapped[str] = mapped_column(Text, default="")
+    waitlist_url: Mapped[str] = mapped_column(Text, default="")
+    job_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    action_id: Mapped[str | None] = mapped_column(String(32), nullable=True)  # a última ação do agente sobre ele
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reason: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
+    decided_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+
+
+class ProductAsset(Base):
+    """Peça de um info produto: página de vendas, e-mail, divulgação ou roteiro do conteúdo. Rascunho até você aprovar."""
+
+    __tablename__ = "product_assets"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)  # new_id("pas")
+    product_id: Mapped[str] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))  # pagina|email|divulgacao|conteudo
+    title: Mapped[str] = mapped_column(String(300), default="")
+    body: Mapped[str] = mapped_column(Text, default="")
+    data: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)  # a estrutura (a página, por seção)
+    status: Mapped[str] = mapped_column(String(20), default="rascunho")  # rascunho|aprovado|descartado
+    order: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
+    approved_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+
+
+class ProductLaunch(Base):
+    """Validação (vídeo com chamada para a lista de espera) ou lançamento de um info produto."""
+
+    __tablename__ = "product_launches"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)  # new_id("pla")
+    product_id: Mapped[str] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(20), default="validacao")  # validacao|lancamento
+    channel_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    status: Mapped[str] = mapped_column(String(20), default="ativo", index=True)  # ativo|passou|nao_passou|encerrado
+    goal: Mapped[int] = mapped_column(Integer, default=0)  # inscritos na lista de espera
+    signups: Mapped[int] = mapped_column(Integer, default=0)
+    clicks: Mapped[int] = mapped_column(Integer, default=0)
+    idea_id: Mapped[str | None] = mapped_column(String(32), nullable=True)  # o vídeo da validação
+    starts_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    ends_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    reported_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)  # você anotou os números
+    asked_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)  # o agente pediu os números
+    closed_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+
+
+class ProductSale(Base):
+    """Venda importada da plataforma (CSV). Sem dado de quem comprou (LGPD): só a transação, o valor e a origem."""
+
+    __tablename__ = "product_sales"
+    __table_args__ = (UniqueConstraint("product_id", "external_id", name="uq_product_sale"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)  # new_id("psl")
+    product_id: Mapped[str] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), index=True)
+    external_id: Mapped[str] = mapped_column(String(120))  # id da transação na plataforma
+    sold_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True, index=True)
+    amount_brl: Mapped[float] = mapped_column(Float, default=0.0)
+    status: Mapped[str] = mapped_column(String(20), default="aprovada")  # aprovada|reembolsada|chargeback|pendente|cancelada
+    source: Mapped[str] = mapped_column(String(120), default="")  # src/sck/utm_source: o vídeo de origem
+    platform: Mapped[str] = mapped_column(String(60), default="")
+    imported_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
