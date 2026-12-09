@@ -589,7 +589,9 @@ Mais decisões que tomei sem você (fase 6):
 
 1. **Política do YouTube** (conteúdo inautêntico e produzido em massa, README §2.2 item 8). Publicar em volume sem
    revisão é o caminho mais rápido para perder a monetização do **canal inteiro**. Publicar começa no nível 2, e a
-   conferência final continua obrigatória.
+   conferência final continua obrigatória. Desde a fase 6, a regra de publicação de um canal (desligada até você
+   ligar) só agenda sozinho o vídeo com a conferência limpa, sem "parecido com vídeo recente do canal", até o limite
+   do dia (1 por padrão); o resto espera você.
 2. **Só com o app aberto:**
    - o que já está agendado no YouTube sai mesmo com o app fechado;
    - o que **não** sai: produção, respostas e o próprio agente. Ao abrir, ele retoma o que ficou para trás.
