@@ -6,7 +6,7 @@ Origem das regras: estudio/estudio.py (`cmd_metricas_add`, `cmd_exp_*`, `cmd_lic
 from __future__ import annotations
 
 import re
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException
@@ -340,6 +340,9 @@ def lesson_dict(row: Lesson) -> dict[str, Any]:
         "reason": row.reason,
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "decided_at": row.decided_at.isoformat() if row.decided_at else None,
+        "confidence": row.confidence,
+        "n_evidence": row.n_evidence or 0,
+        "review_at": row.review_at.isoformat() if row.review_at else None,
     }
 
 
@@ -404,4 +407,6 @@ def decide_lesson(lesson_id: str, body: DecideBody) -> dict[str, Any]:
         if body.reason is not None:
             row.reason = body.reason.strip()
         row.decided_at = datetime.now(UTC)
+        # Lição aplicada é revista em 60 dias (ADR 0006, fase 2): a retro da semana decide se ela continua.
+        row.review_at = row.decided_at + timedelta(days=60) if body.status == "aplicada" else None
         return lesson_dict(row)

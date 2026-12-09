@@ -34,8 +34,11 @@ A página **Agente** (primeiro item da barra) tem quatro abas:
 
 - **Conversa**: peça um plano, uma pesquisa, ideias para um canal, pergunte dos números ou ensine o que você prefere ("lembre: nunca use a palavra insano"). Cada mensagem vira um ciclo do cérebro; a resposta aparece quando ele termina. **Pensar agora** pede um ciclo sem mensagem. Depois da rotina da manhã, ele faz o plano do dia sozinho.
 - **Aprovações**: o que é público (agendar, responder comentário), muda a estratégia ou passou de um teto do dia espera você aqui. **Aprovar** faz na hora; **Editar** muda os campos antes; **Recusar** pede um motivo opcional. O agente guarda cada decisão sua para aprender com ela.
-- **Diário**: tudo o que ele fez, tentou ou deixou de fazer, com o motivo, e os ciclos do cérebro.
+- **Diário**: tudo o que ele fez, tentou ou deixou de fazer, com o motivo, e os ciclos do cérebro. Abra uma ação para ver o **Por quê?**, com o que ele tinha guardado e usou para decidir.
+- **Aprendizado**: o placar das previsões (antes de criar ou agendar um vídeo ele prevê uma faixa de views, conferida 72 horas depois para Short e 7 dias para longo), a memória (o que você ensinou, o que ele tirou das suas decisões e a estratégia de cada canal; **Ensinar** grava uma preferência na hora, **Esquecer** tira), as lições para revisar (toda lição aplicada é revista em 60 dias) e os seus sinais (o que você aprovou como veio, editou ou recusou).
 - **Ajustes**: ligar e desligar, o modo de cada categoria (faz sem perguntar, faz e avisa, pede aprovação ou não faz), os tetos do dia (ciclos, projetos novos, gasto em provedores pagos, cota do YouTube) e a lista do que ele sabe fazer.
+
+Toda manhã ele confere as previsões que venceram, relê as suas decisões (com 3 recusas ou edições iguais, vira preferência) e marca as lições para revisar. Na segunda-feira o ciclo da manhã é a retro da semana; no dia 1, a do mês. O que você ensinou entra também nos próximos roteiros.
 
 Sozinho, ele cria e dá nota a ideias, aprova as melhores, mantém o estoque dos canais (roda a série ou transforma ideia aprovada em projeto, que para no roteiro esperando você), sugere e corta Shorts dos longos prontos e pede para agendar o que tem vídeo final. Nunca publica, gasta, cria conta ou aprova uma etapa de projeto no seu lugar.
 

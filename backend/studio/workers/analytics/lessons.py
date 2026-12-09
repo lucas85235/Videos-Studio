@@ -4,6 +4,9 @@ Só entram as lições com status "aplicada" cujo escopo vale para o projeto: `g
 `estilo:<estilo do projeto>` e `formato:<short|long do estilo>`. As mais recentes primeiro, até `MAX_LESSONS` e
 `MAX_CHARS` caracteres no total, para não inflar o pedido. A lista usada fica gravada no projeto
 (`settings["lessons_used"][<etapa>]`) para conferir depois se a lição ajudou.
+
+As preferências que você ensinou ao agente na conversa (ADR 0006, fase 2) entram antes das lições, no mesmo
+orçamento: "nunca use a palavra insano" vale para todo roteiro do escopo dela.
 """
 
 from __future__ import annotations
@@ -48,6 +51,7 @@ def applied_lessons(channel_id: str | None, style_id: str | None, format_type: s
     Uma lição que estoura o orçamento é pulada e a seguinte, se couber, entra.
     """
     scopes = project_scopes(channel_id, style_id, format_type)
+    prefs = _taught_preferences(channel_id)
     with session_scope() as s:
         rows = (
             s.query(Lesson)
@@ -62,7 +66,7 @@ def applied_lessons(channel_id: str | None, style_id: str | None, format_type: s
     items.sort(key=lambda i: (i["_when"], i["id"]), reverse=True)
     chosen: list[dict[str, Any]] = []
     used = 0
-    for item in items:
+    for item in [*prefs, *items]:
         if len(chosen) >= limit:
             break
         size = len(item["text"])
@@ -71,6 +75,15 @@ def applied_lessons(channel_id: str | None, style_id: str | None, format_type: s
         used += size
         chosen.append({"id": item["id"], "scope": item["scope"], "text": item["text"]})
     return chosen
+
+
+def _taught_preferences(channel_id: str | None) -> list[dict[str, Any]]:
+    from studio.workers.agent.memory import preferences_for
+
+    try:
+        return [{**p, "text": _clip(p["text"])} for p in preferences_for(channel_id, origin="voce")]
+    except Exception:  # noqa: BLE001 - sem a tabela da memória (banco antigo nos testes): só as lições
+        return []
 
 
 def lessons_key(lessons: list[dict[str, Any]]) -> str:

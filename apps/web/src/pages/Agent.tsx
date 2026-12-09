@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookOpen, BrainCircuit, CheckCircle2, MessageSquare, SlidersHorizontal } from 'lucide-react';
+import { BookOpen, BrainCircuit, CheckCircle2, GraduationCap, MessageSquare, SlidersHorizontal } from 'lucide-react';
 import React from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AGENT_KEY, AGENT_STATUS_KEY, agentApi, type AgentStatus } from '../apiAgent';
@@ -8,8 +8,9 @@ import { AgentSettings } from './agent/AgentSettings';
 import { Approvals } from './agent/Approvals';
 import { Conversation } from './agent/Conversation';
 import { Journal } from './agent/Journal';
+import { Learning } from './agent/Learning';
 
-const TABS = ['conversa', 'aprovacoes', 'diario', 'ajustes'] as const;
+const TABS = ['conversa', 'aprovacoes', 'diario', 'aprendizado', 'ajustes'] as const;
 type Tab = (typeof TABS)[number];
 
 const headBadge = (s: AgentStatus | undefined): { tone: BadgeTone; label: string } | null => {
@@ -20,7 +21,7 @@ const headBadge = (s: AgentStatus | undefined): { tone: BadgeTone; label: string
   return { tone: 'good', label: 'Ligado' };
 };
 
-/** Página do agente (ADR 0006): conversa, fila de aprovação, diário e ajustes. */
+/** Página do agente (ADR 0006): conversa, fila de aprovação, diário, aprendizado e ajustes. */
 export const AgentPage: React.FC = () => {
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -81,6 +82,7 @@ export const AgentPage: React.FC = () => {
           { id: 'conversa', label: 'Conversa', icon: MessageSquare },
           { id: 'aprovacoes', label: 'Aprovações', icon: CheckCircle2, badge: pending ? <Badge tone="warn">{pending}</Badge> : undefined },
           { id: 'diario', label: 'Diário', icon: BookOpen },
+          { id: 'aprendizado', label: 'Aprendizado', icon: GraduationCap },
           { id: 'ajustes', label: 'Ajustes', icon: SlidersHorizontal },
         ]}
       />
@@ -101,6 +103,7 @@ export const AgentPage: React.FC = () => {
         ) : null}
         {tab === 'aprovacoes' ? <Approvals /> : null}
         {tab === 'diario' ? <Journal /> : null}
+        {tab === 'aprendizado' ? <Learning /> : null}
         {tab === 'ajustes' ? <AgentSettings /> : null}
       </div>
     </Page>

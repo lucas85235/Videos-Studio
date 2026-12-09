@@ -1,7 +1,10 @@
 """Regras do agente por evento (ADR 0006, decisão 2): o que não precisa do cérebro anda por regra.
 
-- `manha` (a rotina da manhã terminou): põe na fila o ciclo do plano do dia (`agent_cycle`, tipo `manha`).
+- `manha` (a rotina da manhã terminou): fecha as previsões maduras, marca a revisão das lições aplicadas, tira
+  preferências das suas decisões (fase 2) e põe na fila o ciclo do dia: `mes` no dia 1, `semana` na segunda-feira e
+  `manha` nos outros dias (as retros também planejam o dia).
 - `job_terminou`:
+  - coleta de métricas pronta → fecha as previsões que ficaram maduras;
   - vídeo final de um **longo** pronto → sugerir Shorts e pedir para agendar;
   - sugestões de Shorts prontas → cortar as melhores (até `CUT_PER_VIDEO`) e gerar o vídeo final de cada uma;
   - vídeo final de um **Short cortado** pronto → pedir para agendar.
@@ -13,6 +16,7 @@ aprovação. Com o agente desligado nos ajustes, as regras não criam nada.
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime
 from typing import Any
 
 from studio.workers.agent import chat, events, journal, settings
@@ -56,15 +60,54 @@ def _notify(done: list[dict[str, Any]], title: str) -> None:
         chat.post_agent(f"{title}\n" + "\n".join(lines), refs={"actions": [a["id"] for a in done]})
 
 
+def morning_kind(now: datetime) -> str:
+    """O ciclo da manhã: retro do mês no dia 1, retro da semana na segunda-feira, plano do dia nos outros dias."""
+    local = now.astimezone()
+    if local.day == 1:
+        return "mes"
+    if local.weekday() == 0:
+        return "semana"
+    return "manha"
+
+
+def _learn(now: datetime) -> str:
+    """O aprendizado que não precisa do cérebro (barato, sem LLM). Uma parte que quebra não para as outras."""
+    from studio.workers.agent import learning, memory
+
+    notes: list[str] = []
+    try:
+        closed = learning.close_predictions(now)
+        if sum(closed.values()):
+            notes.append("previsões fechadas: " + ", ".join(f"{k} {v}" for k, v in closed.items() if v))
+    except Exception:  # noqa: BLE001
+        log.exception("agente: fechar as previsões falhou")
+    try:
+        if n := learning.schedule_reviews(now):
+            notes.append(f"{n} lição(ões) com data de revisão")
+    except Exception:  # noqa: BLE001
+        log.exception("agente: marcar a revisão das lições falhou")
+    try:
+        found = memory.reflect_feedback(now)
+        if any(found.values()):
+            notes.append("preferências: " + ", ".join(f"{k} {v}" for k, v in found.items() if v))
+    except Exception:  # noqa: BLE001
+        log.exception("agente: a reflexão sobre as suas decisões falhou")
+    return "; ".join(notes)
+
+
 @handler(events.MANHA)
 def on_morning(event: dict[str, Any]) -> str:
     from studio.workers.agent import brain
 
-    ok, why = brain.can_think("manha")
+    now = datetime.now(UTC)
+    learned = _learn(now) if settings.get()["active"] else ""
+    kind = morning_kind(now)
+    ok, why = brain.can_think(kind, now)
+    tail = f" ({learned})" if learned else ""
     if not ok:
-        return f"plano do dia não pedido: {why}"
-    job = _submit()("agent_cycle", {"kind": "manha", "event_id": event["id"]})
-    return f"plano do dia na fila (job {job.get('id')})"
+        return f"{brain.KINDS[kind].lower()} não pedido: {why}{tail}"
+    job = _submit()("agent_cycle", {"kind": kind, "event_id": event["id"]})
+    return f"{brain.KINDS[kind].lower()} na fila (job {job.get('id')}){tail}"
 
 
 def _ready_to_publish(project_id: str) -> bool:
@@ -77,7 +120,8 @@ def _after_render(row: dict[str, Any]) -> list[dict[str, Any]]:
     done: list[dict[str, Any]] = []
     title = row["title"]
     what = "do Short" if row.get("parent_id") else "de"
-    if not row.get("parent_id") and _format(row) == "long"             and not ((row.get("settings") or {}).get("shorts_suggestions") or {}).get("items"):
+    suggested = ((row.get("settings") or {}).get("shorts_suggestions") or {}).get("items")
+    if not row.get("parent_id") and _format(row) == "long" and not suggested:
         done.append(journal.record("sugerir_shorts", {"project_id": row["id"]}, origin="regra",
                                    reason=f"o vídeo final do longo '{title}' ficou pronto"))
     if _ready_to_publish(row["id"]):  # já enviado ou na fila: não pede de novo
@@ -108,6 +152,13 @@ def _after_suggestions(row: dict[str, Any]) -> list[dict[str, Any]]:
 def on_job_finished(event: dict[str, Any]) -> str:
     payload = event.get("payload") or {}
     kind, status, project_id = payload.get("kind"), payload.get("status"), payload.get("project_id")
+    if status == "done" and kind == "metrics_collect":
+        if not settings.get()["active"]:
+            return "agente desligado nos ajustes"
+        from studio.workers.agent import learning
+
+        closed = learning.close_predictions()
+        return "previsões fechadas: " + (", ".join(f"{k} {v}" for k, v in closed.items() if v) or "nenhuma")
     if status != "done" or not project_id or kind not in ("render", "shorts_suggest"):
         return "nada a fazer"
     if not settings.get()["active"]:

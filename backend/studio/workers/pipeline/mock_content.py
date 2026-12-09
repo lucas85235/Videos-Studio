@@ -610,7 +610,9 @@ def mock_agent_cycle(ctx: dict[str, Any]) -> dict[str, Any]:
     - canal abaixo do estoque mínimo: roda a série (ou transforma a melhor ideia aprovada em projeto);
     - longo pronto sem sugestão de Shorts: sugere; com sugestões ainda não cortadas: corta a primeira;
     - vídeo final pronto: pede para agendar;
-    - ideia nova sem nota: dá nota 6.
+    - ideia nova sem nota: dá nota 6;
+    - retro (semana ou mês): mantém as lições com a revisão vencida e guarda a estratégia de cada canal;
+    - cada ação cita as memórias ativas do contexto (o "Por quê?" do diário).
     """
     message = str(ctx.get("mensagem_sua") or "")
     low = message.lower()
@@ -621,11 +623,13 @@ def mock_agent_cycle(ctx: dict[str, Any]) -> dict[str, Any]:
                for a in ctx.get("esperando_sua_aprovacao") or []}
     acoes: list[dict[str, Any]] = []
 
+    memorias = [str(m["id"]) for m in ctx.get("memoria") or [] if m.get("id")][:2]
+
     def add(item: dict[str, Any]) -> None:
         args = {k: v for k, v in item.items() if k not in ("tipo", "motivo")}
         key = (item["tipo"], json.dumps(args, sort_keys=True))
         if key not in done and key not in waiting and len(acoes) < 8:
-            acoes.append(item)
+            acoes.append({**item, "memorias": memorias or None})
 
     if ("métrica" in low or "metrica" in low or "views" in low) and volta == 1 and not ctx.get("ultima_volta"):
         return {"resumo": "Vou ler as métricas antes de responder.", "resposta": "", "perguntas": [],
@@ -661,10 +665,19 @@ def mock_agent_cycle(ctx: dict[str, Any]) -> dict[str, Any]:
         for ideia in (canal.get("ideias_novas") or [])[:2]:
             if ideia.get("nota") is None:
                 add(_agent_item("dar_nota", "ideia nova sem nota", idea_id=ideia["id"], nota=6))
+    retro = ctx.get("retro") or {}
+    if ctx.get("ciclo") in ("semana", "mes"):
+        for licao in (retro.get("licoes_para_revisar") or [])[:3]:
+            add(_agent_item("revisar_licao", "os vídeos do período não contrariam a lição", lesson_id=licao["id"],
+                            manter=True))
+        for canal in canais[:3]:
+            add(_agent_item("guardar_memoria", "plano da próxima semana", tipo_memoria="estrategia", channel_id=canal["id"],
+                            texto=f"Manter o estoque de {canal['nome']} e testar um tema novo por semana."))
     perguntas = [] if canais else ["Qual nicho você quer que eu pesquise primeiro para montar o primeiro canal?"]
     nomes = ", ".join(c["nome"] for c in canais[:3]) or "nenhum canal ainda"
+    inicio = "Retro: " if ctx.get("ciclo") in ("semana", "mes") else ""
     return {
-        "resumo": f"Olhei {len(canais)} canal(is) ({nomes}) e separei {len(acoes)} ação(ões).",
+        "resumo": f"{inicio}Olhei {len(canais)} canal(is) ({nomes}) e separei {len(acoes)} ação(ões).",
         "resposta": resposta,
         "acoes": acoes,
         "perguntas": perguntas,

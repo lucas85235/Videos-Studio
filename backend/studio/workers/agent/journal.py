@@ -27,6 +27,7 @@ from studio.ids import new_id
 from studio.models import (
     AgentAction,
     AgentFeedback,
+    AgentMemory,
     AgentPrediction,
     Channel,
     Idea,
@@ -50,6 +51,9 @@ STATUSES: dict[str, str] = {
 ORIGINS = ("cerebro", "regra", "voce")
 ERROR_MAX = 1000
 TARGETS = (("project_id", "project"), ("idea_id", "idea"), ("product_id", "product"), ("channel_id", "channel"))
+HORIZON_SHORT_H = 72
+HORIZON_LONG_H = 168
+DEFAULT_HORIZON_NOTE = "horizonte padrão (72 h para Short, 168 h para longo)"
 
 
 class ActionNotFound(LookupError):
@@ -66,7 +70,8 @@ class PredictionIn(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     metrica: str = Field(default="views", max_length=30)
-    horizonte_h: int = Field(default=168, ge=1, le=24 * 365)
+    # Sem horizonte: 72 h para Short e 168 h para longo (decidido quando a ação diz qual é o vídeo).
+    horizonte_h: int | None = Field(default=None, ge=1, le=24 * 365)
     baixo: float = Field(ge=0)
     meio: float = Field(ge=0)
     alto: float = Field(ge=0)
@@ -105,6 +110,17 @@ def _subject(s: Any, args: dict[str, Any]) -> str:
     return ""
 
 
+def _why(s: Any, ids: list[str]) -> list[dict[str, Any]]:
+    """As memórias que sustentaram a ação ("Por quê?")."""
+    if not ids or s is None:
+        return []
+    from studio.workers.agent.memory import KINDS
+
+    rows = {m.id: m for m in s.query(AgentMemory).filter(AgentMemory.id.in_(ids)).all()}
+    return [{"id": i, "kind": rows[i].kind, "kind_label": KINDS.get(rows[i].kind, rows[i].kind),
+             "text": rows[i].text, "status": rows[i].status} for i in ids if i in rows]
+
+
 def action_dict(row: AgentAction) -> dict[str, Any]:
     spec = _spec(row.kind)
     return {
@@ -127,6 +143,7 @@ def action_dict(row: AgentAction) -> dict[str, Any]:
         "error": row.error,
         "job_id": row.job_id,
         "memory_used": row.memory_used or [],
+        "why": _why(object_session(row), row.memory_used or []),
         "origin": row.origin,
         "decided_by": row.decided_by,
         "decided_at": _iso(row.decided_at),
@@ -213,7 +230,8 @@ def record(kind: str, raw_args: Any, *, reason: str = "", run_id: str | None = N
         pred = _prediction(prediction)
         if pred is not None:
             s.add(AgentPrediction(id=new_id("prv"), action_id=row.id, channel_id=channel_id, metric=pred.metrica,
-                                  horizon_h=pred.horizonte_h, low=pred.baixo, mid=pred.meio, high=pred.alto))
+                                  horizon_h=pred.horizonte_h or HORIZON_LONG_H, low=pred.baixo, mid=pred.meio,
+                                  high=pred.alto, note="" if pred.horizonte_h else DEFAULT_HORIZON_NOTE))
         s.flush()
         action_id = row.id
         out = action_dict(row)
@@ -223,6 +241,18 @@ def record(kind: str, raw_args: Any, *, reason: str = "", run_id: str | None = N
     return out
 
 
+def _is_short(s: Any, project_id: str) -> bool:
+    from studio.workers.ops.stock import project_format
+
+    row = s.get(Project, project_id)
+    if row is None:
+        return False
+    try:
+        return project_format(row.id, row.style_id, row.settings) == "short"
+    except Exception:  # noqa: BLE001 - sem o formato, fica o horizonte do longo
+        return False
+
+
 def _fill_prediction_target(s: Any, action_id: str, result: dict[str, Any]) -> None:
     for pred in s.query(AgentPrediction).filter(AgentPrediction.action_id == action_id,
                                                 AgentPrediction.target_id == "").all():
@@ -230,6 +260,8 @@ def _fill_prediction_target(s: Any, action_id: str, result: dict[str, Any]) -> N
             if result.get(key):
                 pred.target_kind, pred.target_id = kind, str(result[key])
                 break
+        if pred.note == DEFAULT_HORIZON_NOTE and pred.target_kind == "project" and _is_short(s, pred.target_id):
+            pred.horizon_h = HORIZON_SHORT_H
 
 
 def execute(action_id: str, *, decided_by: str, submit: Any = None, now: datetime | None = None) -> dict[str, Any]:

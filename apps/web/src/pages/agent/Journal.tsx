@@ -52,6 +52,18 @@ const ActionRow: React.FC<{ a: AgentAction }> = ({ a }) => {
               {a.reason}
             </p>
           ) : null}
+          {a.why?.length ? (
+            <div className="text-[13px] text-muted">
+              <span className="text-subtle">Com base no que ele guardou:</span>
+              <ul className="mt-1 flex list-disc flex-col gap-0.5 pl-5">
+                {a.why.map((w) => (
+                  <li key={w.id}>
+                    {w.text} <span className="text-xs text-subtle">({w.kind_label.toLowerCase()})</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
           <ArgsList args={a.args} />
           <p className="text-xs text-subtle">
             {a.category_label} · nível {a.level}

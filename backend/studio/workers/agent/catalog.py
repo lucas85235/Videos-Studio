@@ -90,7 +90,8 @@ class ActionSpec:
             if info.is_required():
                 parts.append(f"{name}: {ann}")
             else:
-                parts.append(f"{name}: {ann} = {json.dumps(info.default, ensure_ascii=False)}")
+                default = info.get_default(call_default_factory=True)
+                parts.append(f"{name}: {ann} = {json.dumps(default, ensure_ascii=False)}")
         return f"{self.name}({', '.join(parts)})"
 
 
@@ -344,7 +345,8 @@ def ler_licoes(a: OptionalChannelArgs, ctx: Ctx) -> dict[str, Any]:
     with session_scope() as s:
         q = s.query(Lesson).filter(Lesson.status.in_(("proposta", "aplicada")))
         rows = q.order_by(Lesson.created_at.desc()).limit(60).all()
-        out = [{"id": r.id, "escopo": r.scope, "texto": r.text[:300], "status": r.status, "origem": r.origin}
+        out = [{"id": r.id, "escopo": r.scope, "texto": r.text[:300], "status": r.status, "origem": r.origin,
+                "revisar_em": r.review_at.date().isoformat() if r.review_at else None}
                for r in rows if not a.channel_id or r.scope in ("global", f"canal:{a.channel_id}")
                or not r.scope.startswith("canal:")]
     return {"dados": out[:30]}
@@ -475,12 +477,15 @@ def descartar_ideia(a: DecideIdeasArgs, ctx: Ctx) -> dict[str, Any]:
 
 class IdeaArgs(Args):
     idea_id: str = Field(min_length=1, max_length=32)
+    # Exploração (ADR 0006, decisão 6): o projeto testa algo novo (tema, ângulo ou formato) em vez de repetir o que
+    # já funcionou. Só marca: a conta de quanto da produção foi exploração sai do diário.
+    explorar: bool = False
 
 
 @action("ideia_para_projeto", label="Transformar ideia em projeto", category="producao", level=1, args=IdeaArgs,
         creates_project=True,
         description="cria o projeto da ideia e começa a produção; para no primeiro portão (título/thumb ou roteiro) "
-                    "esperando você")
+                    "esperando você; explorar=true quando o vídeo testa algo novo")
 def ideia_para_projeto(a: IdeaArgs, ctx: Ctx) -> dict[str, Any]:
     from studio.workers.business import ideas
 
@@ -497,6 +502,7 @@ def ideia_para_projeto(a: IdeaArgs, ctx: Ctx) -> dict[str, Any]:
 class SeriesArgs(Args):
     series_id: str = Field(min_length=1, max_length=32)
     quantidade: int | None = Field(default=None, ge=1, le=5)
+    explorar: bool = False
 
 
 @action("rodar_serie", label="Rodar uma série", category="producao", level=1, args=SeriesArgs, creates_project=True,
@@ -603,6 +609,8 @@ class LessonArgs(Args):
     escopo: str = Field(default="global", max_length=120)
     texto: str = Field(min_length=3, max_length=2000)
     evidencia: str = Field(min_length=3, max_length=2000)
+    confianca: float | None = Field(default=None, ge=0, le=1)
+    n_evidencias: int | None = Field(default=None, ge=0, le=10_000)
 
 
 @action("propor_licao", label="Propor lição", category="aprendizado", level=0, args=LessonArgs,
@@ -617,6 +625,12 @@ def propor_licao(a: LessonArgs, ctx: Ctx) -> dict[str, Any]:
         raise ActionFailed(f"lição: {exc.errors()[0]['msg']}") from exc
     except Exception as exc:
         raise ActionFailed(_http_detail(exc)) from exc
+    if a.confianca is not None or a.n_evidencias is not None:
+        with session_scope() as s:
+            lesson = s.get(Lesson, row["id"])
+            if lesson is not None:
+                lesson.confidence = a.confianca
+                lesson.n_evidence = a.n_evidencias or 0
     return {"texto": f"lição proposta: {row['text'][:120]}", "lesson_id": row["id"]}
 
 
@@ -641,6 +655,59 @@ def abrir_experimento(a: ExperimentArgs, ctx: Ctx) -> dict[str, Any]:
     except Exception as exc:
         raise ActionFailed(_http_detail(exc)) from exc
     return {"texto": f"experimento aberto: {row['hypothesis'][:120]}", "experiment_id": row["id"]}
+
+
+def open_experiments(channel_id: str | None = None) -> list[dict[str, Any]]:
+    """Experimentos abertos com a leitura de cada um (vencedor só com 3+ vídeos por variante e vantagem de 1,3x)."""
+    from studio.models import Experiment
+    from studio.workers.analytics import experiments as ex
+
+    with session_scope() as s:
+        q = s.query(Experiment).filter(Experiment.status == "aberto")
+        if channel_id:
+            q = q.filter(Experiment.channel_id == channel_id)
+        rows = [ex.experiment_dict(r) for r in q.order_by(Experiment.created_at).limit(20).all()]
+    out = []
+    for e in rows:
+        ev = ex.evaluate(e)
+        out.append({"id": e["id"], "canal": e.get("channel_id"), "hipotese": e.get("hypothesis"),
+                    "variavel": e.get("variable"), "variantes": e.get("variants"), "metrica": e.get("metric"),
+                    "leitura": ev["text"], "vencedor": ev["winner"],
+                    "maduro": all(g["n"] >= ex.MIN_POR_VARIANTE for g in ev["variants"]) and bool(ev["variants"])})
+    return out
+
+
+@action("ler_experimentos", label="Ler os experimentos", category="leitura", level=0, args=OptionalChannelArgs,
+        read=True, description="experimentos abertos, com a leitura de cada um e se já estão maduros")
+def ler_experimentos(a: OptionalChannelArgs, ctx: Ctx) -> dict[str, Any]:
+    return {"dados": open_experiments(a.channel_id)}
+
+
+class CloseExperimentArgs(Args):
+    experiment_id: str = Field(min_length=1, max_length=32)
+    resultado: str = Field(min_length=3, max_length=2000)
+    aprendizado: str = Field(min_length=3, max_length=2000)
+    salvar_licao: bool = True
+
+
+@action("fechar_experimento", label="Fechar um experimento", category="aprendizado", level=1,
+        args=CloseExperimentArgs,
+        description="fecha um experimento maduro (3+ vídeos por variante) com o resultado e o aprendizado; "
+                    "salvar_licao=true propõe a lição (origem experimento)")
+def fechar_experimento(a: CloseExperimentArgs, ctx: Ctx) -> dict[str, Any]:
+    from studio.api.routes_analytics import CloseBody, close_experiment
+
+    mature = {e["id"]: e for e in open_experiments()}
+    if a.experiment_id not in mature:
+        raise ActionFailed("experimento não está aberto (ou não existe)")
+    if not mature[a.experiment_id]["maduro"]:
+        raise ActionFailed(f"ainda cedo para fechar: {mature[a.experiment_id]['leitura']}")
+    try:
+        row = close_experiment(a.experiment_id, CloseBody(result=a.resultado, learning=a.aprendizado,
+                                                          save_lesson=a.salvar_licao))
+    except Exception as exc:
+        raise ActionFailed(_http_detail(exc)) from exc
+    return {"texto": f"experimento fechado: {row['hypothesis'][:100]}", "experiment_id": row["id"]}
 
 
 class ApplyLessonArgs(Args):
@@ -681,13 +748,113 @@ class PreferenceArgs(Args):
         description="guarda algo que você ensinou na conversa (ex.: 'nunca use a palavra insano')")
 def anotar_preferencia(a: PreferenceArgs, ctx: Ctx) -> dict[str, Any]:
     from studio.ids import new_id
+    from studio.workers.agent import memory
 
     with session_scope() as s:
         row = AgentFeedback(id=new_id("fbk"), action_id=ctx.action_id, kind="ensinou", category="aprendizado",
                             action_kind="anotar_preferencia", channel_id=a.channel_id, after={"texto": a.texto},
                             reason=a.texto)
         s.add(row)
-    return {"texto": f"anotado: {a.texto[:120]}", "feedback_id": row.id}
+        feedback_id = row.id
+    try:
+        mem = memory.remember("preferencia", a.texto, scope=memory.scope_for(a.channel_id), origin="voce",
+                              evidence="você ensinou na conversa", feedback_ids=[feedback_id], now=ctx.now)
+    except memory.AgentMemoryError as exc:
+        raise ActionFailed(f"preferência: {exc}") from exc
+    return {"texto": f"anotado: {a.texto[:120]}", "feedback_id": feedback_id, "memory_id": mem["id"]}
+
+
+class MemoryArgs(Args):
+    # "tipo" e "motivo" são do item do cérebro (o nome da ação e o porquê): aqui o campo tem outro nome.
+    tipo_memoria: Literal["preferencia", "estrategia", "fato"]
+    texto: str = Field(min_length=3, max_length=1000)
+    channel_id: str | None = Field(default=None, max_length=32)
+    evidencia: str = Field(default="", max_length=2000)
+    feedback_ids: list[str] = Field(default_factory=list, max_length=30)
+
+
+@action("guardar_memoria", label="Guardar na memória", category="aprendizado", level=0, args=MemoryArgs,
+        description="guarda uma preferência sua tirada das suas decisões (cite os feedback_ids: com 3 ela passa a "
+                    "valer), a estratégia do canal ou um fato confirmado; sem channel_id vale para todos")
+def guardar_memoria(a: MemoryArgs, ctx: Ctx) -> dict[str, Any]:
+    from studio.workers.agent import memory
+
+    ids: list[str] = []
+    if a.feedback_ids:
+        with session_scope() as s:
+            found = {f.id for f in s.query(AgentFeedback).filter(AgentFeedback.id.in_(a.feedback_ids)).all()}
+        ids = [f for f in a.feedback_ids if f in found]
+    if a.tipo_memoria == "preferencia" and not ids:
+        raise ActionFailed("preferência sem decisão sua que a sustente: cite os feedback_ids (ou peça para você "
+                           "ensinar na conversa)")
+    try:
+        mem = memory.remember(a.tipo_memoria, a.texto, scope=memory.scope_for(a.channel_id),
+                              origin="reflexao" if a.tipo_memoria == "preferencia" else "agente",
+                              evidence=a.evidencia,
+                              feedback_ids=ids, now=ctx.now)
+    except memory.AgentMemoryError as exc:
+        raise ActionFailed(f"memória: {exc}") from exc
+    state = "valendo" if mem["status"] == "ativa" else f"candidata ({mem['signals']} de {memory.ACTIVE_SIGNALS} sinais)"
+    return {"texto": f"{memory.KINDS[a.tipo_memoria].lower()} guardada, {state}: {a.texto[:100]}",
+            "memory_id": mem["id"]}
+
+
+class ForgetArgs(Args):
+    memory_id: str = Field(min_length=1, max_length=32)
+    motivo: str = Field(min_length=3, max_length=1000)
+
+
+def _forget_class(a: ForgetArgs) -> tuple[str, int]:
+    """O que você ensinou só sai com a sua aprovação; o resto o agente revê sozinho (faz e avisa)."""
+    from studio.models import AgentMemory
+
+    with session_scope() as s:
+        row = s.get(AgentMemory, a.memory_id)
+        if row is not None and row.origin == "voce":
+            return "estrategia", 2
+    return "aprendizado", 1
+
+
+@action("esquecer_memoria", label="Esquecer uma memória", category="aprendizado", level=1, args=ForgetArgs,
+        classify=_forget_class,
+        description="tira da memória o que deixou de valer (o que você ensinou pede a sua aprovação)")
+def esquecer_memoria(a: ForgetArgs, ctx: Ctx) -> dict[str, Any]:
+    from studio.workers.agent import memory
+
+    try:
+        mem = memory.set_status(a.memory_id, "descartada", a.motivo, now=ctx.now)
+    except LookupError as exc:
+        raise ActionFailed(f"memória não encontrada: {a.memory_id}") from exc
+    return {"texto": f"esqueci: {mem['text'][:100]}", "memory_id": mem["id"]}
+
+
+class ReviewLessonArgs(Args):
+    lesson_id: str = Field(min_length=1, max_length=32)
+    manter: bool
+    motivo: str = Field(min_length=3, max_length=2000)
+
+
+def _review_class(a: ReviewLessonArgs) -> tuple[str, int]:
+    if a.manter:
+        return "aprendizado", 0
+    return _lesson_class(ApplyLessonArgs(lesson_id=a.lesson_id))
+
+
+@action("revisar_licao", label="Revisar uma lição", category="aprendizado", level=1, args=ReviewLessonArgs,
+        classify=_review_class,
+        description="lição aplicada com a revisão vencida: manter (revisa de novo em 60 dias) ou retirar dos "
+                    "próximos roteiros, com o motivo tirado dos números (retirar lição sua pede a sua aprovação)")
+def revisar_licao(a: ReviewLessonArgs, ctx: Ctx) -> dict[str, Any]:
+    from studio.workers.agent import learning
+
+    try:
+        row = learning.review_lesson(a.lesson_id, a.manter, a.motivo, now=ctx.now)
+    except LookupError as exc:
+        raise ActionFailed(f"lição não encontrada: {a.lesson_id}") from exc
+    except ValueError as exc:
+        raise ActionFailed(str(exc)) from exc
+    verb = "mantida" if a.manter else "retirada"
+    return {"texto": f"lição {verb}: {row['text'][:100]}", "lesson_id": row["id"]}
 
 
 # ------------------------------------------------------------------------------------------------------------------

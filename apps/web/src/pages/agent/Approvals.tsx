@@ -24,7 +24,8 @@ const parse = (original: unknown, text: string): unknown => {
 };
 
 export const ArgsList: React.FC<{ args: Record<string, unknown> }> = ({ args }) => {
-  const entries = Object.entries(args);
+  // Campo vazio (opcional não usado) não ajuda a decidir: fica de fora.
+  const entries = Object.entries(args).filter(([, v]) => v !== null && v !== undefined && v !== '' && !(Array.isArray(v) && !v.length));
   if (!entries.length) return null;
   return (
     <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1 text-[13px]">

@@ -1,4 +1,5 @@
-"""Rotas do agente (ADR 0006): resumo, eventos, conversa, aprovações, diário, ciclos, ajustes e catálogo."""
+"""Rotas do agente (ADR 0006): resumo, eventos, conversa, aprovações, diário, ciclos, ajustes, catálogo e o
+aprendizado (memória, placar das previsões, lições a revisar e os seus sinais)."""
 
 from __future__ import annotations
 
@@ -7,7 +8,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from studio.workers.agent import brain, catalog, chat, events, journal, settings, status
+from studio.workers.agent import brain, catalog, chat, events, journal, learning, memory, settings, status
 
 router = APIRouter(prefix="/api/agent", tags=["agente"])
 
@@ -174,3 +175,72 @@ def put_category_mode(body: ModeBody) -> dict[str, Any]:
 @router.get("/catalog")
 def get_catalog() -> list[dict[str, Any]]:
     return catalog.describe()
+
+
+# Aprendizado (fase 2) ----------------------------------------------------------------------------------------------
+
+
+@router.get("/learning")
+def get_learning() -> dict[str, Any]:
+    """Placar das previsões, previsões recentes, lições a revisar, os seus sinais e a conta de exploração."""
+    cal = learning.calibration()
+    st = settings.get()
+    return {
+        "calibration": cal,
+        "hint": learning.bias_hint(cal),
+        "predictions": learning.recent_predictions(40),
+        "lessons_due": learning.lessons_due(limit=20),
+        "feedback": learning.feedback_stats(),
+        "explore": {**learning.explore_stats(), "target": st["explore_share"]},
+    }
+
+
+class MemoryBody(BaseModel):
+    kind: Literal["preferencia", "estrategia", "fato"] = "preferencia"
+    text: str = Field(min_length=3, max_length=memory.TEXT_MAX)
+    channel_id: str | None = Field(default=None, max_length=32)
+
+
+class MemoryStatusBody(BaseModel):
+    status: Literal["ativa", "descartada"]
+    reason: str = Field(default="", max_length=1000)
+
+
+@router.get("/memory")
+def list_memory(status: str | None = Query(default=None, max_length=20),
+                kind: str | None = Query(default=None, max_length=20),
+                limit: int = Query(default=200, ge=1, le=500)) -> list[dict[str, Any]]:
+    return memory.list_memories(status=status, kind=kind, limit=limit)
+
+
+@router.post("/memory")
+def teach(body: MemoryBody) -> dict[str, Any]:
+    """Você ensina direto (sem passar pela conversa): vale na hora."""
+    try:
+        return memory.remember(body.kind, body.text, scope=memory.scope_for(body.channel_id), origin="voce",
+                               evidence="você escreveu na página do agente")
+    except memory.AgentMemoryError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/memory/{memory_id}/status")
+def set_memory_status(memory_id: str, body: MemoryStatusBody) -> dict[str, Any]:
+    try:
+        return memory.set_status(memory_id, body.status, body.reason)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="memória não encontrada") from exc
+
+
+class LessonReviewBody(BaseModel):
+    keep: bool
+    reason: str = Field(default="", max_length=2000)
+
+
+@router.post("/lessons/{lesson_id}/review")
+def review_lesson(lesson_id: str, body: LessonReviewBody) -> dict[str, Any]:
+    try:
+        return learning.review_lesson(lesson_id, body.keep, body.reason)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="lição não encontrada") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc

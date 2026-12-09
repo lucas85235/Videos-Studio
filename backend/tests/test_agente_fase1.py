@@ -212,7 +212,7 @@ def test_cycle_offline_fills_the_stock_and_talks():
     assert run["status"] == "ok", run
     kinds = {a["kind"]: a for a in run["actions"]}
     assert kinds["ideia_para_projeto"]["status"] == "executada"
-    assert kinds["ideia_para_projeto"]["args"] == {"idea_id": idea_id}
+    assert kinds["ideia_para_projeto"]["args"] == {"idea_id": idea_id, "explorar": False}
     assert "autopilot" in submit.kinds()
     with session_scope() as s:
         msg = s.query(AgentMessage).filter(AgentMessage.run_id == run["id"]).one()

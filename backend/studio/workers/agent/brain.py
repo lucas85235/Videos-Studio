@@ -8,6 +8,9 @@
 4. Leituras devolvem dados: se houve leitura, o cérebro ganha mais uma volta (até `ROUNDS_MAX`).
 5. O ciclo fica em `AgentRun`, e o que ele disse e fez vai para a conversa.
 
+Memória (fase 2): o contexto traz as memórias que valem (preferências suas, estratégia, fatos) com o id; cada ação
+cita as que a sustentaram (`memorias`), e isso vira o "Por quê?" do diário. O ciclo guarda as que estavam no contexto.
+
 Orçamento (ADR 0006, decisão 8): no máximo `cycles_per_day` ciclos por dia (a conversa não espera o teto, mas conta)
 e, depois de bater no limite do plano do Claude, os ciclos automáticos esperam `QUIET_AFTER_LIMIT_MIN` minutos.
 """
@@ -26,7 +29,7 @@ from studio.ids import new_id
 from studio.models import AgentMessage, AgentRun
 from studio.providers import registry
 from studio.workers.agent import catalog, chat, context, journal, settings
-from studio.workers.pipeline.schemas import NI, NN, NS, NSA, S, _obj
+from studio.workers.pipeline.schemas import NB, NI, NN, NS, NSA, S, _obj
 
 log = logging.getLogger(__name__)
 
@@ -66,8 +69,14 @@ Como trabalhar:
    leitura.
 8. Nunca prometa ganho, resultado garantido, nem escassez ou urgência falsas, em nenhum texto.
 9. Previsão: quando a ação cria ou agenda vídeo, preencha prev_* com uma faixa honesta (baixo ≤ meio ≤ alto) com base
-   nos números do canal; sem números do canal, deixe prev_* nulos.
-10. Escreva em português do Brasil, falando com "você", curto e direto. Datas no formato DD/MM/AAAA.
+   nos números do canal; sem números do canal, deixe prev_* nulos. O "placar" mostra como as suas previsões
+   acertaram: corrija o viés que ele aponta. prev_horizonte_h nulo = 72 h para Short e 168 h para longo.
+10. Memória: siga as preferências ativas (são do dono) e a estratégia guardada. Em cada ação, "memorias" lista os ids
+   das memórias que a sustentam (ou null). Guarde (guardar_memoria) só o que tem evidência: preferência tirada das
+   decisões dele cita os feedback_ids.
+11. Explorar × aproveitar: cerca de "exploracao.meta" dos projetos novos testam algo novo (tema, ângulo ou formato;
+   explorar=true); o resto repete o que os números mostram que funciona.
+12. Escreva em português do Brasil, falando com "você", curto e direto. Datas no formato DD/MM/AAAA.
 
 Formato: cada item de "acoes" traz "tipo" (o nome da ação), "motivo" (uma frase) e TODOS os outros campos; use null
 nos que a ação não usa. "resumo" é o que você concluiu neste ciclo (2 a 4 frases). "resposta" é a resposta à sua
@@ -94,7 +103,7 @@ def _json_type(prop: dict[str, Any]) -> str:
 
 def flat_fields() -> dict[str, dict[str, Any]]:
     """Todos os campos de argumento do catálogo, anuláveis (para o esquema estrito)."""
-    kinds = {"string": NS, "integer": NI, "number": NN, "array": NSA}
+    kinds = {"string": NS, "integer": NI, "number": NN, "array": NSA, "boolean": NB}
     out: dict[str, dict[str, Any]] = {}
     for spec in catalog.all_specs():
         for name, prop in spec.args.model_json_schema().get("properties", {}).items():
@@ -103,7 +112,8 @@ def flat_fields() -> dict[str, dict[str, Any]]:
 
 
 def schema() -> dict[str, Any]:
-    item = _obj({"tipo": S, "motivo": S, **flat_fields(),
+    fields = {k: v for k, v in flat_fields().items() if k not in ("tipo", "motivo")}
+    item = _obj({"tipo": S, "motivo": S, **fields, "memorias": NSA,
                  "prev_metrica": NS, "prev_horizonte_h": NI, "prev_baixo": NN, "prev_meio": NN, "prev_alto": NN})
     return _obj({"resumo": S, "resposta": S, "acoes": {"type": "array", "items": item},
                  "perguntas": {"type": "array", "items": S}, "proxima_revisao": S})
@@ -113,7 +123,8 @@ def split_item(item: dict[str, Any]) -> tuple[str, dict[str, Any], str, dict[str
     """(tipo, args, motivo, previsão) de um item achatado. Aceita também `args` aninhado."""
     kind = str(item.get("tipo") or "").strip()
     reason = str(item.get("motivo") or "").strip()
-    raw = {k: v for k, v in item.items() if k not in ("tipo", "motivo", "args") and k not in PREDICTION_FIELDS}
+    raw = {k: v for k, v in item.items()
+           if k not in ("tipo", "motivo", "args", "memorias") and k not in PREDICTION_FIELDS}
     if isinstance(item.get("args"), dict):
         raw.update(item["args"])
     try:
@@ -121,8 +132,18 @@ def split_item(item: dict[str, Any]) -> tuple[str, dict[str, Any], str, dict[str
     except catalog.CatalogError:
         known = set()
     args = {k: v for k, v in raw.items() if k in known and v is not None}
+    if "motivo" in known and reason and "motivo" not in args:  # o motivo do item é também o argumento da ação
+        args["motivo"] = reason
     pred = {PREDICTION_FIELDS[k]: item[k] for k in PREDICTION_FIELDS if item.get(k) is not None}
     return kind, args, reason, (pred if len(pred) >= 3 else None)
+
+
+def memories_of(item: dict[str, Any], known: set[str]) -> list[str]:
+    """Ids de memória que o item cita e que estavam no contexto (o resto é ignorado)."""
+    raw = item.get("memorias")
+    if not isinstance(raw, list):
+        return []
+    return list(dict.fromkeys(str(m) for m in raw if str(m) in known))[:10]
 
 
 def _run_dict(row: AgentRun) -> dict[str, Any]:
@@ -135,7 +156,8 @@ def _run_dict(row: AgentRun) -> dict[str, Any]:
             "trigger_event_id": row.trigger_event_id, "message_id": row.message_id, "job_id": row.job_id,
             "status": row.status, "summary": row.summary, "reply": row.reply, "questions": row.questions or [],
             "next_review": row.next_review, "model": row.model, "llm_calls": row.llm_calls,
-            "context_chars": row.context_chars, "error": row.error, "started_at": iso(row.started_at),
+            "context_chars": row.context_chars, "memory_used": row.memory_used or [], "error": row.error,
+            "started_at": iso(row.started_at),
             "finished_at": iso(row.finished_at)}
 
 
@@ -207,8 +229,13 @@ def _prompt(data: dict[str, Any], kind: str) -> str:
         "chat": "Você recebeu uma mensagem (campo mensagem_sua). Responda e faça o que ela pede, dentro do catálogo.",
         "livre": "Você pediu um ciclo agora: olhe tudo e faça o que for mais útil.",
         "evento": "Um evento pediu a sua atenção: trate o que for preciso.",
-        "semana": "Retro da semana: o que funcionou, o que não funcionou, lições e o plano da próxima semana.",
-        "mes": "Retro do mês: dinheiro, crescimento e o plano do próximo mês.",
+        "semana": ("Retro da semana (campo retro): compare as previsões com o real, veja o que funcionou e o que "
+                   "não funcionou, feche os experimentos maduros (fechar_experimento), abra no máximo 2 onde há "
+                   "dúvida, proponha lições com evidência numérica, revise as lições vencidas "
+                   "(revisar_licao), guarde a estratégia da próxima semana de cada canal (guardar_memoria, tipo "
+                   "estrategia) e as preferências que as decisões dele mostram. Depois, planeje o dia."),
+        "mes": ("Retro do mês (campo retro): dinheiro, crescimento e o que mudar no próximo mês, com as mesmas "
+                "ferramentas da retro da semana. Depois, planeje o dia."),
     }.get(kind, "Ciclo do agente.")
     return (f"{head}\n\nCatálogo de ações:\n{catalog.prompt_lines()}\n\nContexto (JSON):\n"
             f"{context.fit(data)}\n\nResponda com o JSON do esquema.")
@@ -266,6 +293,11 @@ def run_cycle(kind: str = "livre", *, channel_id: str | None = None, message_id:
     out = _clean({})
     try:
         data = context.build(kind, channel_id=channel_id, message=message, now=now, st=st)
+        known_memories = {str(m.get("id")) for m in data.get("memoria") or [] if m.get("id")}
+        with session_scope() as s:
+            row = s.get(AgentRun, run_id)
+            if row is not None:
+                row.memory_used = sorted(known_memories)
         reads: list[dict[str, Any]] = []
         for volta in range(1, ROUNDS_MAX + 1):
             if progress:
@@ -287,7 +319,7 @@ def run_cycle(kind: str = "livre", *, channel_id: str | None = None, message_id:
                 if spec is not None and spec.read and volta == ROUNDS_MAX:
                     continue
                 action = journal.record(tipo, args, reason=reason, run_id=run_id, prediction=pred, submit=submit,
-                                        now=now, st=st)
+                                        memory_used=memories_of(item, known_memories), now=now, st=st)
                 done.append(action)
                 if spec is not None and spec.read:
                     asked_read = True

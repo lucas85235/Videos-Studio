@@ -297,7 +297,7 @@ class Lesson(Base):
     scope: Mapped[str] = mapped_column(String(120), default="global")  # global|canal:<id>|estilo:<id>|formato:...
     text: Mapped[str] = mapped_column(Text, default="")
     evidence: Mapped[str] = mapped_column(Text, default="")
-    origin: Mapped[str] = mapped_column(String(40), default="manual")  # manual|experimento|metricas|retro
+    origin: Mapped[str] = mapped_column(String(40), default="manual")  # manual|experimento|metricas|retro|agente
     experiment_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     project_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     status: Mapped[str] = mapped_column(String(20), default="proposta")  # proposta|aplicada|descartada
@@ -305,6 +305,10 @@ class Lesson(Base):
     reason: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
     decided_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    # Fase 2 da ADR 0006: confiança, número de evidências e data de revisão (lição aplicada é revista em 60 dias).
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    n_evidence: Mapped[int] = mapped_column(Integer, default=0)
+    review_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 
 
 class PendingTask(Base):
@@ -827,3 +831,30 @@ class AgentFeedback(Base):
     after: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     reason: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
+
+
+class AgentMemory(Base):
+    """Memória do agente (ADR 0006, decisão 5): preferências suas, estratégia por canal e fatos.
+
+    `scope`: global ou canal:<id>. `status`: candidata (pouco sinal ainda), ativa (entra no contexto do cérebro e, se
+    for preferência, no pedido do roteiro), vencida ou descartada (por você ou pela revisão).
+    """
+
+    __tablename__ = "agent_memory"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)  # new_id("mem")
+    scope: Mapped[str] = mapped_column(String(60), default="global", index=True)
+    kind: Mapped[str] = mapped_column(String(20), index=True)  # preferencia|estrategia|fato
+    text: Mapped[str] = mapped_column(Text, default="")
+    evidence: Mapped[str] = mapped_column(Text, default="")
+    signals: Mapped[int] = mapped_column(Integer, default=1)
+    confidence: Mapped[float] = mapped_column(Float, default=0.5)
+    origin: Mapped[str] = mapped_column(String(20), default="agente")  # voce|reflexao|agente
+    status: Mapped[str] = mapped_column(String(20), default="ativa", index=True)
+    feedback_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
+    uses: Mapped[int] = mapped_column(Integer, default=0)
+    last_used_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    review_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    reason: Mapped[str] = mapped_column(Text, default="")  # por que mudou de status
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
+    decided_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
