@@ -24,6 +24,7 @@ const SettingsPage = lazy(() => import('./pages/Settings').then((m) => ({ defaul
 const AgendaPage = lazy(() => import('./pages/Agenda').then((m) => ({ default: m.AgendaPage })));
 // Gestão de canal (ADR 0002)
 const TodayPage = lazy(() => import('./pages/Today').then((m) => ({ default: m.TodayPage })));
+const AgentPage = lazy(() => import('./pages/Agent').then((m) => ({ default: m.AgentPage })));
 const SeriesPage = lazy(() => import('./pages/Series').then((m) => ({ default: m.SeriesPage })));
 const IdeasPage = lazy(() => import('./pages/Ideas').then((m) => ({ default: m.IdeasPage })));
 const AnalyticsPage = lazy(() => import('./pages/Analytics').then((m) => ({ default: m.AnalyticsPage })));
@@ -233,6 +234,7 @@ export const App: React.FC = () => {
                 <Route path="/estilos" element={<StylesPage />} />
                 <Route path="/estilos/:styleId" element={<StyleEditorPage />} />
                 <Route path="/agenda" element={<AgendaPage />} />
+                <Route path="/agente" element={<AgentPage />} />
                 <Route path="/hoje" element={<TodayPage />} />
                 <Route path="/ideias" element={<IdeasPage />} />
                 <Route path="/series" element={<SeriesPage />} />

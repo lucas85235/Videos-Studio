@@ -347,7 +347,7 @@ class LessonBody(BaseModel):
     scope: str = Field(default="global", max_length=120)
     text: str = Field(min_length=3, max_length=4000)
     evidence: str = Field(default="", max_length=4000)
-    origin: Literal["manual", "experimento", "metricas", "retro"] = "manual"
+    origin: Literal["manual", "experimento", "metricas", "retro", "agente"] = "manual"
     experiment_id: str | None = None
     project_id: str | None = None
 

@@ -715,3 +715,115 @@ class AgentEvent(Base):
     note: Mapped[str] = mapped_column(Text, default="")  # o que a regra fez (ou por que não fez)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
     handled_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+
+
+# --------------------------------------------------------------------------------------------
+# Cérebro do agente (ADR 0006, fase 1): ciclos, ações tipadas, previsões, conversa e o seu feedback
+# --------------------------------------------------------------------------------------------
+
+
+class AgentRun(Base):
+    """Um ciclo do cérebro (ADR 0006, decisão 3): o contexto vai para o LLM, que devolve resumo e ações tipadas."""
+
+    __tablename__ = "agent_runs"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)  # new_id("run")
+    kind: Mapped[str] = mapped_column(String(20), index=True)  # manha|semana|mes|evento|chat|livre|...
+    channel_id: Mapped[str | None] = mapped_column(String(32), index=True, nullable=True)
+    trigger_event_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    message_id: Mapped[str | None] = mapped_column(String(32), nullable=True)  # a sua mensagem que puxou o ciclo
+    job_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="rodando", index=True)  # rodando|ok|parcial|falhou|sem_cota
+    summary: Mapped[str] = mapped_column(Text, default="")
+    reply: Mapped[str] = mapped_column(Text, default="")  # o que ele respondeu a você (conversa)
+    questions: Mapped[list[str]] = mapped_column(JSON, default=list)
+    next_review: Mapped[str] = mapped_column(String(200), default="")
+    model: Mapped[str] = mapped_column(String(60), default="")
+    llm_calls: Mapped[int] = mapped_column(Integer, default=0)
+    context_chars: Mapped[int] = mapped_column(Integer, default=0)
+    memory_used: Mapped[list[str]] = mapped_column(JSON, default=list)  # ids da memória que entrou no contexto
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+
+
+class AgentAction(Base):
+    """Ação proposta pelo agente (pelo cérebro ou por uma regra) e o que aconteceu com ela.
+
+    `level`: 0 livre, 1 faz e avisa, 2 pede aprovação. `status`: proposta (esperando você), executada, falhou,
+    recusada (por você), bloqueada (pelo governador) ou desfeita.
+    """
+
+    __tablename__ = "agent_actions"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)  # new_id("act")
+    run_id: Mapped[str | None] = mapped_column(String(32), index=True, nullable=True)  # None: criada por regra
+    channel_id: Mapped[str | None] = mapped_column(String(32), index=True, nullable=True)
+    kind: Mapped[str] = mapped_column(String(60), index=True)  # nome no catálogo (ex.: cortar_shorts)
+    category: Mapped[str] = mapped_column(String(30), default="")
+    level: Mapped[int] = mapped_column(Integer, default=0)
+    args: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    reason: Mapped[str] = mapped_column(Text, default="")  # o motivo que o agente deu
+    status: Mapped[str] = mapped_column(String(20), default="proposta", index=True)
+    decision_note: Mapped[str] = mapped_column(Text, default="")  # por que o governador decidiu assim
+    result: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    job_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    memory_used: Mapped[list[str]] = mapped_column(JSON, default=list)
+    origin: Mapped[str] = mapped_column(String(20), default="cerebro")  # cerebro|regra|voce
+    decided_by: Mapped[str] = mapped_column(String(10), default="agente")  # agente|voce
+    decided_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
+
+
+class AgentPrediction(Base):
+    """Previsão numérica gravada antes de agir (ADR 0006, decisão 6). A fase 2 fecha com o resultado medido."""
+
+    __tablename__ = "agent_predictions"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)  # new_id("prv")
+    action_id: Mapped[str | None] = mapped_column(String(32), index=True, nullable=True)
+    channel_id: Mapped[str | None] = mapped_column(String(32), index=True, nullable=True)
+    target_kind: Mapped[str] = mapped_column(String(20), default="")  # project|publication|idea|product|channel
+    target_id: Mapped[str] = mapped_column(String(32), default="", index=True)
+    metric: Mapped[str] = mapped_column(String(30), default="views")
+    horizon_h: Mapped[int] = mapped_column(Integer, default=168)
+    low: Mapped[float] = mapped_column(Float, default=0.0)
+    mid: Mapped[float] = mapped_column(Float, default=0.0)
+    high: Mapped[float] = mapped_column(Float, default=0.0)
+    actual: Mapped[float | None] = mapped_column(Float, nullable=True)
+    verdict: Mapped[str | None] = mapped_column(String(10), nullable=True)  # abaixo|dentro|acima
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+    evaluated_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+
+
+class AgentMessage(Base):
+    """Conversa com o agente na página Agente (por enquanto só pelo app)."""
+
+    __tablename__ = "agent_messages"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)  # new_id("msg")
+    role: Mapped[str] = mapped_column(String(10))  # voce|agente
+    text: Mapped[str] = mapped_column(Text, default="")
+    channel_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    run_id: Mapped[str | None] = mapped_column(String(32), index=True, nullable=True)
+    refs: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)  # {"actions": [...], "job_id": ...}
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
+
+
+class AgentFeedback(Base):
+    """Sinal seu (ADR 0006, decisão 6): aprovou, recusou, editou ou ensinou. A fase 2 vira preferência."""
+
+    __tablename__ = "agent_feedback"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)  # new_id("fbk")
+    action_id: Mapped[str | None] = mapped_column(String(32), index=True, nullable=True)
+    kind: Mapped[str] = mapped_column(String(10))  # aprovou|recusou|editou|ensinou
+    category: Mapped[str] = mapped_column(String(30), default="")
+    action_kind: Mapped[str] = mapped_column(String(60), default="")
+    channel_id: Mapped[str | None] = mapped_column(String(32), index=True, nullable=True)
+    before: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    after: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    reason: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)

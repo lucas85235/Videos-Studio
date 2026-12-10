@@ -31,6 +31,7 @@ from studio.config import get_settings
 from studio.db import session_scope
 from studio.models import Job, Project
 from studio.workers.agent import events, handlers, state
+from studio.workers.agent import rules as _rules  # noqa: F401 - registra as regras por evento
 
 log = logging.getLogger(__name__)
 

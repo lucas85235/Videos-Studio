@@ -246,7 +246,7 @@ def test_agent_routes():
         assert client.get("/api/health").json() == {"status": "ok"}  # a saúde antiga não mudou
         st = client.get("/api/agent/status").json()
         assert set(st) == {"runtime", "heartbeat", "heartbeat_age_s", "last_error", "last_error_at", "events_today",
-                           "recent_events"}
+                           "recent_events", "brain"}
         assert st["runtime"]["enabled"] is False and st["runtime"]["running"] is False
         assert st["runtime"]["pid"] == os.getpid()
         assert [e["kind"] for e in st["recent_events"]] == ["job_terminou"]  # o relógio fica de fora

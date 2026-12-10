@@ -1,4 +1,4 @@
-/* Cliente do agente (ADR 0006): o laço dentro do app, a batida e os eventos que acordaram o agente. */
+/* Cliente do agente (ADR 0006): o laço, a conversa, as aprovações, o diário, os ciclos e os ajustes. */
 import { api } from './api';
 
 export type AgentEventStatus = 'novo' | 'tratado' | 'ignorado' | 'falhou';
@@ -30,6 +30,42 @@ export type AgentHealth = {
   stale: boolean;
 };
 
+export type AgentRunStatus = 'rodando' | 'ok' | 'parcial' | 'falhou' | 'sem_cota';
+
+/** Um ciclo do cérebro. */
+export type AgentRun = {
+  id: string;
+  kind: string;
+  kind_label: string;
+  channel_id: string | null;
+  trigger_event_id: string | null;
+  message_id: string | null;
+  job_id: string | null;
+  status: AgentRunStatus;
+  summary: string;
+  reply: string;
+  questions: string[];
+  next_review: string;
+  model: string;
+  llm_calls: number;
+  context_chars: number;
+  error: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  actions?: AgentAction[];
+};
+
+export type AgentThinking = { job_id: string; status: string; progress: number; message: string; kind: string | null };
+
+export type AgentBrain = {
+  active: boolean;
+  thinking: AgentThinking | null;
+  pending_approvals: number;
+  cycles_today: number;
+  cycles_per_day: number;
+  last_run: AgentRun | null;
+};
+
 export type AgentStatus = {
   runtime: AgentHealth;
   heartbeat: string | null;
@@ -38,10 +74,111 @@ export type AgentStatus = {
   last_error_at: string | null;
   events_today: Record<string, number>;
   recent_events: AgentEvent[];
+  brain: AgentBrain;
 };
 
+export type AgentActionStatus = 'proposta' | 'executada' | 'falhou' | 'recusada' | 'bloqueada' | 'desfeita';
+
+/** Uma ação pedida pelo agente (pelo cérebro ou por uma regra) e o que aconteceu com ela. */
+export type AgentAction = {
+  id: string;
+  run_id: string | null;
+  channel_id: string | null;
+  kind: string;
+  label: string;
+  /** Nome legível do alvo (título da ideia ou do projeto, nome do canal...). */
+  subject: string;
+  category: string;
+  category_label: string;
+  /** 0 livre, 1 faz e avisa, 2 pede aprovação. */
+  level: number;
+  read: boolean;
+  args: Record<string, unknown>;
+  reason: string;
+  status: AgentActionStatus;
+  status_label: string;
+  decision_note: string;
+  result: Record<string, unknown>;
+  error: string | null;
+  job_id: string | null;
+  memory_used: string[];
+  origin: 'cerebro' | 'regra' | 'voce';
+  decided_by: 'agente' | 'voce';
+  decided_at: string | null;
+  created_at: string | null;
+  duplicate?: boolean;
+};
+
+export type AgentMessage = {
+  id: string;
+  role: 'voce' | 'agente';
+  text: string;
+  channel_id: string | null;
+  run_id: string | null;
+  refs: { job_id?: string; actions?: string[]; run_id?: string; pergunta?: boolean; aviso?: boolean };
+  created_at: string | null;
+};
+
+export type AgentMode = 'livre' | 'avisar' | 'aprovar' | 'desligado';
+
+export type AgentSettingsValues = {
+  active: boolean;
+  autonomy: Record<string, AgentMode>;
+  channel_autonomy: Record<string, Record<string, AgentMode>>;
+  cycles_per_day: number;
+  projects_per_day: number;
+  paid_usd_per_day: number;
+  youtube_quota_share: number;
+  explore_share: number;
+};
+
+export type AgentSettingsInfo = {
+  settings: AgentSettingsValues;
+  modes: Record<AgentMode, string>;
+  floor: Record<string, AgentMode>;
+  limits: Record<string, [number, number]>;
+  categories: { id: string; label: string; mode: AgentMode | ''; floor: AgentMode | '' }[];
+};
+
+export type AgentCatalogItem = {
+  name: string;
+  label: string;
+  category: string;
+  level: number;
+  read: boolean;
+  description: string;
+  signature: string;
+};
+
+export const AGENT_KEY = ['agent'] as const;
 export const AGENT_STATUS_KEY = ['agent', 'status'] as const;
+export const AGENT_MESSAGES_KEY = ['agent', 'messages'] as const;
+export const AGENT_ACTIONS_KEY = ['agent', 'actions'] as const;
+export const AGENT_RUNS_KEY = ['agent', 'runs'] as const;
+export const AGENT_SETTINGS_KEY = ['agent', 'settings'] as const;
+export const AGENT_CATALOG_KEY = ['agent', 'catalog'] as const;
 
 export const agentApi = {
   status: () => api.get<AgentStatus>('/api/agent/status'),
+  messages: (limit = 80) => api.get<AgentMessage[]>(`/api/agent/messages?limit=${limit}`),
+  send: (text: string, channelId?: string | null) =>
+    api.post<{ message: AgentMessage; job: { id: string } }>('/api/agent/messages', { text, channel_id: channelId || null }),
+  actions: (params: { status?: string; includeReads?: boolean; limit?: number } = {}) => {
+    const q = new URLSearchParams();
+    if (params.status) q.set('status', params.status);
+    if (params.includeReads) q.set('include_reads', 'true');
+    q.set('limit', String(params.limit ?? 80));
+    return api.get<AgentAction[]>(`/api/agent/actions?${q.toString()}`);
+  },
+  approve: (id: string, body: { args?: Record<string, unknown> | null; reason?: string } = {}) =>
+    api.post<AgentAction>(`/api/agent/actions/${id}/approve`, body),
+  reject: (id: string, reason = '') => api.post<AgentAction>(`/api/agent/actions/${id}/reject`, { reason }),
+  runs: (limit = 20) => api.get<AgentRun[]>(`/api/agent/runs?limit=${limit}`),
+  run: (id: string) => api.get<AgentRun>(`/api/agent/runs/${id}`),
+  think: (kind: 'livre' | 'manha' | 'semana' | 'mes' = 'livre') => api.post<{ id: string }>('/api/agent/think', { kind }),
+  settings: () => api.get<AgentSettingsInfo>('/api/agent/settings'),
+  saveSettings: (changes: Partial<AgentSettingsValues>) => api.put<AgentSettingsInfo>('/api/agent/settings', changes),
+  setMode: (category: string, mode: AgentMode | null, channelId?: string | null) =>
+    api.put<AgentSettingsInfo>('/api/agent/settings/mode', { category, mode, channel_id: channelId || null }),
+  catalog: () => api.get<AgentCatalogItem[]>('/api/agent/catalog'),
 };

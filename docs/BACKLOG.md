@@ -88,7 +88,7 @@ Itens que ficaram para depois ou que dependem de algo que não dá para resolver
 ### Agente (ADR 0006)
 
 - [x] **Fase 0, o laço** (08/12/2026, simplificada em 09/12/2026): laço do agente dentro do app, com batida, eventos no banco (`AgentEvent`), rotinas do dia dentro do laço e painel **Agente** em Hoje. O agente roda só com o app aberto: o supervisor, o vigia, as tarefas do Agendador e os ajustes de energia da primeira versão saíram (você achou demais manter um processo no Windows).
-- [ ] **Fase 1, cérebro e governador**: ciclo, catálogo de ações, níveis, orçamento, diário com previsões e a página Agente (conversa, aprovações, diário).
+- [x] **Fase 1, cérebro e governador** (09/12/2026, ramo `feat/agente-fase1`): ciclo do cérebro (`agent_cycle`), catálogo de 30 ações tipadas, governador com regras duras, autonomia por categoria e por canal, orçamento do dia, diário com previsões, regras por evento (Shorts depois do longo, pedido para agendar) e a página **Agente** (conversa, aprovações, diário e ajustes).
 - [ ] **Fase 2, aprendizado**: fechamento das previsões, placar de acerto, retro semanal, lições com revisão e preferências a partir do seu feedback.
 - [ ] **Fase 4, criação de canais** e **fase 5, info produtos** (a plataforma de venda ainda é decisão sua). A ordem das duas fica para depois da fase 2.
 - [ ] **Fase 3, celular**: adiada; por enquanto o agente só conversa pelo app (o servidor escuta só em 127.0.0.1).

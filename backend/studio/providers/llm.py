@@ -47,6 +47,7 @@ _AUTH_TTL_S = 300.0
 # sugestões de mídia real; notícias, datas e tendências da pesquisa de vídeos do canal). As outras rodam sem nenhuma
 # ferramenta.
 WEB_TASKS = frozenset({"factcheck", "media_find", "video_ideas"})
+AGENT_TASKS = {"agent_cycle"}  # VS_AGENT_MODEL escolhe o modelo destas tarefas (padrão: VS_CLAUDE_MODEL)
 WEB_TIMEOUT_S = 1800  # a busca e a leitura das páginas levam bem mais que a escrita
 # Visão da referência (ADR 0004 §3.2): o Claude lê as tiras de quadros copiadas na pasta de trabalho, e só elas.
 VISION_TASK = "vision_classify"
@@ -125,7 +126,11 @@ class ClaudeCodeLLM(LLMProvider):
         return os.environ.get("VS_VISION_MODEL", VISION_MODEL_DEFAULT)
 
     def model_for(self, task: str) -> str:
-        return self.vision_model if task == VISION_TASK else self.model
+        if task == VISION_TASK:
+            return self.vision_model
+        if task in AGENT_TASKS:  # o cérebro do agente pode usar outro modelo (ADR 0006, decisão 8)
+            return os.environ.get("VS_AGENT_MODEL") or self.model
+        return self.model
 
     @property
     def effort(self) -> str:
