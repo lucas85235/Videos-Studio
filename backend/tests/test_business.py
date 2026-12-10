@@ -3,7 +3,7 @@ Regras trazidas da seção de ideias e da seção dinheiro do `estudio/estudio.p
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
@@ -13,7 +13,7 @@ from studio.api.app import create_app
 from studio.core.project import service
 from studio.core.project.document import Metadata
 from studio.db import session_scope
-from studio.models import Channel, Project, Publication
+from studio.models import Channel, Idea, Project, Publication
 from studio.workers.business import ideas, revenue
 from studio.workers.business.monetization import (
     AMAZON_DISCLOSURE,
@@ -85,6 +85,21 @@ def test_list_orders_by_score_with_no_score_last_then_newest():
     assert all(i["reason"] == "fraca" and i["decided_at"] for i in rejected)
     ideas.decide([low["id"]], "descartada")  # sem motivo: mantém o anterior
     assert ideas.get(low["id"])["reason"] == "fraca"
+
+
+def test_list_breaks_a_created_at_tie_with_the_order_they_were_saved():
+    """O relógio do Windows (Python 3.12) anda em passos de até 15,6 ms: ideias criadas em seguida, ou em lote, saem
+    com o mesmo `created_at`. Na mesma nota, a gravada por último é a mais nova."""
+    _channel()
+    made = [ideas.create({"title": f"Ideia {n}", "channel_id": "chn_a", "score": 7}) for n in range(5)]
+    made += [ideas.create({"title": f"Sem nota {n}", "channel_id": "chn_a"}) for n in range(3)]
+    with session_scope() as s:
+        s.query(Idea).update({Idea.created_at: datetime(2026, 12, 9, 12, 0, tzinfo=UTC)})
+    listed = ideas.list_ideas(channel_id="chn_a")
+    assert len({i["created_at"] for i in listed}) == 1  # empate de verdade
+    scored, unscored = made[:5], made[5:]
+    assert [i["id"] for i in listed] == [i["id"] for i in (*reversed(scored), *reversed(unscored))]
+    assert [i["id"] for i in ideas.list_ideas(channel_id="chn_a", limit=2)] == [scored[4]["id"], scored[3]["id"]]
 
 
 def test_idea_becomes_project_and_is_done_when_published():

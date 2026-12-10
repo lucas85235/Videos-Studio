@@ -246,6 +246,11 @@ def test_gc_sweeps_orphan_profile_caches_as_a_unit(synthetic):
     (orphan / "base.json").write_text("{}", encoding="utf-8")
     (orphan / "speech-auto.json").write_text("{}", encoding="utf-8")
     (orphan / "strips" / "strip-1.jpg").write_bytes(b"x")
+    # No Windows (Python 3.12) o horário da pasta e o `datetime.now()` saem do mesmo relógio grosso, de 1 a 15,6 ms: com
+    # a pasta recém-criada, os dois caem no mesmo tique e o `datetime.fromtimestamp` arredonda 1 µs para cima, então a
+    # limpeza a poupa como "mexida durante a limpeza" (`_mtime > snapshot`) em metade das vezes. Orfã de verdade é velha.
+    old = (datetime.now(UTC) - timedelta(days=3)).timestamp()
+    os.utime(orphan, (old, old))
     (root / "vision").mkdir(parents=True, exist_ok=True)
     (root / "vision" / "abc.json").write_text("{}", encoding="utf-8")
     later = datetime.now(UTC) + timedelta(days=2)

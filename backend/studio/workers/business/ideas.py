@@ -5,7 +5,8 @@ Regras trazidas de lá:
 - nota de 0 a 10 (ou vazia);
 - título repetido no mesmo canal (comparado pela forma normalizada: minúsculas, sem acento, só letras e números) não
   cria outra ideia, a não ser com `force`;
-- lista em ordem de nota (sem nota por último) e, na mesma nota, a mais nova primeiro;
+- lista em ordem de nota (sem nota por último) e, na mesma nota, a mais nova primeiro (no mesmo horário, a gravada
+  por último);
 - decidir em lote grava status, motivo (só quando vem) e a hora da decisão.
 No Offscreen a ideia vira projeto (`to_project`) e fica "feita" quando o projeto tem publicação enviada, agendada ou postada.
 """
@@ -16,6 +17,8 @@ import re
 import unicodedata
 from datetime import datetime
 from typing import Any
+
+from sqlalchemy import ColumnElement, literal_column
 
 from studio.core.project import service
 from studio.core.styles.library import DEFAULT_STYLE_ID, StyleNotFound, get_style, list_styles
@@ -151,6 +154,15 @@ def _refresh_done(s, rows: list[Idea]) -> None:
         waiting[pid].decided_at = waiting[pid].decided_at or utcnow()
 
 
+def _saved_order(s) -> ColumnElement:
+    """Posição da ideia na ordem em que foi gravada: o `rowid` do SQLite (ADR 0001), que cresce a cada gravação.
+
+    Desempata horários iguais. O relógio do Windows (Python 3.12) anda em passos de até 15,6 ms, então ideias criadas
+    em seguida, ou em lote (importação, radar), saem com o mesmo `created_at`. Em outro banco não existe esse número:
+    fica 0 para todas e o empate segue como o banco devolver."""
+    return literal_column("ideas.rowid" if s.get_bind().dialect.name == "sqlite" else "0")
+
+
 def list_ideas(channel_id: str | None = None, status: str | None = None, min_score: float | None = None,
                limit: int = 500) -> list[dict[str, Any]]:
     with session_scope() as s:
@@ -162,10 +174,12 @@ def list_ideas(channel_id: str | None = None, status: str | None = None, min_sco
             q = q.filter(Idea.status == status)
         if min_score is not None:
             q = q.filter(Idea.score >= min_score)
-        rows = q.all()
-        # Nota maior primeiro (sem nota por último, como COALESCE(nota, -1) DESC); empate: a mais nova primeiro.
-        rows.sort(key=lambda r: (-1 if r.score is None else r.score, r.created_at), reverse=True)
-        return [idea_dict(r) for r in rows[:limit]]
+        rows = q.add_columns(_saved_order(s).label("saved_order")).all()
+        # Nota maior primeiro (sem nota por último, como COALESCE(nota, -1) DESC); empate: a mais nova primeiro e, se o
+        # horário também empata, a gravada por último.
+        rows.sort(key=lambda r: (-1 if r.Idea.score is None else r.Idea.score, r.Idea.created_at, r.saved_order),
+                  reverse=True)
+        return [idea_dict(r.Idea) for r in rows[:limit]]
 
 
 def get(idea_id: str) -> dict[str, Any]:

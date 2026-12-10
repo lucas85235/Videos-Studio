@@ -5,6 +5,8 @@ sem busca web e a busca no fim do storyboard que nunca derruba o job."""
 from __future__ import annotations
 
 import io
+import itertools
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -93,6 +95,22 @@ def online(monkeypatch, isolated_settings):
 def use(monkeypatch, fake: FakeClaude) -> FakeClaude:
     monkeypatch.setattr(registry, "get", lambda provider_id: fake)
     return fake
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """Relógio da gravação da busca (`save_found`) que avança 1 s a cada leitura. O do Windows (Python 3.12) anda em
+    passos de até 15,6 ms: com o LLM falso, duas buscas seguidas terminam no mesmo passo e gravam o mesmo
+    `searched_at`, e a ordem "buscada há mais tempo primeiro" cairia na ordem do vídeo."""
+    reads = itertools.count()
+    start = datetime(2026, 12, 9, 12, 0, tzinfo=UTC)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return start + timedelta(seconds=next(reads))
+
+    monkeypatch.setattr(media_find, "datetime", Clock)
 
 
 def make_project(**extra_scenes: Any) -> str:
@@ -452,7 +470,7 @@ def test_cancel_before_the_llm_call(online, monkeypatch):
     assert not fake.calls and service.get_doc(pid).scene("scn_off").real.searched is False
 
 
-def test_refresh_starts_with_the_hints_searched_longest_ago(online, net, monkeypatch):
+def test_refresh_starts_with_the_hints_searched_longest_ago(online, net, clock, monkeypatch):
     doc = service.create_project(title="Muitas", style_id="misterios-short")
     seg = Segment(id="seg_1", text={"pt-BR": "texto"})
     scenes = [Scene(id=f"scn_{i}", segment_id="seg_1", part=i, parts=10, visual=Visual(prompt="x", seed=i),
