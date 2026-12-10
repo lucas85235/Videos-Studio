@@ -2,7 +2,7 @@
 
 - **Status:** aceita (08/12/2026). Fase 0 feita em 08/12/2026 e simplificada em 09/12/2026: o agente roda dentro
   do app, só enquanto ele está aberto (decisão 1). Fases 1 (cérebro e governador), 2 (aprendizado), 4 (criação de
-  canais), 5 (info produtos) e 6 (mais autonomia, na parte que cabe nas suas decisões) feitas em 09/12/2026. Cada fase sai num ramo próprio, a partir da anterior. As suas decisões estão no fim, junto com as que eu tomei sem você.
+  canais), 5 (info produtos) e 6 (mais autonomia, na parte que cabe nas suas decisões) feitas em 09/12/2026. Cada fase saiu num ramo próprio, a partir da anterior, e todas entraram no `develop` em 09/12/2026. As suas decisões estão no fim, junto com as que eu tomei sem você.
 - **Contexto:** o Offscreen já faz quase tudo que um canal precisa, mas só quando você pede. O que existe (radar,
   ideias, séries, produção, publicação, métricas, experimentos, lições, comentários, afiliados, rotinas) funciona como
   ferramentas soltas, e a única coisa automática é a rotina da manhã. O pedido é transformar o app num **agente
