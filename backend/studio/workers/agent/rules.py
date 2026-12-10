@@ -2,16 +2,22 @@
 
 - `manha` (a rotina da manhã terminou): fecha as previsões maduras, marca a revisão das lições aplicadas, tira
   preferências das suas decisões (fase 2), mede as metas dos canais e propõe revisar o canal sem tração (fase 4),
-  fecha as validações de produto que venceram (fase 5) e põe na fila o ciclo do dia: `mes` no dia 1, `semana` na segunda-feira e
-  `manha` nos outros dias (as retros também planejam o dia).
+  fecha as validações de produto que venceram (fase 5), pede mais autonomia quando os seus dados justificam, reavalia
+  os pedidos de agendar que esperam você num canal com a regra de publicação ligada (fase 6) e põe na fila o ciclo do
+  dia: `mes` no dia 1, `semana` na segunda-feira e `manha` nos outros dias (as retros
+  também planejam o dia).
 - `job_terminou`:
   - coleta de métricas pronta → fecha as previsões que ficaram maduras;
   - vídeo final de um **longo** pronto → sugerir Shorts e pedir para agendar;
   - sugestões de Shorts prontas → cortar as melhores (até `CUT_PER_VIDEO`) e gerar o vídeo final de cada uma;
-  - vídeo final de um **Short cortado** pronto → pedir para agendar.
+  - vídeo final de um **Short cortado** pronto → pedir para agendar;
+  - com a regra de publicação do canal ligada (fase 6), o vídeo final pronto pede antes a conferência
+    (`conferir_video`); conferência pronta → agendar, que sai sozinho se o vídeo passar na regra;
+  - envio ao YouTube de um agendamento automático que falhou → pausa a regra do canal e avisa.
 
 As ações passam pelo mesmo diário e pelo mesmo governador do cérebro: o que é nível 2 (agendar) só fica na fila de
-aprovação. Com o agente desligado nos ajustes, as regras não criam nada.
+aprovação, a não ser que a regra de publicação do canal deixe. Com o agente desligado nos ajustes, as regras não
+criam nada (a pausa da regra depois de um envio que falhou vale sempre).
 """
 
 from __future__ import annotations
@@ -108,6 +114,21 @@ def _learn(now: datetime) -> str:
         notes.extend(products.check_validations(now))
     except Exception:  # noqa: BLE001
         log.exception("agente: a conferência das validações de produto falhou")
+    try:
+        from studio.workers.agent import autonomy
+
+        notes.extend(autonomy.suggest(now))
+    except Exception:  # noqa: BLE001
+        log.exception("agente: o pedido de mais autonomia falhou")
+    try:
+        from studio.workers.agent import autonomy
+
+        retried = autonomy.retry_waiting(now)  # o envio pega o executor só se algum sair
+        if retried:
+            _notify(retried, "Pela regra de publicação do canal:")
+            notes.append(f"{len(retried)} agendamento(s) reavaliado(s) pela regra")
+    except Exception:  # noqa: BLE001
+        log.exception("agente: reavaliar os agendamentos pela regra falhou")
     return "; ".join(notes)
 
 
@@ -141,8 +162,17 @@ def _after_render(row: dict[str, Any]) -> list[dict[str, Any]]:
         done.append(journal.record("sugerir_shorts", {"project_id": row["id"]}, origin="regra",
                                    reason=f"o vídeo final do longo '{title}' ficou pronto"))
     if _ready_to_publish(row["id"]):  # já enviado ou na fila: não pede de novo
-        done.append(journal.record("agendar_publicacao", {"project_id": row["id"]}, origin="regra",
-                                   reason=f"o vídeo final {what} '{title}' ficou pronto"))
+        from studio.workers.agent import autonomy
+
+        check = None
+        if autonomy.check_first(row["id"], row.get("channel_id")):
+            check = journal.record("conferir_video", {"project_id": row["id"]}, origin="regra",
+                                   reason=f"o vídeo final {what} '{title}' ficou pronto; a publicação automática do "
+                                          "canal só agenda depois da conferência")
+            done.append(check)
+        if check is None or check["status"] in ("bloqueada", "falhou"):  # sem conferência, o pedido vai para você
+            done.append(journal.record("agendar_publicacao", {"project_id": row["id"]}, origin="regra",
+                                       reason=f"o vídeo final {what} '{title}' ficou pronto"))
     return done
 
 
@@ -175,14 +205,24 @@ def on_job_finished(event: dict[str, Any]) -> str:
 
         closed = learning.close_predictions()
         return "previsões fechadas: " + (", ".join(f"{k} {v}" for k, v in closed.items() if v) or "nenhuma")
-    if status != "done" or not project_id or kind not in ("render", "shorts_suggest"):
+    if kind == "publish_youtube" and status == "failed":
+        from studio.workers.agent import autonomy
+
+        paused = autonomy.after_publish_failed(payload.get("job_id"), project_id, str(payload.get("error") or ""))
+        return f"publicação automática pausada: {paused}" if paused else "nada a fazer"
+    if status != "done" or not project_id or kind not in ("render", "shorts_suggest", "final_check"):
         return "nada a fazer"
     if not settings.get()["active"]:
         return "agente desligado nos ajustes"
     row = _project(project_id)
     if row is None:
         return "projeto apagado"
-    done = _after_render(row) if kind == "render" else _after_suggestions(row)
+    if kind == "final_check":
+        from studio.workers.agent import autonomy
+
+        done = autonomy.after_check(project_id, submit=_submit())
+    else:
+        done = _after_render(row) if kind == "render" else _after_suggestions(row)
     if not done:
         return "nada a fazer"
     _notify(done, f"{row['title']}:")

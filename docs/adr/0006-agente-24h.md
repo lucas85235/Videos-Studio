@@ -2,7 +2,7 @@
 
 - **Status:** aceita (08/12/2026). Fase 0 feita em 08/12/2026 e simplificada em 09/12/2026: o agente roda dentro
   do app, só enquanto ele está aberto (decisão 1). Fases 1 (cérebro e governador), 2 (aprendizado), 4 (criação de
-  canais) e 5 (info produtos) feitas em 09/12/2026. Cada fase sai num ramo próprio, a partir da anterior. As suas decisões estão no fim, junto com as que eu tomei sem você.
+  canais), 5 (info produtos) e 6 (mais autonomia, na parte que cabe nas suas decisões) feitas em 09/12/2026. Cada fase sai num ramo próprio, a partir da anterior. As suas decisões estão no fim, junto com as que eu tomei sem você.
 - **Contexto:** o Offscreen já faz quase tudo que um canal precisa, mas só quando você pede. O que existe (radar,
   ideias, séries, produção, publicação, métricas, experimentos, lições, comentários, afiliados, rotinas) funciona como
   ferramentas soltas, e a única coisa automática é a rotina da manhã. O pedido é transformar o app num **agente
@@ -312,7 +312,7 @@ Regras duras no governador:
 | **3. Celular** | Adiada (Decisão sua 3): por enquanto, só no app. | — |
 | **4. Criação de canais** | Proposta de canal a partir do radar, montagem no app, critério de parada. **Feita em 09/12/2026.** | ~1–2 semanas |
 | **5. Info produtos** | Produto, validação, página, divulgação, vendas pela API, retro de dinheiro. **Feita em 09/12/2026** (vendas por CSV até você escolher a plataforma). | ~3 semanas |
-| **6. Mais autonomia** | Publicação automática dentro de regras por canal, servidor MCP para conversar com o agente pelo Claude, e-mail para lista. | contínuo |
+| **6. Mais autonomia** | Publicação automática dentro de regras por canal, servidor MCP para conversar com o agente pelo Claude, e-mail para lista. **Feita em 09/12/2026** a parte de autonomia (regra de publicação por canal, desligada até você ligar, e o pedido de mais autonomia com dados); MCP e e-mail ficaram no BACKLOG (decisão 34). | contínuo |
 
 Cada fase é um ramo próprio, com testes e o padrão das outras ADRs: fundação primeiro, blocos depois.
 
@@ -527,11 +527,71 @@ Mais decisões que tomei sem você (fase 5):
 27. **Ajuste na fase 4:** a regra dura da proposta de canal passou a olhar só o que vira texto público (nomes,
     promessa e ideias). Riscos e plano são notas internas e podem citar a regra.
 
+### Fase 6: como ficou (09/12/2026)
+
+- **Regra de publicação por canal** (`workers/agent/autonomy.py`, `AppSetting["agent_settings"]["publish_rules"]`):
+  desligada em todos os canais. Ligada, o governador agenda sozinho, com aviso na conversa, o vídeo que passa nela.
+  O que não passa espera você, e o cartão de aprovação diz por quê. O agendamento segue o mesmo caminho do botão
+  Agendar: próximo horário livre do canal, cota de envios, conferência e rótulo de IA.
+- **Conferência antes:** com a regra ligada, o vídeo final pronto vira `conferir_video` (nível 1, produção), que roda
+  a mesma conferência da tela, com o verificador de novidade. Conferência pronta → agendar. Um pedido de agendar
+  que já esperava você é reavaliado nessa hora (`journal.regovern`).
+- **Toda manhã**, os pedidos de agendar que esperam você num canal com a regra ligada voltam ao governador
+  (`autonomy.retry_waiting`): o que passou do limite do dia sai no dia seguinte, com aviso. Um vídeo que você recusou
+  agendar nunca sai sozinho.
+- **Pausa sozinha:** se o envio de um agendamento automático falha, a regra do canal fica pausada, com o motivo, e o
+  agente avisa na conversa. Você liga de novo em Ajustes.
+- **Pedido de mais autonomia** (rotina da manhã, sem LLM): a sequência das suas aprovações sem mudança, por canal,
+  vira `liberar_autonomia`. O pedido espera você: é da categoria nova "Pedir mais autonomia", com piso "Pede
+  aprovação".
+  - Com 10 agendamentos seguidos, ele pede para ligar a publicação automática do canal, com os formatos que você
+    aprovou e 1 por dia (em Editar dá para mudar).
+  - Com 20 ações seguidas numa categoria que você deixou em "Pede aprovação", pede "Faz e avisa" naquele canal.
+- **No cérebro:** cada canal mostra a regra ("publicacao_automatica") e, com ela ligada, se cada vídeo pronto já
+  foi conferido. O cérebro pede a conferência antes de agendar e não repete o pedido de autonomia da manhã.
+- **Tela:** em Agente → Ajustes, a seção "Publicação automática por canal" tem:
+  - ligar e desligar, os formatos, o limite por dia e "aceitar avisos";
+  - a pausa com o motivo e o botão "Ligar de novo";
+  - a sua sequência de aprovações;
+  - o que foi liberado só naquele canal, com "Voltar ao geral".
+
+Mais decisões que tomei sem você (fase 6):
+
+28. **A publicação automática é uma regra de cada canal, desligada até você ligar** em Ajustes ou aprovar o pedido
+    do agente. Assim fica valendo a sua decisão 2 ("nada sem aprovação no começo"): o piso da categoria Publicação
+    continua "Pede aprovação", e a regra é a única porta.
+29. **O que a regra exige**, além das travas do botão Agendar:
+    - a conferência do vídeo final feita neste vídeo, sem erro e sem "parecido com vídeo recente do canal";
+    - nenhum aviso da conferência, a não ser que você marque "aceitar avisos";
+    - o formato liberado (Shorts, por padrão) e no máximo N agendamentos sozinho por dia (1, por padrão);
+    - o canal sem pausa e nenhum provedor só de prévia;
+    - o rótulo de IA: estilo que pede para nunca declarar, com imagem realista ou vídeo de IA, sempre espera você;
+    - um vídeo que você recusou agendar sempre espera você (o pedido novo diz quando você recusou).
+30. **Com a regra ligada, o agente roda a conferência sozinho** (nível 1): ela não publica nada e é o que a regra
+    exige. E toda manhã ele leva de novo ao governador, do mais velho para o mais novo, os pedidos de agendar que
+    esperam você nesse canal, inclusive os de antes de você ligar a regra: o que passa (o limite do dia virou, por
+    exemplo) sai sozinho, com aviso; o resto continua esperando, com o motivo do dia.
+31. **Envio que falhou pausa a regra do canal**, com o motivo na conversa e em Ajustes. A regra só volta quando você
+    liga.
+32. **Os números do pedido:**
+    - 10 agendamentos seguidos aprovados sem mudança, para a publicação;
+    - 20 ações seguidas, para uma categoria.
+    Contam os últimos 120 dias, da decisão mais recente para trás, até a primeira edição ou recusa. Se você recusou,
+    ou aprovou e depois desfez, o mesmo pedido espera 30 dias. O que você libera por um pedido vale só naquele canal.
+33. **Nunca entram no pedido** as categorias com piso: respostas a comentários, estratégia, canais novos, produtos e
+    dinheiro. Deixe "Pedir mais autonomia" em "Não faz" para ele parar de pedir.
+34. **Servidor MCP e e-mail para a lista ficaram no BACKLOG.** O MCP serve para conversar com o agente fora do app,
+    e a sua decisão 3 diz "só no app, por enquanto". Mandar e-mail precisa de uma ferramenta de e-mail sua (conta e
+    chave), que o agente nunca cria. Também ficaram no BACKLOG as respostas automáticas a comentários por regra; hoje
+    elas esperam você.
+
 ## Riscos e limites
 
 1. **Política do YouTube** (conteúdo inautêntico e produzido em massa, README §2.2 item 8). Publicar em volume sem
    revisão é o caminho mais rápido para perder a monetização do **canal inteiro**. Publicar começa no nível 2, e a
-   conferência final continua obrigatória.
+   conferência final continua obrigatória. Desde a fase 6, a regra de publicação de um canal (desligada até você
+   ligar) só agenda sozinho o vídeo com a conferência limpa, sem "parecido com vídeo recente do canal", até o limite
+   do dia (1 por padrão); o resto espera você.
 2. **Só com o app aberto:**
    - o que já está agendado no YouTube sai mesmo com o app fechado;
    - o que **não** sai: produção, respostas e o próprio agente. Ao abrir, ele retoma o que ficou para trás.
@@ -551,7 +611,8 @@ Respondidas em 08/12/2026:
 1. **Onde o agente roda:** **no notebook**, custo zero, nada de servidor na nuvem por enquanto. Em 09/12/2026 você
    ajustou: só com o app aberto, sem processo no Windows (decisão 1).
 2. **Quanto ele publica sozinho no começo:** **nada sem aprovação.** Ele prepara tudo e pede aprovação. A autonomia
-   sobe por canal e por categoria quando você liberar (decisão 4).
+   sobe por canal e por categoria quando você liberar (decisão 4). Desde a fase 6, a publicação automática é uma regra
+   de cada canal, desligada até você ligar (decisões 28 a 31).
 3. **Falar com ele fora do app:** **só no app, por enquanto.** A fase 3 (celular) sai da sequência.
    - A página Agente roda no navegador do notebook.
    - O app só atende em `127.0.0.1`. Abrir pelo celular exigiria expor o servidor na rede local com login, e isso fica

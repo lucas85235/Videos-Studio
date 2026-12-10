@@ -367,6 +367,37 @@ export type AgentSettingsInfo = {
   categories: { id: string; label: string; mode: AgentMode | ''; floor: AgentMode | '' }[];
 };
 
+/** Fase 6: a regra de publicação automática de um canal (desligada por padrão). */
+export type PublishFormat = 'short' | 'long';
+
+export type PublishRule = {
+  ligada: boolean;
+  formatos: PublishFormat[];
+  por_dia: number;
+  aceitar_avisos: boolean;
+  desde: string;
+  origem: string;
+  pausada: string;
+};
+
+export type ChannelAutonomy = {
+  channel_id: string;
+  channel_name: string;
+  canal_pausado: boolean;
+  regra: PublishRule;
+  hoje: number;
+  agendar_seguidas: number;
+  categorias: { categoria: string; label: string; seguidas: number; total: number }[];
+  liberado: { categoria: string; label: string; modo: AgentMode; modo_label: string }[];
+};
+
+export type AutonomyOverview = {
+  canais: ChannelAutonomy[];
+  formatos: Record<PublishFormat, string>;
+  por_dia_max: number;
+  limiares: { agendar: number; categoria: number; espera_dias: number };
+};
+
 export type AgentCatalogItem = {
   name: string;
   label: string;
@@ -383,6 +414,7 @@ export const AGENT_MESSAGES_KEY = ['agent', 'messages'] as const;
 export const AGENT_ACTIONS_KEY = ['agent', 'actions'] as const;
 export const AGENT_RUNS_KEY = ['agent', 'runs'] as const;
 export const AGENT_SETTINGS_KEY = ['agent', 'settings'] as const;
+export const AGENT_AUTONOMY_KEY = ['agent', 'autonomy'] as const;
 export const AGENT_CATALOG_KEY = ['agent', 'catalog'] as const;
 export const AGENT_MEMORY_KEY = ['agent', 'memory'] as const;
 export const AGENT_LEARNING_KEY = ['agent', 'learning'] as const;
@@ -416,6 +448,9 @@ export const agentApi = {
   saveSettings: (changes: Partial<AgentSettingsValues>) => api.put<AgentSettingsInfo>('/api/agent/settings', changes),
   setMode: (category: string, mode: AgentMode | null, channelId?: string | null) =>
     api.put<AgentSettingsInfo>('/api/agent/settings/mode', { category, mode, channel_id: channelId || null }),
+  autonomy: () => api.get<AutonomyOverview>('/api/agent/autonomy'),
+  setPublishRule: (channelId: string, changes: Partial<Pick<PublishRule, 'ligada' | 'formatos' | 'por_dia' | 'aceitar_avisos'>>) =>
+    api.put<AutonomyOverview>(`/api/agent/autonomy/publish/${encodeURIComponent(channelId)}`, changes),
   catalog: () => api.get<AgentCatalogItem[]>('/api/agent/catalog'),
   memory: () => api.get<AgentMemory[]>('/api/agent/memory'),
   teach: (text: string, kind: AgentMemoryKind = 'preferencia', channelId?: string | null) =>

@@ -92,6 +92,14 @@ const ApprovalCard: React.FC<{ a: AgentAction }> = ({ a }) => {
       {a.kind === 'revisar_canal' ? (
         <p className="text-xs text-subtle">Em Editar, troque a decisão para pivotar (com o novo_nicho) ou continuar (mais 30 dias).</p>
       ) : null}
+      {a.kind === 'liberar_autonomia' ? (
+        <p className="text-xs text-subtle">
+          {a.args.categoria === 'publicacao'
+            ? 'Em Editar: formatos (short, long), por_dia (1 a 10) e aceitar_avisos (true ou false). '
+            : ''}
+          Você desfaz em Agente → Ajustes quando quiser.
+        </p>
+      ) : null}
       {a.reason ? <p className="text-sm text-muted">{a.reason}</p> : null}
       {a.decision_note && a.decision_note !== 'espera a sua aprovação' ? <p className="text-xs text-amber-300">{a.decision_note}</p> : null}
       {editing ? (

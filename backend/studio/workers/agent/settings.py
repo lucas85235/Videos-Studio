@@ -11,6 +11,9 @@ aprovação) e uma categoria. O modo de uma categoria diz o que o governador faz
 Sem ajuste seu, o modo sai do nível da ação (0 → livre, 1 → avisar, 2 → aprovar). O ajuste de um canal vale por
 cima do geral. O orçamento segura o uso do plano do Claude (ciclos do cérebro por dia), a produção (projetos novos
 por dia), o dinheiro (teto diário em US$ para provedores pagos, padrão 0) e a cota do YouTube (fração do dia).
+
+Fase 6: a regra de publicação de cada canal (`publish_rules`, desligada por padrão) deixa o agente agendar sozinho o
+vídeo que passa nela; quem confere é `autonomy.publish_check`. O piso da categoria "publicacao" continua "aprovar".
 """
 
 from __future__ import annotations
@@ -44,11 +47,12 @@ CATEGORIES: dict[str, str] = {
     "canais": "Canais novos",
     "produtos": "Info produtos e funil",
     "dinheiro": "Afiliados e receita",
+    "autonomia": "Pedir mais autonomia (com os seus dados)",
 }
 
 # Do mais solto ao mais preso. O piso de uma categoria é o modo mais solto que ela aceita: o que é público, mexe com
-# dinheiro ou muda a estratégia sempre pede a sua aprovação (Decisão sua 2: nada sai sem aprovação no começo). A
-# fase 6 abre a publicação automática por regras do canal, não por este ajuste.
+# dinheiro ou muda a estratégia sempre pede a sua aprovação (Decisão sua 2: nada sai sem aprovação no começo), e o
+# pedido de mais autonomia também. A fase 6 abre a publicação automática pela regra de cada canal, não por este ajuste.
 ORDER = ("livre", "avisar", "aprovar", "desligado")
 FLOOR: dict[str, str] = {
     "publicacao": "aprovar",
@@ -57,7 +61,14 @@ FLOOR: dict[str, str] = {
     "canais": "aprovar",
     "produtos": "aprovar",
     "dinheiro": "aprovar",
+    "autonomia": "aprovar",
 }
+
+# Regra de publicação automática por canal (fase 6).
+PUBLISH_FORMATS: dict[str, str] = {"short": "Shorts", "long": "Longos"}
+PER_DAY_MAX = 10
+RULE_DEFAULT: dict[str, Any] = {"ligada": False, "formatos": ["short"], "por_dia": 1, "aceitar_avisos": False,
+                                "desde": "", "origem": "", "pausada": ""}
 
 LIMITS: dict[str, tuple[float, float]] = {
     "cycles_per_day": (0, 200),
@@ -76,6 +87,7 @@ DEFAULTS: dict[str, Any] = {
     "paid_usd_per_day": 0.0,  # 0 = só provedores grátis, como o resto do app (README §15)
     "youtube_quota_share": 0.8,  # o agente não passa desta fração da cota diária do YouTube sem pedir
     "explore_share": 0.2,  # fase 2: fração da produção da semana que testa coisas novas
+    "publish_rules": {},  # fase 6: {channel_id: regra de publicação automática} (ver RULE_DEFAULT)
 }
 
 _lock = threading.Lock()
@@ -111,6 +123,25 @@ def _check_modes(modes: Any, where: str) -> dict[str, str]:
     return out
 
 
+def clean_rule(raw: Any, where: str = "regra de publicação") -> dict[str, Any]:
+    """A regra de publicação de um canal, conferida (formatos, limite por dia) e com as chaves de sempre."""
+    if not isinstance(raw, dict):
+        raise SettingsError(f"{where}: esperado um objeto")
+    formats = raw.get("formatos", RULE_DEFAULT["formatos"])
+    if not isinstance(formats, list) or not formats or any(f not in PUBLISH_FORMATS for f in formats):
+        raise SettingsError(f"{where}: escolha os formatos entre {', '.join(PUBLISH_FORMATS)}")
+    try:
+        per_day = int(raw.get("por_dia", RULE_DEFAULT["por_dia"]))
+    except (TypeError, ValueError) as exc:
+        raise SettingsError(f"{where}: o limite por dia precisa ser um número") from exc
+    if not 1 <= per_day <= PER_DAY_MAX:
+        raise SettingsError(f"{where}: o limite por dia vai de 1 a {PER_DAY_MAX}")
+    return {"ligada": bool(raw.get("ligada")), "formatos": [f for f in PUBLISH_FORMATS if f in formats],
+            "por_dia": per_day, "aceitar_avisos": bool(raw.get("aceitar_avisos")),
+            "desde": str(raw.get("desde") or "")[:40], "origem": str(raw.get("origem") or "")[:300],
+            "pausada": str(raw.get("pausada") or "")[:500]}
+
+
 def update(changes: dict[str, Any]) -> dict[str, Any]:
     """Grava as mudanças (só as chaves conhecidas, conferidas). Devolve os ajustes completos."""
     clean: dict[str, Any] = {}
@@ -119,6 +150,10 @@ def update(changes: dict[str, Any]) -> dict[str, Any]:
             raise SettingsError(f"ajuste desconhecido '{key}'")
         if key == "active":
             clean[key] = bool(value)
+        elif key == "publish_rules":
+            if not isinstance(value, dict):
+                raise SettingsError("regras de publicação: esperado um mapa canal → regra")
+            clean[key] = {str(cid): clean_rule(raw, f"regra de publicação do canal {cid}") for cid, raw in value.items()}
         elif key == "autonomy":
             clean[key] = _check_modes(value, "autonomia")
         elif key == "channel_autonomy":

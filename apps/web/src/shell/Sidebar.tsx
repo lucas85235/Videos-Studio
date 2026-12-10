@@ -117,7 +117,7 @@ const GroupTitle: React.FC<{ children: React.ReactNode; collapsed: boolean; id: 
       {children}
     </h2>
   ) : (
-    <h2 id={id} className="mb-1 px-2.5 font-sans text-xs font-semibold uppercase tracking-[0.08em] text-subtle">
+    <h2 id={id} className="mb-1 px-2.5 font-sans text-xs font-semibold uppercase tracking-[0.08em] text-subtle [@media(max-height:940px)]:mb-0.5">
       {children}
     </h2>
   );
@@ -237,7 +237,8 @@ export const Sidebar: React.FC<{
   );
 
   const creating = pathname === '/novo';
-  const gap = collapsed ? 'mb-4 [@media(max-height:800px)]:mb-2' : 'mb-4';
+  // Tela baixa (900 px, notebook): espaços menores para todas as telas e as Configurações caberem sem rolar.
+  const gap = collapsed ? 'mb-4 [@media(max-height:800px)]:mb-2' : 'mb-4 [@media(max-height:940px)]:mb-2';
 
   return (
     <div className="flex h-full flex-col border-r border-line bg-panel">
@@ -283,7 +284,7 @@ export const Sidebar: React.FC<{
       </div>
 
       {/* py-1: o contorno de foco (2 px + 2 px de afastamento) não é cortado no topo/fundo. Recolhida, sem rolagem: as dicas saem à direita. */}
-      <nav aria-label="Principal" className={`mt-4 flex min-h-0 flex-1 flex-col py-1 ${collapsed ? 'px-2' : 'overflow-y-auto px-3'}`}>
+      <nav aria-label="Principal" className={`mt-4 flex min-h-0 flex-1 flex-col py-1 ${collapsed ? 'px-2' : 'overflow-y-auto px-3 [@media(max-height:940px)]:mt-2'}`}>
         {advanced ? null : (
           <section aria-label="Telas" className={gap}>
             <ul className="flex flex-col gap-0.5">
@@ -335,7 +336,7 @@ export const Sidebar: React.FC<{
             </section>
           </>
         ) : null}
-        <ul className={`mt-auto flex flex-col gap-0.5 pt-4 ${collapsed ? '[@media(max-height:800px)]:pt-1' : ''}`}>
+        <ul className={`mt-auto flex flex-col gap-0.5 pt-4 ${collapsed ? '[@media(max-height:800px)]:pt-1' : '[@media(max-height:940px)]:pt-1'}`}>
           {advancedSwitch}
           {renderItem(SETTINGS)}
         </ul>

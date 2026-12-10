@@ -8,7 +8,8 @@
 4. grava a previsão numérica, quando veio uma (a fase 2 fecha com o resultado medido).
 
 `approve`, `reject` e `edit` são as suas decisões. Cada uma vira um sinal (`AgentFeedback`) para o agente aprender
-com você (ADR 0006, decisão 6).
+com você (ADR 0006, decisão 6). `regovern` pergunta de novo ao governador sobre o que espera você (fase 6: a
+conferência terminou e a regra de publicação do canal deixa agendar sozinho).
 """
 
 from __future__ import annotations
@@ -339,6 +340,28 @@ def approve(action_id: str, *, args: dict[str, Any] | None = None, reason: str =
         else:
             _feedback(s, row, "aprovou", before=before, reason=reason)
     return execute(action_id, decided_by="voce", submit=submit, now=now)
+
+
+def regovern(action_id: str, *, submit: Any = None, now: datetime | None = None) -> dict[str, Any]:
+    """Pergunta de novo ao governador sobre uma proposta que espera você (ex.: a conferência do vídeo terminou e a
+    regra de publicação do canal está ligada). Se agora ela sai sozinha, é executada; senão continua esperando você,
+    com o motivo novo. Não vira sinal seu: quem decidiu foi a regra."""
+    now = now or datetime.now(UTC)
+    with session_scope() as s:
+        row = _proposal(s, action_id)
+        kind, raw = row.kind, dict(row.args or {})
+    spec = catalog.get(kind)
+    args = spec.parse(raw)
+    decision = governor.decide(spec, args, channel_id=catalog.channel_of(args), now=now)
+    with session_scope() as s:
+        row = s.get(AgentAction, action_id)
+        assert row is not None
+        row.decision_note = decision.note
+        out = action_dict(row)
+    if decision.status == governor.EXECUTE:
+        out = execute(action_id, decided_by="agente", submit=submit, now=now)
+        out["mode"] = decision.mode
+    return out
 
 
 def reject(action_id: str, *, reason: str = "", now: datetime | None = None) -> dict[str, Any]:

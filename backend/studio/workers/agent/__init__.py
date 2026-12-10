@@ -13,4 +13,6 @@ Ele roda dentro do app, enquanto o app está aberto, sem processo à parte no Wi
   as metas e o critério de parada (`channels`).
 - Fase 5, os info produtos: sinais de demanda, hipótese, validação, peças de venda, lançamento e vendas por CSV
   (`products`, jobs `product_proposal` e `product_assets`).
+- Fase 6, mais autonomia: a regra de publicação de cada canal, a conferência antes de agendar, a pausa depois de um
+  envio que falhou e o pedido de mais autonomia com os seus dados (`autonomy`).
 """

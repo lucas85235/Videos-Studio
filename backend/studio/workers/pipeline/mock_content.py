@@ -609,7 +609,8 @@ def mock_agent_cycle(ctx: dict[str, Any]) -> dict[str, Any]:
     - mensagem com "lembre" ou "nunca": anota a preferência;
     - canal abaixo do estoque mínimo: roda a série (ou transforma a melhor ideia aprovada em projeto);
     - longo pronto sem sugestão de Shorts: sugere; com sugestões ainda não cortadas: corta a primeira;
-    - vídeo final pronto: pede para agendar;
+    - vídeo final pronto: pede para agendar (no canal com a publicação automática ligada, sem a conferência do vídeo
+      final ainda, pede a conferência antes);
     - ideia nova sem nota: dá nota 6;
     - retro (semana ou mês): mantém as lições com a revisão vencida e guarda a estratégia de cada canal;
     - cada ação cita as memórias ativas do contexto (o "Por quê?" do diário).
@@ -667,7 +668,11 @@ def mock_agent_cycle(ctx: dict[str, Any]) -> dict[str, Any]:
             add(_agent_item("cortar_short", "Short sugerido ainda não cortado", project_id=item["project_id"],
                             indice=int(item.get("cortados") or 0)))
         for item in (canal.get("prontos_para_agendar") or [])[:2]:
-            add(_agent_item("agendar_publicacao", "vídeo final pronto", project_id=item["project_id"]))
+            if item.get("conferido") is False:  # publicação automática ligada: a conferência vem antes
+                add(_agent_item("conferir_video", "vídeo final pronto, ainda sem conferência",
+                                project_id=item["project_id"]))
+            else:
+                add(_agent_item("agendar_publicacao", "vídeo final pronto", project_id=item["project_id"]))
         for ideia in (canal.get("ideias_novas") or [])[:2]:
             if ideia.get("nota") is None:
                 add(_agent_item("dar_nota", "ideia nova sem nota", idea_id=ideia["id"], nota=6))

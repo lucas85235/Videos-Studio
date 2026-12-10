@@ -46,6 +46,8 @@ A página **Agente** (primeiro item da barra) tem estas abas:
 
   Preço, página, lançamento e descarte sempre esperam você. A garantia é de 7 dias e não há promessa de ganho, depoimento ou escassez inventados.
 - **Ajustes**: ligar e desligar, o modo de cada categoria (faz sem perguntar, faz e avisa, pede aprovação ou não faz), os tetos do dia (ciclos, projetos novos, gasto em provedores pagos, cota do YouTube) e a lista do que ele sabe fazer.
+  - **Publicação automática por canal**: desligada até você ligar. Ligada, o agente roda a conferência do vídeo final e agenda sozinho só o vídeo limpo, no formato liberado e até o limite do dia; o resto espera você, com o motivo (o que passou do limite sai na manhã seguinte, e um vídeo que você recusou agendar sempre espera você). Um envio que falha pausa a regra, e "Ligar de novo" religa.
+  - Quando você aprova vários pedidos seguidos sem mudar nada, o agente pede mais autonomia. O pedido aparece em **Aprovações**, e o que foi liberado num canal aparece aqui, com "Voltar ao geral".
 
 Toda manhã ele confere as previsões que venceram, relê as suas decisões (com 3 recusas ou edições iguais, vira preferência) e marca as lições para revisar. Na segunda-feira o ciclo da manhã é a retro da semana; no dia 1, a do mês. O que você ensinou entra também nos próximos roteiros.
 

@@ -1,6 +1,6 @@
 """Rotas do agente (ADR 0006): resumo, eventos, conversa, aprovações, diário, ciclos, ajustes, catálogo e o
-aprendizado (memória, placar das previsões, lições a revisar e os seus sinais), os canais novos (propostas e metas) e
-os info produtos (hipótese, validação, peças de venda e vendas)."""
+aprendizado (memória, placar das previsões, lições a revisar e os seus sinais), os canais novos (propostas e metas),
+os info produtos (hipótese, validação, peças de venda e vendas) e a autonomia por canal (regra de publicação)."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from studio.workers.agent import (
+    autonomy,
     brain,
     catalog,
     channels,
@@ -189,6 +190,33 @@ def put_category_mode(body: ModeBody) -> dict[str, Any]:
 @router.get("/catalog")
 def get_catalog() -> list[dict[str, Any]]:
     return catalog.describe()
+
+
+# Mais autonomia (fase 6) -------------------------------------------------------------------------------------------
+
+
+class PublishRuleBody(BaseModel):
+    ligada: bool | None = None
+    formatos: list[str] | None = Field(default=None, max_length=2)
+    por_dia: int | None = None
+    aceitar_avisos: bool | None = None
+
+
+@router.get("/autonomy")
+def get_autonomy() -> dict[str, Any]:
+    """A regra de publicação de cada canal, o que ele agendou sozinho hoje, as suas sequências e o que foi liberado."""
+    return autonomy.overview()
+
+
+@router.put("/autonomy/publish/{channel_id}")
+def put_publish_rule(channel_id: str, body: PublishRuleBody) -> dict[str, Any]:
+    try:
+        autonomy.set_publish_rule(channel_id, **body.model_dump())
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except settings.SettingsError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return autonomy.overview()
 
 
 # Aprendizado (fase 2) ----------------------------------------------------------------------------------------------

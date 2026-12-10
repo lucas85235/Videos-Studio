@@ -29,6 +29,29 @@ for (const { caminho, titulo } of PAGINAS) {
   });
 }
 
+// Página Agente: cada aba abre pelo endereço, marcada, sem erro na tela nem no console.
+const ABAS_DO_AGENTE = [
+  { aba: 'conversa', rotulo: 'Conversa' },
+  { aba: 'aprovacoes', rotulo: 'Aprovações' },
+  { aba: 'diario', rotulo: 'Diário' },
+  { aba: 'aprendizado', rotulo: 'Aprendizado' },
+  { aba: 'canais', rotulo: 'Canais novos' },
+  { aba: 'produtos', rotulo: 'Produtos' },
+  { aba: 'ajustes', rotulo: 'Ajustes' },
+];
+
+for (const { aba, rotulo } of ABAS_DO_AGENTE) {
+  test(`a aba ${rotulo} da página Agente abre sem erro`, async ({ page }) => {
+    await page.goto(`/agente?aba=${aba}`);
+    await expect(tituloDaPagina(page)).toHaveText('Agente');
+    await expect(page).toHaveTitle(/Agente · Offscreen/);
+    // O rótulo de Aprovações pode levar o número de pendências ao lado.
+    await expect(page.getByRole('tab', { name: new RegExp(`^${rotulo}`), selected: true })).toBeVisible();
+    await esperarApiQuieta(page);
+    await expect(page.getByText(/Não foi possível/)).toHaveCount(0);
+  });
+}
+
 test('a barra lateral navega entre as páginas', async ({ page }) => {
   await page.goto('/');
   await expect(tituloDaPagina(page)).toHaveText('Projetos');
