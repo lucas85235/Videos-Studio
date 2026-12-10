@@ -408,7 +408,9 @@ def generate(proposal_id: str, *, job_id: str | None = None, now: datetime | Non
             usage_of=lambda r: (r.usage.units, r.usage.unit_name, r.usage.cost_usd), job_id=job_id)
         out = ProposalOut.model_validate(result.data if isinstance(result.data, dict) else {})
         fixed = _fix(out, evidence)
-        if (broken := governor.hard_rule(fixed)) or (broken := blocked_niche(fixed["nicho"])):
+        public = {"nomes": fixed["nomes"], "promessa": fixed["promessa"],
+                  "ideias": [{"titulo": i["titulo"], "angulo": i["angulo"]} for i in fixed["ideias"]]}
+        if (broken := governor.hard_rule(public)) or (broken := blocked_niche(fixed["nicho"])):
             raise ChannelError(f"a proposta quebrou uma regra dura ({broken})")
     except Exception as exc:  # noqa: BLE001 - a falha fica na proposta e na conversa
         detail = exc.errors()[0]["msg"] if isinstance(exc, ValidationError) else str(exc)

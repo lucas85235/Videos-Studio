@@ -47,7 +47,7 @@ _AUTH_TTL_S = 300.0
 # sugestões de mídia real; notícias, datas e tendências da pesquisa de vídeos do canal). As outras rodam sem nenhuma
 # ferramenta.
 WEB_TASKS = frozenset({"factcheck", "media_find", "video_ideas"})
-AGENT_TASKS = {"agent_cycle", "channel_proposal"}  # VS_AGENT_MODEL escolhe o modelo destas tarefas (padrão: VS_CLAUDE_MODEL)
+AGENT_TASKS = {"agent_cycle", "channel_proposal", "product_proposal", "product_assets"}  # VS_AGENT_MODEL escolhe o modelo destas tarefas (padrão: VS_CLAUDE_MODEL)
 WEB_TIMEOUT_S = 1800  # a busca e a leitura das páginas levam bem mais que a escrita
 # Visão da referência (ADR 0004 §3.2): o Claude lê as tiras de quadros copiadas na pasta de trabalho, e só elas.
 VISION_TASK = "vision_classify"

@@ -238,6 +238,104 @@ export type AgentGoal = {
   checked_at: string | null;
 };
 
+export type ProductStatus = 'gerando' | 'hipotese' | 'validando' | 'produzindo' | 'pronto' | 'a_venda' | 'pausado' | 'descartado' | 'falhou';
+
+export type ProductStats = {
+  vendas: number;
+  receita: number;
+  reembolsos: number;
+  reembolso_pct: number | null;
+  pendentes: number;
+  por_origem: { source: string; video: string | null; vendas: number; receita: number; views: number | null; conversao_pct: number | null }[];
+};
+
+export type ProductSignals = {
+  perguntas: { tema: string; vezes: number; exemplos: string[]; videos: string[] }[];
+  perguntas_lidas: number;
+  retencao: { titulo: string; retencao_pct: number | null; views: number | null }[];
+  ideias: { titulo: string; nota: number }[];
+};
+
+export type ProductAsset = {
+  id: string;
+  product_id: string;
+  kind: 'pagina' | 'email' | 'divulgacao' | 'conteudo';
+  kind_label: string;
+  title: string;
+  body: string;
+  /** O texto com o link do checkout no lugar de {{link}}. */
+  filled?: string;
+  data: Record<string, unknown>;
+  status: 'rascunho' | 'aprovado' | 'descartado';
+  order: number;
+  created_at: string | null;
+  approved_at: string | null;
+};
+
+export type ProductLaunch = {
+  id: string;
+  product_id: string;
+  kind: 'validacao' | 'lancamento';
+  status: 'ativo' | 'passou' | 'nao_passou' | 'encerrado';
+  goal: number;
+  signups: number;
+  clicks: number;
+  idea_id: string | null;
+  starts_at: string | null;
+  ends_at: string | null;
+  reported_at: string | null;
+  closed_at: string | null;
+  note: string;
+};
+
+export type ProductHypothesis = {
+  nome: string;
+  publico: string;
+  dor: string;
+  promessa: string;
+  formato: string;
+  preco_brl: number;
+  por_que: string;
+  conteudo: { titulo: string; entrega: string }[];
+  validacao: { formato: string; titulo_video: string; chamada: string; meta_inscritos: number; dias: number };
+  riscos: string[];
+  perguntas: { pergunta: string; resposta: string }[];
+};
+
+/** Info produto (fase 5): hipótese, validação, peças de venda e vendas. */
+export type InfoProduct = {
+  id: string;
+  channel_id: string | null;
+  name: string;
+  theme: string;
+  note: string;
+  status: ProductStatus;
+  status_label: string;
+  format: string;
+  format_label: string;
+  price_brl: number | null;
+  price_label: string;
+  guarantee_days: number;
+  data: Partial<ProductHypothesis>;
+  evidence: Partial<ProductSignals>;
+  platform: string;
+  checkout_url: string;
+  waitlist_url: string;
+  job_id: string | null;
+  error: string | null;
+  reason: string;
+  created_at: string | null;
+  decided_at: string | null;
+  /** A ação do agente sobre o produto que espera você, se houver. */
+  waiting: { id: string; kind: string; label: string; args: Record<string, unknown>; reason: string } | null;
+  stats?: ProductStats;
+  assets?: ProductAsset[];
+  launches?: ProductLaunch[];
+  links?: { youtube_id: string; title: string; url: string | null }[];
+};
+
+export type SalesImport = { novas: number; atualizadas: number; ignoradas: number; colunas: string[]; stats: ProductStats };
+
 export type AgentMessage = {
   id: string;
   role: 'voce' | 'agente';
@@ -290,6 +388,11 @@ export const AGENT_MEMORY_KEY = ['agent', 'memory'] as const;
 export const AGENT_LEARNING_KEY = ['agent', 'learning'] as const;
 export const AGENT_PROPOSALS_KEY = ['agent', 'proposals'] as const;
 export const AGENT_GOALS_KEY = ['agent', 'goals'] as const;
+export const AGENT_PRODUCTS_KEY = ['agent', 'products'] as const;
+
+/** A página de vendas em HTML (prévia num iframe sem script, ou o arquivo para baixar). */
+export const productPageUrl = (assetId: string, download = false) =>
+  `/api/agent/products/assets/${encodeURIComponent(assetId)}/page.html${download ? '?download=1' : ''}`;
 
 export const agentApi = {
   status: () => api.get<AgentStatus>('/api/agent/status'),
@@ -328,4 +431,18 @@ export const agentApi = {
   assembleProposal: (id: string, name: string) => api.post<AgentAction>(`/api/agent/proposals/${id}/assemble`, { name }),
   rejectProposal: (id: string, reason = '') => api.post<AgentAction>(`/api/agent/proposals/${id}/reject`, { reason }),
   goals: () => api.get<AgentGoal[]>('/api/agent/goals'),
+  products: () => api.get<InfoProduct[]>('/api/agent/products'),
+  product: (id: string) => api.get<InfoProduct>(`/api/agent/products/${encodeURIComponent(id)}`),
+  productSignals: (channelId: string) => api.get<ProductSignals>(`/api/agent/products/signals?channel_id=${encodeURIComponent(channelId)}`),
+  startProduct: (channel_id: string, theme = '', note = '') => api.post<InfoProduct>('/api/agent/products', { channel_id, theme, note }),
+  setProductPlatform: (id: string, body: { platform?: string; checkout_url?: string; waitlist_url?: string }) =>
+    api.post<InfoProduct>(`/api/agent/products/${encodeURIComponent(id)}/platform`, body),
+  recordLaunch: (id: string, body: { signups?: number; clicks?: number }) =>
+    api.post<ProductLaunch>(`/api/agent/products/launches/${encodeURIComponent(id)}/result`, body),
+  editAsset: (id: string, body: { title?: string; body?: string; data?: Record<string, string> }) =>
+    api.put<ProductAsset>(`/api/agent/products/assets/${encodeURIComponent(id)}`, body),
+  decideAsset: (id: string, approve: boolean) =>
+    api.post<ProductAsset>(`/api/agent/products/assets/${encodeURIComponent(id)}/${approve ? 'approve' : 'discard'}`),
+  importSales: (id: string, csv: string, platform = '') =>
+    api.post<SalesImport>(`/api/agent/products/${encodeURIComponent(id)}/sales`, { csv, platform }),
 };

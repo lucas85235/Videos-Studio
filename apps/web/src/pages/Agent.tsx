@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookOpen, BrainCircuit, CheckCircle2, GraduationCap, MessageSquare, Rocket, SlidersHorizontal } from 'lucide-react';
+import { BookOpen, BrainCircuit, CheckCircle2, GraduationCap, MessageSquare, Package, Rocket, SlidersHorizontal } from 'lucide-react';
 import React from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AGENT_KEY, AGENT_STATUS_KEY, agentApi, type AgentStatus } from '../apiAgent';
@@ -10,8 +10,9 @@ import { Conversation } from './agent/Conversation';
 import { Journal } from './agent/Journal';
 import { Learning } from './agent/Learning';
 import { NewChannels } from './agent/NewChannels';
+import { Products } from './agent/Products';
 
-const TABS = ['conversa', 'aprovacoes', 'diario', 'aprendizado', 'canais', 'ajustes'] as const;
+const TABS = ['conversa', 'aprovacoes', 'diario', 'aprendizado', 'canais', 'produtos', 'ajustes'] as const;
 type Tab = (typeof TABS)[number];
 
 const headBadge = (s: AgentStatus | undefined): { tone: BadgeTone; label: string } | null => {
@@ -22,7 +23,7 @@ const headBadge = (s: AgentStatus | undefined): { tone: BadgeTone; label: string
   return { tone: 'good', label: 'Ligado' };
 };
 
-/** Página do agente (ADR 0006): conversa, fila de aprovação, diário, aprendizado, canais novos e ajustes. */
+/** Página do agente (ADR 0006): conversa, fila de aprovação, diário, aprendizado, canais novos, produtos e ajustes. */
 export const AgentPage: React.FC = () => {
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -85,6 +86,7 @@ export const AgentPage: React.FC = () => {
           { id: 'diario', label: 'Diário', icon: BookOpen },
           { id: 'aprendizado', label: 'Aprendizado', icon: GraduationCap },
           { id: 'canais', label: 'Canais novos', icon: Rocket },
+          { id: 'produtos', label: 'Produtos', icon: Package },
           { id: 'ajustes', label: 'Ajustes', icon: SlidersHorizontal },
         ]}
       />
@@ -107,6 +109,7 @@ export const AgentPage: React.FC = () => {
         {tab === 'diario' ? <Journal /> : null}
         {tab === 'aprendizado' ? <Learning /> : null}
         {tab === 'canais' ? <NewChannels /> : null}
+        {tab === 'produtos' ? <Products /> : null}
         {tab === 'ajustes' ? <AgentSettings /> : null}
       </div>
     </Page>

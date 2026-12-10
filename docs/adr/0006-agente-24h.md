@@ -1,8 +1,8 @@
 # ADR 0006: Agente para canais, conteúdo e dinheiro, que aprende com os resultados e com você
 
 - **Status:** aceita (08/12/2026). Fase 0 feita em 08/12/2026 e simplificada em 09/12/2026: o agente roda dentro
-  do app, só enquanto ele está aberto (decisão 1). Fases 1 (cérebro e governador), 2 (aprendizado) e 4 (criação de
-  canais) feitas em 09/12/2026. Cada fase sai num ramo próprio, a partir da anterior. As suas decisões estão no fim, junto com as que eu tomei sem você.
+  do app, só enquanto ele está aberto (decisão 1). Fases 1 (cérebro e governador), 2 (aprendizado), 4 (criação de
+  canais) e 5 (info produtos) feitas em 09/12/2026. Cada fase sai num ramo próprio, a partir da anterior. As suas decisões estão no fim, junto com as que eu tomei sem você.
 - **Contexto:** o Offscreen já faz quase tudo que um canal precisa, mas só quando você pede. O que existe (radar,
   ideias, séries, produção, publicação, métricas, experimentos, lições, comentários, afiliados, rotinas) funciona como
   ferramentas soltas, e a única coisa automática é a rotina da manhã. O pedido é transformar o app num **agente
@@ -291,7 +291,7 @@ O fluxo tem oito passos:
 7. **Vendas:** lidas pela API da plataforma, só leitura, sem endereço público.
 8. **Aprendizado:** conversão por vídeo, reembolso e perguntas de compradores alimentam a versão 2 do produto.
 
-Tabelas novas: `Product`, `ProductAsset`, `ProductLaunch` e `ProductSale`.
+Tabelas novas: `Product`, `ProductAsset`, `ProductLaunch` e `ProductSale` (como ficaram: "Fase 5: como ficou").
 
 Regras duras no governador:
 
@@ -311,7 +311,7 @@ Regras duras no governador:
 | **2. Aprendizado** | Fechamento das previsões, placar de acerto, retro semanal, lições com revisão, preferências a partir do seu feedback, 80/20, "Por quê?". **Feita em 09/12/2026.** | ~2 semanas |
 | **3. Celular** | Adiada (Decisão sua 3): por enquanto, só no app. | — |
 | **4. Criação de canais** | Proposta de canal a partir do radar, montagem no app, critério de parada. **Feita em 09/12/2026.** | ~1–2 semanas |
-| **5. Info produtos** | Produto, validação, página, divulgação, vendas pela API, retro de dinheiro. | ~3 semanas |
+| **5. Info produtos** | Produto, validação, página, divulgação, vendas pela API, retro de dinheiro. **Feita em 09/12/2026** (vendas por CSV até você escolher a plataforma). | ~3 semanas |
 | **6. Mais autonomia** | Publicação automática dentro de regras por canal, servidor MCP para conversar com o agente pelo Claude, e-mail para lista. | contínuo |
 
 Cada fase é um ramo próprio, com testes e o padrão das outras ADRs: fundação primeiro, blocos depois.
@@ -464,6 +464,69 @@ Mais decisões que tomei sem você (fase 4):
     - pausar desliga a série e bloqueia projeto novo do agente, mas não mexe no que já está agendado.
 18. **No máximo 3 propostas abertas** (gerando ou esperando você), e o mesmo nicho não abre duas.
 
+### Fase 5: como ficou (09/12/2026)
+
+- **Sinais de demanda** (`workers/agent/products.py`, sem LLM): as perguntas dos comentários agrupadas pela palavra
+  que mais se repete, os vídeos com retenção mais alta e as ideias com nota alta. O cérebro vê as 3 perguntas mais
+  repetidas de cada canal ("demanda").
+- **Hipótese** (job `product_proposal`, tabela `Product`): você pede na aba **Produtos** ou na conversa ("quero um
+  produto: …"), ou o cérebro propõe (`propor_produto`) com sinal de demanda. O Claude devolve:
+  - nome, público, dor, promessa honesta, formato (guia, minicurso, planilhas, presets ou mentoria) e preço;
+  - por que (citando os sinais), o conteúdo em módulos e os riscos;
+  - o plano de validação: o vídeo, a chamada, a meta de inscritos e os dias.
+  Pronta, vira `validar_produto`, que espera você (dá para mudar o preço ali). No máximo 2 produtos em andamento
+  por canal.
+- **Validação** (tabela `ProductLaunch`): aprovar abre a validação.
+  - O vídeo entra como ideia aprovada.
+  - A pendência pede a lista de espera (o formulário é seu, com consentimento).
+  - Você anota inscritos e cliques; bater a meta fecha na hora e propõe `produzir_produto`.
+  - No prazo sem números, o agente pede e espera 3 dias; depois propõe `descartar_produto`.
+- **Peças de venda** (job `product_assets`, tabela `ProductAsset`):
+  - a página de vendas, montada pelo app;
+  - 3 e-mails para a lista: agradecimento, lançamento e dúvidas, com "para sair, responda SAIR";
+  - a divulgação: chamada no vídeo, linha da descrição, comentário fixado e ideia de Short;
+  - o roteiro do conteúdo.
+  Você aprova, edita ou descarta cada uma. Página e e-mails aprovados deixam o produto "pronto para cadastrar".
+- **Cadastro e lançamento:** você cria o produto na plataforma que preferir e cola o link do checkout. Com isso, o
+  lançamento (`lancar_produto`) vai para a fila sozinho. À venda, o produto:
+  - entra nas frentes de dinheiro do canal;
+  - ganha os links por vídeo (`?src=<id do vídeo>`);
+  - deixa a pendência de divulgar.
+- **Vendas** (tabela `ProductSale`): CSV exportado da plataforma, com colunas reconhecidas pelo nome (transação, data,
+  valor, status, src). A mesma transação importada de novo só atualiza o status (reembolso). O app mostra vendas,
+  receita, reembolso e conversão por vídeo (vendas ÷ views), que voltam para o cérebro e para a retro do mês
+  ("vendas_de_produtos").
+
+Mais decisões que tomei sem você (fase 5):
+
+19. **A plataforma de venda continua decisão sua** (decisão 5 em aberto): nada de integração por API por enquanto. O
+    produto guarda o nome que você escrever e os links, e as vendas entram pelo CSV que Hotmart, Kiwify, Eduzz e
+    Stripe exportam. Quando você escolher, a leitura pela API (só leitura) entra no lugar do CSV.
+20. **Venda sem dado de quem comprou (LGPD):** do CSV, o app lê só transação, data, valor, status e origem; nome,
+    e-mail, CPF e telefone nem chegam ao banco. A lista de e-mails é sua (formulário com consentimento); o agente
+    só escreve os rascunhos.
+21. **A página de vendas é montada pelo app**, a partir das seções que o Claude escreve:
+    - HTML estático, todo texto escapado, sem script e com CSP;
+    - a seção de garantia de 7 dias é fixa;
+    - não há seção de depoimentos.
+    A prévia abre num quadro sem script; o HTML baixado é para você hospedar onde quiser.
+22. **Regras de venda além das regras duras:** bloqueiam a peça a urgência e a escassez ("só hoje", "últimas horas",
+    "restam 3", "o preço sobe"), o prazo de oferta e o número de alunos ou de vendas sem prova.
+    - Valem só para os textos de venda, para não travar títulos de vídeo.
+    - O que você edita não passa por elas: se o prazo for real, você escreve.
+    - As regras duras passaram a aceitar a negação honesta ("não garantimos que você vai ganhar").
+23. **Validação sem número anotado:** no prazo, o agente pede os números e espera mais 3 dias. Sem eles, propõe
+    descartar.
+24. **Links por vídeo com `?src=<id do vídeo>`:** é o parâmetro de origem que Hotmart e Kiwify leem; se a sua
+    plataforma usar outro, troque no link.
+25. **Aprovar a hipótese vale como aprovar o vídeo de validação** (ele entra como ideia aprovada). O lançamento vai
+    para a fila sozinho quando o produto está pronto e o link do checkout foi colado.
+26. **O conteúdo do produto sai como roteiro** (módulos, partes e o que cada um entrega), não como o produto pronto.
+    O guia ou as aulas você escreve ou grava a partir dele, ou pede ao agente na conversa, módulo a módulo. Gerar o
+    produto inteiro ficou no BACKLOG.
+27. **Ajuste na fase 4:** a regra dura da proposta de canal passou a olhar só o que vira texto público (nomes,
+    promessa e ideias). Riscos e plano são notas internas e podem citar a regra.
+
 ## Riscos e limites
 
 1. **Política do YouTube** (conteúdo inautêntico e produzido em massa, README §2.2 item 8). Publicar em volume sem
@@ -498,6 +561,7 @@ Respondidas em 08/12/2026:
 
 Ainda em aberto:
 
-5. Plataforma de info produto (Hotmart, Kiwify, Eduzz, Stripe): decidir na fase 5.
+5. Plataforma de info produto (Hotmart, Kiwify, Eduzz, Stripe): continua aberta. Até você decidir, as vendas entram
+   por CSV (decisão 19); a escolha só muda como as vendas chegam ao app.
 6. Cérebro no plano do Claude (padrão, sem custo extra) ou pela API paga (sem disputar o limite com a produção):
    decidir depois da fase 1, medindo o consumo real.

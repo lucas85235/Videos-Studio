@@ -1324,6 +1324,9 @@ export const JOB_LABELS: Record<string, string> = {
   video_library: 'Analisando seus vídeos',
   // Agente (ADR 0006)
   agent_cycle: 'Agente pensando',
+  channel_proposal: 'Proposta de canal',
+  product_proposal: 'Hipótese de produto',
+  product_assets: 'Peças de venda do produto',
 };
 
 /* ------------------------------------------------------------------ */
