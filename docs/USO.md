@@ -18,7 +18,7 @@ Ele também baixa a **voz local do rascunho** (Kokoro, ~350 MB, licença Apache-
 
 Dê um duplo clique em `scripts\iniciar.cmd`. O navegador abre em http://127.0.0.1:8765. Para encerrar, feche a janela do terminal.
 
-Depois de atualizar o app (ex.: `git pull`), o `iniciar.cmd` instala sozinho as dependências novas do backend quando elas mudam (uma vez, leva alguns segundos). Se ele avisar que não conseguiu, rode o `scripts\setup.ps1` de novo.
+Depois de atualizar o app (ex.: `git pull`), o `iniciar.cmd` instala sozinho as dependências novas do backend quando elas mudam (uma vez, leva alguns segundos) e compila de novo a interface quando o código dela mudou. Se ele avisar que não conseguiu, rode o `scripts\setup.ps1` de novo.
 
 Onde ficam os arquivos: `%USERPROFILE%\VideosStudioData` (banco, cache, vídeos finais em `outputs\<projeto>\<idioma>\`).
 
