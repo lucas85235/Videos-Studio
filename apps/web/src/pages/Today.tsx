@@ -4,6 +4,7 @@ import React from 'react';
 import { opsApi } from '../apiOps';
 import { ErrorBox, Page, PageHeader, Skeleton } from '../ui';
 import { StatTile } from './ops/common';
+import { AgentStatusSection } from './today/AgentStatus';
 import { PendingSection } from './today/Pending';
 import { RoutinesSection } from './today/Routines';
 import { SeriesSection } from './today/SeriesToday';
@@ -20,7 +21,7 @@ const dayTitle = (iso: string) => {
   return text.charAt(0).toUpperCase() + text.slice(1);
 };
 
-/** Hoje: o que espera você, pendências, estoque, ontem, rotinas e onde vai o tempo. */
+/** Hoje: o que espera você, pendências, estoque, ontem, o agente, rotinas e onde vai o tempo. */
 export const TodayPage: React.FC = () => {
   const today = useQuery({ queryKey: TODAY_KEY, queryFn: opsApi.today, refetchInterval: 60_000, refetchOnWindowFocus: true });
   const data = today.data;
@@ -73,6 +74,7 @@ export const TodayPage: React.FC = () => {
             </div>
           </div>
           {data.series?.length ? <SeriesSection items={data.series} /> : null}
+          <AgentStatusSection />
           <RoutinesSection state={data.routines} />
           <TimeSpentSection />
         </div>

@@ -695,3 +695,23 @@ class SeriesEpisode(Base):
     job_id: Mapped[str | None] = mapped_column(String(32), nullable=True)  # job `autopilot` do episódio
     origin: Mapped[str] = mapped_column(String(10), default="auto")  # auto (rotina) | manual (botão)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+
+
+class AgentEvent(Base):
+    """Gatilho do agente (ADR 0006, decisão 2): algo que aconteceu e pode pedir uma decisão.
+
+    Fica no banco, então um reinício não perde nada. `dedupe_key` impede registrar o mesmo acontecimento duas vezes
+    (a mesma tarefa, a mesma hora do relógio, a mesma manhã). Eventos com mais de 30 dias são apagados pelo laço.
+    """
+
+    __tablename__ = "agent_events"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)  # new_id("evt")
+    kind: Mapped[str] = mapped_column(String(40), index=True)  # app_subiu|relogio|manha|job_terminou
+    channel_id: Mapped[str | None] = mapped_column(String(32), index=True, nullable=True)  # sem FK: canal apagado fica
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    dedupe_key: Mapped[str | None] = mapped_column(String(160), unique=True, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="novo", index=True)  # novo|tratado|ignorado|falhou
+    note: Mapped[str] = mapped_column(Text, default="")  # o que a regra fez (ou por que não fez)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
+    handled_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)

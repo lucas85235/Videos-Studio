@@ -22,6 +22,14 @@ Depois de atualizar o app (ex.: `git pull`), o `iniciar.cmd` instala sozinho as 
 
 Onde ficam os arquivos: `%USERPROFILE%\VideosStudioData` (banco, cache, vídeos finais em `outputs\<projeto>\<idioma>\`).
 
+### O agente
+
+O agente do Offscreen (ADR 0006) roda dentro do app, enquanto ele está aberto. Não há processo à parte no Windows.
+
+- A cada minuto ele confere as rotinas do dia (a cópia do banco e a rotina da manhã), acompanha as tarefas que terminam e guarda o que aconteceu. Com o app fechado ele não roda; quando você abre, ele retoma o que ficou para trás.
+- Em **Hoje → Agente** aparecem se o laço está rodando, a última volta, os eventos do dia e o último erro.
+- A tarefa **Vulto Rotinas** (rotinas com o app fechado, em 5) continua valendo e não roda junto com o app aberto.
+
 ## 3. Primeiro vídeo (4 passos)
 
 O app abre no **modo simples**: só o que serve para fazer o vídeo. Painéis técnicos, avisos da checagem e telas de gestão aparecem com **Modo avançado** ligado (no pé da barra lateral); nada some, é só esconder. As outras telas ficam em *Mais telas*.

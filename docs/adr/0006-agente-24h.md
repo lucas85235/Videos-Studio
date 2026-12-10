@@ -1,0 +1,363 @@
+# ADR 0006: Agente para canais, conteúdo e dinheiro, que aprende com os resultados e com você
+
+- **Status:** aceita (08/12/2026). Fase 0 feita em 08/12/2026 e simplificada em 09/12/2026: o agente roda dentro
+  do app, só enquanto ele está aberto (decisão 1). Cada fase seguinte sai num ramo próprio, a partir da anterior. As
+  suas decisões estão no fim.
+- **Contexto:** o Offscreen já faz quase tudo que um canal precisa, mas só quando você pede. O que existe (radar,
+  ideias, séries, produção, publicação, métricas, experimentos, lições, comentários, afiliados, rotinas) funciona como
+  ferramentas soltas, e a única coisa automática é a rotina da manhã. O pedido é transformar o app num **agente
+  especializado** em criar canais, produzir conteúdo e monetizar (inclusive com info produtos), que trabalhe sozinho
+  e **aprenda sozinho**, revendo os próprios dados e resultados e também com você. O pedido original falava em 24
+  horas por dia; em 09/12/2026 você decidiu que basta ele trabalhar enquanto o app está aberto (decisão 1).
+
+## Resumo
+
+- **Para quem usa:** a primeira tela passa a ser **Agente**. Ela mostra uma conversa, o que ele está fazendo agora, o
+  que espera a sua aprovação, o que ele previu e o que aconteceu de fato, e o que aprendeu. Por enquanto tudo fica no
+  app; o acesso pelo celular ficou para depois.
+- **Por baixo:** o agente não substitui o app. Ele é uma camada de decisão em cima das ferramentas que já existem. As
+  peças novas são seis:
+  1. um laço dentro do app, enquanto ele está aberto;
+  2. um laço que acorda por eventos;
+  3. um cérebro que propõe **ações tipadas**;
+  4. um **governador** que decide o que pode ser feito sem você;
+  5. uma memória com previsões e resultados;
+  6. ciclos de reflexão que transformam resultado em regra.
+- **"Aprender sozinho" não é treinar um modelo.** O Claude continua o mesmo. O que muda com o tempo é a memória: as
+  lições, as suas preferências, a calibração das notas e das previsões e o plano de cada canal. Por isso tudo o que ele
+  aprende fica visível, tem evidência e pode ser desfeito.
+- **Humano no circuito continua sendo o padrão** (README §1 e §16). O agente prepara tudo e só publica, gasta ou lança
+  produto com a sua aprovação. Você libera mais autonomia por tipo de ação, conforme ele acerta.
+
+## O que já existe e vira "mão" do agente
+
+| Precisa | Já existe | Como o agente usa |
+|---|---|---|
+| Achar nicho | Radar (`workers/radar`): veredito Modelar/Observar, EUA → Brasil, vídeos fora da curva | Base da proposta de canal novo (fase 4) |
+| Ideias com nota | `Idea` (nota 0–10, ângulo, evidência), Pesquisa de vídeos (`workers/research`) | Gera, dá nota e aprova as próprias ideias (nível 1) |
+| Produzir | Pipeline completo, séries com piloto (`workers/series`, para no portão do roteiro) | Mantém o estoque de cada canal |
+| Shorts do longo | `workers/shorts` (projeto derivado, sem voz nem imagem nova) | Corta sozinho depois de cada longo |
+| Publicar | YouTube nativo, Instagram, Buffer, agenda por canal, conferência final (ADR 0003 H) | Agenda com a sua aprovação; a conferência continua sendo trava |
+| Medir | `VideoMetric` (Data API, Analytics, Reporting), marcos de 48 h / 7 / 28 dias | Fecha as próprias previsões |
+| Testar | `Experiment` com a regra de 1,3x e 3+ vídeos | Abre e fecha experimentos sozinho |
+| Aprender | `Lesson` (proposta/aplicada/descartada); as aplicadas entram no roteiro (`analytics/lessons.py`) | Propõe e aplica lições com evidência |
+| Comentários | Caixa com resposta sugerida (`workers/comments`) | Detecta demanda de produto; responde com aprovação |
+| Dinheiro | Ofertas de afiliado, receita por loja, receita do YouTube | Escolhe ofertas por vídeo, cobra lançamentos |
+| Rotinas | Laço de 5 min (`ops/routines.py`), comando `rotinas` com o app fechado | Vira o "relógio" do agente (fase 0) |
+
+## O que falta
+
+1. **Um laço do agente.** Hoje só as rotinas têm laço, e nada guarda o que acontece para o agente decidir depois.
+2. **Um cérebro que decida.** Hoje cada automação é uma regra fixa. Ninguém olha o todo, ou seja, metas, estoque,
+   resultados e dinheiro, para decidir o que fazer em seguida.
+3. **Previsão antes de agir.** Sem previsão gravada, não há como saber se uma decisão foi boa. Lições hoje são
+   escritas à mão ou saem de experimentos.
+4. **Aprender com você.** As suas aprovações, recusas e edições não são guardadas como sinal.
+5. **Falar com você fora do app.**
+6. **Info produtos e funil:** não existe nada.
+7. **Criar canal do zero:** o radar diz qual nicho modelar, mas nada transforma isso num canal montado.
+
+## Decisões
+
+### 1. O agente roda dentro do app, enquanto ele está aberto
+
+- **Mudou em 09/12/2026.** A primeira versão da fase 0 (08/12/2026) fazia o app virar serviço: supervisor, vigia a
+  cada 5 min, tarefas no Agendador do Windows e energia ajustada para o notebook não dormir. Você achou demais manter
+  um processo no Windows só para isso, e tudo isso saiu.
+- O agente é o laço do próprio app (`workers/agent/runtime.py`), ligado no `lifespan`. Continua sendo **um processo
+  só**, com a fila de jobs dentro dele (ADR 0001).
+- **Ao abrir, retoma:** os jobs são retomados (`recover()`), os eventos não tratados continuam na fila e as rotinas
+  que não rodaram hoje rodam na primeira olhada, sem duplicar. O evento `app_subiu` diz quanto tempo o agente ficou
+  sem rodar.
+- Com o app fechado, só sai o que já está agendado no YouTube. O comando `rotinas` (tarefa "Vulto Rotinas", ADR 0002)
+  continua sendo a reserva das rotinas do dia com o app fechado.
+
+### 2. Laço por eventos, não "pensando sem parar"
+
+Pensar custa uso do plano do Claude, que é o mesmo usado na produção. Por isso o agente **acorda por motivo**:
+
+| Gatilho | Exemplo | Precisa do cérebro? |
+|---|---|---|
+| Relógio de hora em hora | Estoque, agenda, prazos | Não: regras. Só chama o cérebro se algo saiu do plano |
+| Manhã | Plano do dia | Sim |
+| Semana | Retro por canal | Sim |
+| Mês | Retro do dinheiro | Sim |
+| Job terminou | Roteiro pronto, render pronto | Não: avança o pipeline por regra |
+| Métrica madura | Short fez 72 h, longo fez 7 dias | Fecha previsões por regra; chama o cérebro se o desvio for grande |
+| Comentário novo, venda, erro | | Triagem por regra; cérebro só se precisa decidir |
+| Mensagem sua ou aprovação | Chat, Telegram | Sim |
+
+Os eventos ficam em `AgentEvent`, persistidos e com `handled_at`. Nada se perde num reinício.
+
+### 3. Cérebro com ações tipadas e governador
+
+O padrão é o mesmo do agente de edição (`core/agent/editor.py`: operações tipadas, validadas antes de aplicar). O
+Claude **não recebe ferramentas livres**:
+
+1. O ciclo monta o contexto dentro de um orçamento de caracteres: metas, estado de cada canal, estoque, agenda,
+   resultados recentes, memória relevante, pendências e preferências.
+2. O `complete_json` devolve `{resumo, acoes: [{tipo, args, motivo, previsao?}], perguntas, proxima_revisao}`.
+3. O **governador** confere cada ação: esquema, nível de autonomia, orçamento e regras duras. Executa o que está
+   liberado, põe o resto na fila de aprovação e recusa o proibido, explicando o motivo.
+4. Ações de leitura (ver métricas de um vídeo, listar ideias) devolvem o resultado ao cérebro. São até 4 voltas por
+   ciclo.
+5. Tudo fica gravado em `AgentRun` e `AgentAction`.
+
+O catálogo de ações chama os serviços que já existem (lista em "Catálogo de ações", abaixo). Ação nova = função nova
+no catálogo, com nível e teste. O cérebro não consegue fazer o que não está no catálogo.
+
+### 4. Autonomia graduada por tipo de ação
+
+| Nível | Quando | Exemplos |
+|---|---|---|
+| **0: livre** | Só lê, pesquisa ou rascunha | Coletar radar e métricas, criar e dar nota a ideias, propor lição, rascunhar roteiro, sugerir Shorts, escrever no chat |
+| **1: faz e avisa** | Produção reversível, nada público, dentro do orçamento | Aprovar a própria ideia e criar o projeto, rodar a série, gerar prévia, cortar Shorts, abrir e fechar experimento, aplicar lição de experimento vencido, criar pendência |
+| **2: pede aprovação** | Público, dinheiro ou estratégia | Publicar ou agendar, responder comentário, lançar ou mudar produto e preço, mudar nicho ou cadência, aplicar lição de estratégia, gastar acima do teto |
+| **Nunca** | Bloqueado no código | Criar conta, digitar senha ou cartão, mexer em pagamento, publicar sem o rótulo de IA exigido, prometer ganho, inventar depoimento ou número, comprar anúncio |
+
+- A autonomia é ajustada **por canal e por categoria** na página Agente.
+- **O agente pede mais autonomia com dados.** Exemplo: "aprovei 20 títulos seguidos do canal X sem você mudar nada;
+  quer liberar os títulos?". Você pode voltar atrás quando quiser.
+- Mesmo no nível mais alto, publicar **sempre** passa pela conferência do vídeo final (ADR 0003 H) e pelo verificador
+  de novidade.
+
+### 5. Memória em quatro camadas
+
+1. **Diário de decisões** (`AgentAction` + `AgentPrediction`): o que fez, por quê, com qual memória e qual previsão
+   numérica. Exemplo: "Short X: de 1,5 mil a 4 mil views em 72 h (faixa p25–p75)". Depois vem o resultado medido.
+2. **Lições** (a `Lesson` de hoje, com colunas novas): confiança, número de evidências, origem `agente` e data de
+   revisão (`review_at`).
+3. **Preferências suas** (`AgentMemory`, tipo `preferencia`): o que você gosta e não gosta, com os sinais que a
+   sustentam.
+4. **Estratégia por canal** (`AgentMemory`, tipo `estrategia`, e `AgentGoal`): meta, plano de 90 dias, o que está
+   funcionando e o que foi abandonado e por quê.
+
+A memória entra no contexto do cérebro e no pedido do roteiro, do mesmo jeito que as lições já entram (com limite de
+itens e de caracteres e registro do que foi usado). Em toda ação, "Por quê?" mostra a memória usada.
+
+### 6. Como ele aprende
+
+**Com os próprios resultados:**
+
+1. **Previsão antes, conferência depois.** Toda ação com efeito medível grava uma previsão. Quando a métrica fica
+   madura (72 h para Short, 7 dias para longo, as mesmas idades da ADR 0002), a previsão é fechada: abaixo, dentro ou
+   acima da faixa.
+2. **Calibração.** Um placar de acerto mostra a fração de previsões dentro da faixa, por canal e por tipo. Erro
+   sistemático corrige as próximas previsões (viés pela mediana do erro em escala log). A nota das ideias passa a ser
+   julgada pelo Spearman entre nota e resultado, que já é calculado.
+3. **Retro semanal por canal:**
+   - fecha experimentos maduros (a regra de 1,3x que já existe);
+   - propõe lições com evidência numérica;
+   - abre no máximo 2 experimentos onde há dúvida;
+   - refaz o plano da semana.
+4. **Aplicação com evidência:**
+   - Lição de experimento vencido com escopo de canal ou formato é aplicada sozinha e avisada (nível 1).
+   - Lição de estratégia (nicho, cadência, produto) pede aprovação.
+   - Toda lição aplicada é revista em 60 dias. Se o efeito sumiu, ela vira "vencida".
+5. **Explorar × aproveitar.** Por padrão, 20% da produção da semana testa coisas novas e 80% repete o que já ganhou.
+   Você ajusta.
+6. **Evidência mínima.** Canal novo tem pouco sinal. As regras de 3+ vídeos por variante e idade mínima seguram
+   conclusões precipitadas. Nos primeiros 30 a 60 dias ele aprende mais com você do que com as métricas.
+
+**Com você:**
+
+1. Toda aprovação, recusa ou edição grava um sinal (`AgentFeedback`): a ação, a sua decisão, a diferença (título dele
+   × título que você escreveu) e o motivo, quando você der um.
+2. A reflexão diária junta os sinais em **preferências candidatas**. Exemplo: "você troca títulos em pergunta por
+   afirmações: 7 de 9 vezes". Com 3 ou mais sinais concordantes, a preferência passa a valer e entra no contexto e no
+   roteiro.
+3. **Ensinar direto no chat** ("nunca use a palavra 'insano'") cria uma preferência que vale na hora.
+4. A taxa de aprovação sem edição, por categoria, é o que justifica pedir mais autonomia (decisão 4).
+
+### 7. Conversa com você
+
+- **Página Agente** (primeiro item da barra lateral), com sete partes:
+  1. conversa;
+  2. "Agora", o que ele está fazendo;
+  3. fila de aprovações (aprovar, editar ou recusar com motivo);
+  4. diário com previsão × resultado;
+  5. "O que aprendi" (preferências e lições, com desfazer);
+  6. metas por canal;
+  7. autonomia e orçamento.
+- **Hoje** vira o resumo do agente.
+- **Celular:** adiado (Decisão sua 3). Quando vier, terá resumo da manhã, aprovação com botões, alertas de erro e
+  envio de ideias por texto ou áudio (transcrito pelo Whisper local), e só responderá a você.
+- **Horário de silêncio:** avisos só das 8h às 22h, menos os urgentes, como um erro numa publicação agendada para
+  logo mais.
+
+### 8. Orçamento
+
+- **Claude:** o cérebro e a produção dividem o mesmo plano.
+  - O cérebro tem teto de ciclos por dia (padrão: 24) e cede a vez à produção.
+  - Com o limite do plano atingido (`QuotaExceeded`), pausa o que não é urgente e avisa.
+  - `VS_AGENT_MODEL` escolhe o modelo do cérebro: opus no planejamento e na retro, sonnet na triagem e na reflexão
+    diária.
+- **Dinheiro:** teto diário em US$ para provedores pagos (fal.ai, ElevenLabs). O padrão é **0**, ou seja, só grátis,
+  como o resto do app (README §15).
+- **Cota do YouTube:** o medidor que já existe. O agente não passa de 80% sem avisar.
+
+## Modelo de dados (novo)
+
+```python
+class AgentEvent(Base):       # gatilho persistido
+    id, kind, channel_id|None, payload: JSON, created_at, handled_at|None, run_id|None
+
+class AgentRun(Base):         # um ciclo do cérebro
+    id ("run"), trigger_event_id|None, kind (manha|semana|mes|evento|chat), channel_id|None,
+    context_chars, llm_calls, model, summary, status (ok|parcial|falhou|sem_cota), started_at, finished_at
+
+class AgentAction(Base):      # proposta e execução
+    id ("act"), run_id, channel_id|None, tipo, args: JSON, motivo, nivel (0|1|2),
+    status (proposta|aprovada|recusada|executada|falhou|bloqueada|desfeita),
+    memory_used: JSON, result: JSON, job_id|None, decided_by (agente|voce), decided_at, created_at
+
+class AgentPrediction(Base):  # previsão → resultado
+    id, action_id, channel_id, target_kind (publication|project|product|idea), target_id,
+    metric, horizon_h, low, mid, high, actual|None, verdict (abaixo|dentro|acima)|None, evaluated_at|None
+
+class AgentFeedback(Base):    # sinal seu
+    id, action_id|None, kind (aprovou|recusou|editou|ensinou), category, before: JSON, after: JSON,
+    reason, channel_id|None, created_at
+
+class AgentMemory(Base):      # preferência, estratégia, fato
+    id ("mem"), scope ("global" | "canal:<id>" | ...), kind (preferencia|estrategia|fato), text, evidence,
+    signals: int, confidence: float, origin (voce|reflexao), status (candidata|ativa|vencida|descartada),
+    uses: int, last_used_at, review_at, created_at
+
+class AgentGoal(Base):        # meta por canal
+    id, channel_id, kind (inscritos|horas|views|receita|vendas|personalizada), target, deadline,
+    baseline, current, status (ativa|batida|abandonada), plan: JSON (90 dias), created_at
+
+class AgentMessage(Base):     # conversa
+    id, role (voce|agente), via (app|telegram), text, refs: JSON, created_at
+```
+
+Colunas novas em `Lesson`: `confidence`, `n_evidence`, `review_at` e o novo valor `origin = "agente"`. A autonomia
+por canal e categoria, o orçamento e o estado do laço ficam em `AppSetting["agent"]`. Tabelas novas pelo
+`create_all`, colunas novas pelo `add_missing_columns` e migração Alembic se algo mudar de nome (padrão da ADR 0002).
+
+## Catálogo de ações (fase 1, sobre o que já existe)
+
+| Ação | Nível | Chama |
+|---|---|---|
+| `ler_estado_canal`, `ler_metricas`, `listar_ideias`, `ler_comentarios` | 0 | serviços de leitura de `analytics`, `business.ideas`, `comments` |
+| `coletar_metricas`, `rodar_radar`, `pesquisar_videos` | 0 | jobs `metrics_collect`, radar, research |
+| `criar_ideia`, `dar_nota` | 0 | `business.ideas.create/update` |
+| `propor_licao`, `abrir_experimento` | 0 / 1 | `analytics` |
+| `aprovar_ideia`, `ideia_para_projeto`, `rodar_serie` | 1 | `ideas.decide`, `ideas.to_project`, `series.run_series` |
+| `gerar_previa`, `cortar_shorts` | 1 | pipeline, `shorts` |
+| `aplicar_licao` (de experimento) | 1 | `analytics` |
+| `criar_pendencia`, `avisar_voce`, `perguntar` | 0 | `ops.pending`, mensagens |
+| `agendar_publicacao`, `responder_comentario` | 2 | `publish`, `comments` |
+| `mudar_estrategia`, `aplicar_licao` (de estratégia) | 2 | `AgentGoal`, `Channel` |
+
+## Criação de canais (fase 4)
+
+1. **Do radar à proposta:** a partir de um nicho "Modelar", o agente monta uma **proposta de canal** com:
+   - o nicho e por que agora (evidência do radar);
+   - canais de referência;
+   - público, promessa e persona;
+   - 3 opções de nome;
+   - estilo base (preset);
+   - formato e cadência;
+   - 30 ideias com nota;
+   - plano de 90 dias;
+   - caminhos de dinheiro: Programa de Parcerias (requisitos conferidos na hora), afiliados e produto;
+   - riscos de política (nichos a evitar, Content ID).
+2. **Aprovou → o agente monta o canal no app:**
+   - cria o `Channel`, os estilos, a série inicial, os horários, a meta e um banner e avatar gerados;
+   - deixa a pendência "criar o canal no YouTube e vincular". **Você cria a conta**: o agente nunca cria contas.
+3. **Critério de parada:** depois de N vídeos ou 60 dias sem tração (abaixo da meta mínima), o agente propõe pivotar
+   ou pausar, com aprovação.
+
+## Info produtos e funil (fase 5)
+
+O fluxo tem oito passos:
+
+1. **Sinais de demanda:** perguntas repetidas nos comentários, subtemas com retenção alta e buscas do radar.
+2. **Hipótese de produto:** público, dor, promessa honesta, formato (guia em PDF, minicurso em vídeo feito pelo
+   próprio pipeline do app, planilhas e modelos, pacote de presets, mentoria) e preço.
+3. **Validação barata antes de produzir:** Short ou vídeo com chamada para lista de espera ou material grátis. Mede
+   cliques e inscrições.
+4. **Produção:** o conteúdo do produto, a página de vendas (HTML estático + texto) e os e-mails (rascunhos).
+5. **Cadastro na plataforma:** **você** cria a conta e o produto. O agente deixa tudo pronto para colar.
+6. **Divulgação:** chamada no roteiro, na descrição, em comentário do canal e em Shorts próprios. O link tem um
+   parâmetro de origem por vídeo (o que a plataforma oferecer; conferir na fase 5).
+7. **Vendas:** lidas pela API da plataforma, só leitura, sem endereço público.
+8. **Aprendizado:** conversão por vídeo, reembolso e perguntas de compradores alimentam a versão 2 do produto.
+
+Tabelas novas: `Product`, `ProductAsset`, `ProductLaunch` e `ProductSale`.
+
+Regras duras no governador:
+
+- sem promessa de ganho;
+- sem depoimento, número ou "vagas acabando" inventados;
+- garantia de 7 dias (CDC art. 49);
+- `#publi` onde couber;
+- lista de e-mails com consentimento (LGPD);
+- a página e o preço sempre passam pela sua aprovação.
+
+## Fases
+
+| Fase | Entrega | Tamanho |
+|---|---|---|
+| **0. O laço** | Laço dentro do app, batida visível em Hoje, `AgentEvent`, manhã movida para o laço. Sem LLM novo. **Feita em 08/12/2026; simplificada em 09/12/2026 (só com o app aberto).** | ~1 semana |
+| **1. Cérebro e governador** | Ciclo, catálogo de ações, níveis, orçamento, diário com previsões, página Agente (conversa, aprovações, diário). Pronto quando ele planeja o dia, mantém o estoque, corta Shorts e pede para publicar. | ~2 semanas |
+| **2. Aprendizado** | Fechamento das previsões, placar de acerto, retro semanal, lições com revisão, preferências a partir do seu feedback, 80/20, "Por quê?". | ~2 semanas |
+| **3. Celular** | Adiada (Decisão sua 3): por enquanto, só no app. | — |
+| **4. Criação de canais** | Proposta de canal a partir do radar, montagem no app, critério de parada. | ~1–2 semanas |
+| **5. Info produtos** | Produto, validação, página, divulgação, vendas pela API, retro de dinheiro. | ~3 semanas |
+| **6. Mais autonomia** | Publicação automática dentro de regras por canal, servidor MCP para conversar com o agente pelo Claude, e-mail para lista. | contínuo |
+
+Cada fase é um ramo próprio, com testes e o padrão das outras ADRs: fundação primeiro, blocos depois.
+
+### Fase 0: como ficou (09/12/2026)
+
+- **Laço** (`backend/studio/workers/agent/runtime.py`): uma volta por minuto, ligado no `lifespan` do app no lugar do
+  laço das rotinas (`ops/routines.py` ficou só com o `tick`). Partes: batida, rotinas (de 5 em 5 min, com a trava
+  `rotinas.lock`), relógio (um evento por hora), tarefas terminadas, despacho e limpeza diária.
+- **Eventos** (`workers/agent/events.py`, tabela `agent_events`): `app_subiu`, `relogio`, `job_terminou` e `manha`,
+  com chave de dedupe. O despachante (`workers/agent/handlers.py`) marca cada um; sem regra, fica `ignorado`.
+- **Estado** (`workers/agent/state.py`, `AppSetting["agent"]`): batida, cursor das tarefas, dia da limpeza e último
+  erro. A batida diz quanto tempo o agente ficou sem rodar.
+- **Tela**: painel **Agente** em Hoje (`GET /api/agent/status`).
+- **Saiu em 09/12/2026:** o supervisor e o vigia (`studio/supervisor.py`), o `scripts/agente-sempre-ligado.ps1`, o
+  `serve --background`, as rotas de desligar e de energia, as janelas paradas e o "tempo no ar".
+
+## Riscos e limites
+
+1. **Política do YouTube** (conteúdo inautêntico e produzido em massa, README §2.2 item 8). Publicar em volume sem
+   revisão é o caminho mais rápido para perder a monetização do **canal inteiro**. Publicar começa no nível 2, e a
+   conferência final continua obrigatória.
+2. **Só com o app aberto:**
+   - o que já está agendado no YouTube sai mesmo com o app fechado;
+   - o que **não** sai: produção, respostas e o próprio agente. Ao abrir, ele retoma o que ficou para trás.
+3. **Limites do plano do Claude:** produção e cérebro dividem o mesmo plano. Com uso pesado o limite chega. O
+   orçamento de ciclos e a prioridade da produção seguram isso, mas o volume de vídeos por dia tem teto real.
+4. **Pouco dado no começo:** um canal novo leva semanas para dar sinal estatístico. Lições precipitadas são piores
+   que nenhuma lição, por isso a regra de evidência mínima.
+5. **Info produtos:** produto fraco gera reembolso e pode queimar o canal. A validação antes de produzir e a leitura
+   de reembolso existem para isso.
+6. **Segurança:** o agente nunca lida com senha, cartão ou criação de conta. Os tokens ficam no cofre, e o bot só
+   obedece ao seu chat.
+
+## Decisões suas
+
+Respondidas em 08/12/2026:
+
+1. **Onde o agente roda:** **no notebook**, custo zero, nada de servidor na nuvem por enquanto. Em 09/12/2026 você
+   ajustou: só com o app aberto, sem processo no Windows (decisão 1).
+2. **Quanto ele publica sozinho no começo:** **nada sem aprovação.** Ele prepara tudo e pede aprovação. A autonomia
+   sobe por canal e por categoria quando você liberar (decisão 4).
+3. **Falar com ele fora do app:** **só no app, por enquanto.** A fase 3 (celular) sai da sequência.
+   - A página Agente roda no navegador do notebook.
+   - O app só atende em `127.0.0.1`. Abrir pelo celular exigiria expor o servidor na rede local com login, e isso fica
+     para uma decisão futura junto com a fase 3.
+4. **Por onde começar:** **base primeiro**, ou seja, fases 0 → 1 → 2 na ordem. Depois vêm a 4 (canais) e a 5 (info
+   produtos), em ordem a decidir quando a fase 2 terminar.
+
+Ainda em aberto:
+
+5. Plataforma de info produto (Hotmart, Kiwify, Eduzz, Stripe): decidir na fase 5.
+6. Cérebro no plano do Claude (padrão, sem custo extra) ou pela API paga (sem disputar o limite com a produção):
+   decidir depois da fase 1, medindo o consumo real.
