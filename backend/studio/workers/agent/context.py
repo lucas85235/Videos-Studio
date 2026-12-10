@@ -1,8 +1,12 @@
 """Contexto do cérebro do agente (ADR 0006, decisão 3, passo 1): o retrato do app num teto de caracteres.
 
 `build` junta os dados (estado de cada canal, estoque, ideias, séries, vídeos prontos, Shorts a cortar, agenda,
-métricas, o que espera você, aprovações pendentes, ações recentes, conversa, lições e autonomia). `render` monta o
-texto do pedido e corta as listas maiores até caber em `CONTEXT_MAX` caracteres.
+métricas, o que espera você, aprovações pendentes, ações recentes, conversa, lições e autonomia). `fit` corta as
+listas maiores até caber em `CONTEXT_MAX` caracteres.
+
+Fase 2: a memória que vale (preferências, estratégia, fatos), o placar das previsões, a conta de exploração e, nas
+retros (`semana`, `mes`), o que aconteceu no período: ações, as suas decisões (com o id, para virar preferência),
+previsões fechadas e lições com a revisão vencida.
 """
 
 from __future__ import annotations
@@ -14,7 +18,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from studio.db import session_scope
-from studio.models import AgentAction, AgentMessage, AgentRun, Channel, Lesson, Project
+from studio.models import AgentAction, AgentFeedback, AgentMessage, AgentRun, Channel, Lesson, Project
 
 log = logging.getLogger(__name__)
 
@@ -179,6 +183,73 @@ def _lessons() -> list[dict[str, Any]]:
         return [{"escopo": r.scope, "texto": r.text[:240]} for r in rows]
 
 
+def _memory(channel_ids: list[str], now: datetime) -> list[dict[str, Any]]:
+    from studio.workers.agent import memory
+
+    items, _ = memory.for_context(channel_ids, now)
+    return items
+
+
+def _closed(p: dict[str, Any]) -> dict[str, Any]:
+    return {"titulo": p["title"] or p["target_id"], "metrica": p["metric"], "horizonte_h": p["horizon_h"],
+            "faixa": [p["low"], p["mid"], p["high"]], "real": p["actual"], "veredito": p["verdict"]}
+
+
+def _scoreboard(now: datetime) -> dict[str, Any]:
+    from studio.workers.agent import learning
+
+    cal = learning.calibration(now=now)
+    recent = [p for p in learning.recent_predictions(40) if p["actual"] is not None][:5]
+    return {"fechadas": cal["n"], "dentro_da_faixa": cal["share"], "vies": cal["bias"],
+            "dica": learning.bias_hint(cal), "nota_da_ideia_vs_views": cal["idea_rho"],
+            "ultimas": [_closed(p) for p in recent]}
+
+
+def _explore(now: datetime, st: dict[str, Any]) -> dict[str, Any]:
+    from studio.workers.agent import learning
+
+    return {"meta": st["explore_share"], "ultimos_7_dias": learning.explore_stats(now)}
+
+
+def _retro(kind: str, now: datetime) -> dict[str, Any]:
+    """O período da retro: o que o agente fez, o que você decidiu, previsões fechadas e lições a revisar."""
+    from studio.workers.agent import learning
+
+    days = 30 if kind == "mes" else 7
+    since = now - timedelta(days=days)
+    read_kinds = {x["name"] for x in _safe("catalogo", _read_kinds, [])}
+    with session_scope() as s:
+        acts = (s.query(AgentAction.kind, AgentAction.status).filter(AgentAction.created_at >= since).all())
+        feedback = (s.query(AgentFeedback).filter(AgentFeedback.created_at >= since)
+                    .order_by(AgentFeedback.created_at.desc()).limit(30).all())
+        decisions = [{"feedback_id": f.id, "decisao": f.kind, "acao": f.action_kind, "canal": f.channel_id,
+                      "motivo": (f.reason or "")[:200], "antes": f.before or {}, "depois": f.after or {}}
+                     for f in feedback]
+    counts: dict[str, dict[str, int]] = {}
+    for action_kind, status in acts:
+        if action_kind in read_kinds:
+            continue
+        bucket = counts.setdefault(action_kind, {})
+        bucket[status] = bucket.get(status, 0) + 1
+    closed = [_closed(p) for p in learning.recent_predictions(100)
+              if p["evaluated_at"] and p["evaluated_at"] >= since.isoformat().replace("+00:00", "Z")]
+    return {
+        "periodo_dias": days,
+        "acoes": counts,
+        "suas_decisoes": decisions,
+        "sinais_por_categoria": learning.feedback_stats(days=max(days, 30), now=now),
+        "previsoes_fechadas": closed[:20],
+        "licoes_para_revisar": learning.lessons_due(now),
+        "experimentos_abertos": _safe("experimentos", _experiments, []),
+    }
+
+
+def _experiments() -> list[dict[str, Any]]:
+    from studio.workers.agent.catalog import open_experiments
+
+    return open_experiments()
+
+
 def _budget(now: datetime, st: dict[str, Any]) -> dict[str, Any]:
     from studio.workers.agent import governor
 
@@ -222,8 +293,13 @@ def build(kind: str, *, channel_id: str | None = None, message: str | None = Non
         "pendencias_abertas": [{"id": p["id"], "texto": p["text"], "canal": p["channel_id"]}
                                for p in _safe("pendencias", list_pending, [])][:15],
         "licoes_aplicadas": _safe("licoes", _lessons, []),
+        "memoria": _safe("memoria", lambda: _memory([c.id for c in channels], now), []),
+        "placar": _safe("placar", lambda: _scoreboard(now), {}),
+        "exploracao": _safe("exploracao", lambda: _explore(now, st), {}),
         **_safe("agente", lambda: _agent_state(now), {}),
     }
+    if kind in ("semana", "mes"):
+        data["retro"] = _safe("retro", lambda: _retro(kind, now), {})
     if not channels:
         data["aviso"] = "nenhum canal cadastrado ainda"
     return json.loads(json.dumps(data, ensure_ascii=False, default=str))

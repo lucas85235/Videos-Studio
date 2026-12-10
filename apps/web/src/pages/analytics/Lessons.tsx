@@ -47,6 +47,9 @@ const LessonItem: React.FC<{ lesson: Lesson; channels: Record<string, string>; o
           </div>
           {lesson.evidence ? <div className="mt-1 text-[13px] text-muted">{lesson.evidence}</div> : null}
           {applied && lesson.applied_where ? <div className="mt-1 text-[13px] text-muted">Onde: {lesson.applied_where}</div> : null}
+          {applied && lesson.review_at ? (
+            <div className="mt-1 text-xs text-subtle">Revisão em {new Date(lesson.review_at).toLocaleDateString('pt-BR')}</div>
+          ) : null}
         </div>
         {!mode && applied ? (
           <Button size="sm" variant="ghost" icon={Undo2} onClick={() => setMode('descartada')}>

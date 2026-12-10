@@ -1,8 +1,8 @@
 # ADR 0006: Agente para canais, conteúdo e dinheiro, que aprende com os resultados e com você
 
 - **Status:** aceita (08/12/2026). Fase 0 feita em 08/12/2026 e simplificada em 09/12/2026: o agente roda dentro
-  do app, só enquanto ele está aberto (decisão 1). Fase 1 (cérebro e governador) feita em 09/12/2026. Cada fase sai
-  num ramo próprio, a partir da anterior. As suas decisões estão no fim, junto com as que eu tomei sem você.
+  do app, só enquanto ele está aberto (decisão 1). Fases 1 (cérebro e governador) e 2 (aprendizado) feitas em
+  09/12/2026. Cada fase sai num ramo próprio, a partir da anterior. As suas decisões estão no fim, junto com as que eu tomei sem você.
 - **Contexto:** o Offscreen já faz quase tudo que um canal precisa, mas só quando você pede. O que existe (radar,
   ideias, séries, produção, publicação, métricas, experimentos, lições, comentários, afiliados, rotinas) funciona como
   ferramentas soltas, e a única coisa automática é a rotina da manhã. O pedido é transformar o app num **agente
@@ -303,7 +303,7 @@ Regras duras no governador:
 |---|---|---|
 | **0. O laço** | Laço dentro do app, batida visível em Hoje, `AgentEvent`, manhã movida para o laço. Sem LLM novo. **Feita em 08/12/2026; simplificada em 09/12/2026 (só com o app aberto).** | ~1 semana |
 | **1. Cérebro e governador** | Ciclo, catálogo de ações, níveis, orçamento, diário com previsões, página Agente (conversa, aprovações, diário). Pronto quando ele planeja o dia, mantém o estoque, corta Shorts e pede para publicar. **Feita em 09/12/2026.** | ~2 semanas |
-| **2. Aprendizado** | Fechamento das previsões, placar de acerto, retro semanal, lições com revisão, preferências a partir do seu feedback, 80/20, "Por quê?". | ~2 semanas |
+| **2. Aprendizado** | Fechamento das previsões, placar de acerto, retro semanal, lições com revisão, preferências a partir do seu feedback, 80/20, "Por quê?". **Feita em 09/12/2026.** | ~2 semanas |
 | **3. Celular** | Adiada (Decisão sua 3): por enquanto, só no app. | — |
 | **4. Criação de canais** | Proposta de canal a partir do radar, montagem no app, critério de parada. | ~1–2 semanas |
 | **5. Info produtos** | Produto, validação, página, divulgação, vendas pela API, retro de dinheiro. | ~3 semanas |
@@ -373,6 +373,44 @@ uma:
 6. **Lição criada pelo agente** tem a origem nova `agente`, e você aplica ou descarta em Desempenho, como as outras.
    Lição de experimento com escopo de canal ou formato ele aplica sozinho (nível 1); as outras são estratégia e pedem
    a sua aprovação.
+
+### Fase 2: como ficou (09/12/2026)
+
+- **Memória** (`workers/agent/memory.py`, tabela `AgentMemory`): preferências suas, estratégia por canal e fatos, com
+  escopo (global ou canal), evidência, sinais (as suas decisões que sustentam a memória) e status (candidata,
+  valendo, vencida, descartada). O que você ensina (na conversa, "lembre: …", ou na aba Aprendizado) vale na hora.
+- **Reflexão diária** (rotina da manhã, sem LLM): recusas do mesmo tipo de ação no mesmo canal, mais numerosas que as
+  aprovações, viram "você costuma recusar X"; edições do mesmo campo viram "em X, você costuma trocar o campo Y
+  (para Z)". Com 3 sinais a preferência passa a valer; se você voltar a aprovar mais do que recusa, ela vence.
+- **No cérebro:** o contexto traz a memória que vale (com o id), o placar das previsões com a dica de viés e a conta
+  de exploração. Cada ação cita as memórias que a sustentaram (`memorias`), e o diário mostra isso no "Por quê?".
+  Ações novas: `guardar_memoria`, `esquecer_memoria`, `revisar_licao`, `ler_experimentos` e `fechar_experimento`;
+  `ideia_para_projeto` e `rodar_serie` ganharam `explorar`, e `propor_licao`, confiança e número de evidências.
+- **Previsões** (`workers/agent/learning.py`): fecham na primeira leitura de métrica com a idade do horizonte
+  (72 h para Short e 168 h para longo, quando o cérebro não diz), na rotina da manhã e quando a coleta de métricas
+  termina. Sem métrica 30 dias depois do horizonte, fecham como "sem dado". O placar dá a fração dentro da faixa, o
+  viés (real ÷ meio previsto, pela mediana em escala log), por canal e por tipo de ação, e o Spearman da nota da ideia.
+- **Lições com revisão:** colunas `confidence`, `n_evidence` e `review_at` na `Lesson`. Lição aplicada é revista 60 dias
+  depois; a retro decide manter (mais 60 dias) ou retirar.
+- **Retros:** na segunda-feira o ciclo da manhã é a retro da semana e, no dia 1, a do mês. O contexto ganha o
+  período: ações, as suas decisões (com o id, para virar preferência), previsões fechadas, lições a revisar e
+  experimentos abertos com a leitura de cada um.
+- **Tela:** aba **Aprendizado** na página Agente (placar, previsões, memória com "Ensinar", lições para revisar, os seus
+  sinais por categoria e a conta de exploração); "Por quê?" no diário; data de revisão nas lições em Desempenho.
+
+Mais decisões que tomei sem você (fase 2):
+
+7. **Só o que você ensinou entra no pedido do roteiro** ("Preferência do dono do canal: …", antes das lições, no mesmo
+   orçamento). As preferências tiradas das suas decisões guiam o cérebro, não o texto do vídeo.
+8. **Lição que perde a revisão fica descartada** (com o motivo "Revisão: …"), em vez de um status novo "vencida": ela
+   sai dos próximos roteiros do mesmo jeito que "Retirar lição" em Desempenho. Retirar uma lição sua (manual ou de
+   métricas) pede a sua aprovação; lição de experimento com escopo de canal ou formato ele retira sozinho e avisa.
+9. **Preferência só com prova:** `guardar_memoria` do tipo preferência exige os ids das suas decisões; ids inventados
+   são ignorados. Esquecer o que você ensinou pede a sua aprovação.
+10. **Explorar é uma marca, não uma trava:** o agente marca o projeto que testa algo novo e a tela mostra a conta da
+    semana contra a meta (20%). Nada bloqueia quando a conta foge da meta.
+11. **Nenhum argumento de ação pode se chamar `tipo`** (é o nome da ação no item achatado); o motivo do item vale
+    também como argumento `motivo` das ações que têm um.
 
 ## Riscos e limites
 

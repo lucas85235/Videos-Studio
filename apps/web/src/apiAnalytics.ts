@@ -142,6 +142,11 @@ export type Lesson = {
   reason: string;
   created_at: string | null;
   decided_at: string | null;
+  /** Confiança (0 a 1) e número de evidências, quando o agente propôs a lição. */
+  confidence?: number | null;
+  n_evidence?: number;
+  /** Lição aplicada é revista 60 dias depois (ADR 0006, fase 2). */
+  review_at?: string | null;
 };
 export type LessonInput = {
   scope: string;

@@ -7,4 +7,6 @@ Ele roda dentro do app, enquanto o app está aberto, sem processo à parte no Wi
 - Fase 1, o cérebro: os ajustes de autonomia e orçamento (`settings`), o catálogo de ações tipadas (`catalog`), o
   governador (`governor`), o diário das ações (`journal`), o contexto e o ciclo do cérebro (`context`, `brain`,
   job `agent_cycle` em `tasks`), a conversa (`chat`) e as regras por evento (`rules`).
+- Fase 2, o aprendizado: a memória (preferências suas, estratégia, fatos) e a reflexão sobre as suas decisões
+  (`memory`), e as previsões, o placar, a revisão das lições e as contas de sinais e de exploração (`learning`).
 """
