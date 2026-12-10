@@ -1,5 +1,5 @@
 """Rotas do agente (ADR 0006): resumo, eventos, conversa, aprovações, diário, ciclos, ajustes, catálogo e o
-aprendizado (memória, placar das previsões, lições a revisar e os seus sinais)."""
+aprendizado (memória, placar das previsões, lições a revisar e os seus sinais) e os canais novos (propostas e metas)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,18 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from studio.workers.agent import brain, catalog, chat, events, journal, learning, memory, settings, status
+from studio.workers.agent import (
+    brain,
+    catalog,
+    channels,
+    chat,
+    events,
+    journal,
+    learning,
+    memory,
+    settings,
+    status,
+)
 
 router = APIRouter(prefix="/api/agent", tags=["agente"])
 
@@ -244,3 +255,79 @@ def review_lesson(lesson_id: str, body: LessonReviewBody) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail="lição não encontrada") from exc
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+# Canais novos (fase 4) ---------------------------------------------------------------------------------------------
+
+
+class ProposalBody(BaseModel):
+    niche: str = Field(min_length=2, max_length=200)
+    note: str = Field(default="", max_length=2000)
+    radar_ids: list[str] = Field(default_factory=list, max_length=8)
+
+
+class AssembleBody(BaseModel):
+    name: str = Field(min_length=2, max_length=200)
+
+
+@router.get("/proposals")
+def list_proposals(limit: int = Query(default=30, ge=1, le=100)) -> list[dict[str, Any]]:
+    return channels.list_proposals(limit)
+
+
+@router.get("/proposals/suggestions")
+def proposal_suggestions() -> list[dict[str, Any]]:
+    """Nichos do radar com canais para modelar."""
+    return channels.suggestions()
+
+
+@router.get("/proposals/{proposal_id}")
+def get_proposal(proposal_id: str) -> dict[str, Any]:
+    try:
+        return channels.get_proposal(proposal_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="proposta não encontrada") from exc
+
+
+@router.post("/proposals")
+def start_proposal(body: ProposalBody) -> dict[str, Any]:
+    """Você pede a proposta de um canal para um nicho (o Claude monta num job)."""
+    try:
+        return channels.start(body.niche, note=body.note, radar_ids=body.radar_ids)
+    except channels.ChannelError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+def _waiting_action(proposal_id: str) -> str:
+    try:
+        row = channels.get_proposal(proposal_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="proposta não encontrada") from exc
+    if row["status"] != "pronta" or not row["action_id"]:
+        raise HTTPException(status_code=409, detail=f"a proposta está '{row['status_label']}'")
+    return row["action_id"]
+
+
+@router.post("/proposals/{proposal_id}/assemble")
+def assemble_proposal(proposal_id: str, body: AssembleBody) -> dict[str, Any]:
+    """Você aprovou: o agente monta o canal no app com o nome escolhido."""
+    action_id = _waiting_action(proposal_id)
+    try:
+        return journal.approve(action_id, args={"nome": body.name})
+    except (journal.ActionNotFound, journal.ActionStateError) as exc:
+        raise _action_error(exc) from exc
+
+
+@router.post("/proposals/{proposal_id}/reject")
+def reject_proposal(proposal_id: str, body: RejectBody | None = None) -> dict[str, Any]:
+    action_id = _waiting_action(proposal_id)
+    try:
+        return journal.reject(action_id, reason=(body.reason if body else ""))
+    except (journal.ActionNotFound, journal.ActionStateError) as exc:
+        raise _action_error(exc) from exc
+
+
+@router.get("/goals")
+def list_goals(channel_id: str | None = Query(default=None, max_length=32),
+               status: str | None = Query(default=None, max_length=20)) -> list[dict[str, Any]]:
+    return channels.list_goals(channel_id, status=status)

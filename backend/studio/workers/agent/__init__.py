@@ -9,4 +9,6 @@ Ele roda dentro do app, enquanto o app está aberto, sem processo à parte no Wi
   job `agent_cycle` em `tasks`), a conversa (`chat`) e as regras por evento (`rules`).
 - Fase 2, o aprendizado: a memória (preferências suas, estratégia, fatos) e a reflexão sobre as suas decisões
   (`memory`), e as previsões, o placar, a revisão das lições e as contas de sinais e de exploração (`learning`).
+- Fase 4, os canais novos: a proposta de canal (job `channel_proposal`), a montagem no app depois da sua aprovação,
+  as metas e o critério de parada (`channels`).
 """

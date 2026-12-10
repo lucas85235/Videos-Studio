@@ -858,3 +858,58 @@ class AgentMemory(Base):
     reason: Mapped[str] = mapped_column(Text, default="")  # por que mudou de status
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
     decided_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+
+
+class ChannelProposal(Base):
+    """Proposta de canal novo (ADR 0006, fase 4): o agente monta a partir de um nicho (do radar ou seu) e você aprova.
+
+    `data` guarda a proposta inteira (público, promessa, persona, nomes, estilo, formato, cadência, horários, 30 ideias
+    com nota, plano de 90 dias, meta, caminhos de dinheiro, riscos e os textos para gerar banner e avatar). `evidence`
+    guarda o que o radar mostrou do nicho e dos canais de referência no momento da proposta.
+    """
+
+    __tablename__ = "channel_proposals"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)  # new_id("cpr")
+    niche: Mapped[str] = mapped_column(String(200), default="")
+    note: Mapped[str] = mapped_column(Text, default="")  # o pedido (seu ou do cérebro)
+    status: Mapped[str] = mapped_column(String(20), default="gerando", index=True)  # gerando|pronta|montada|recusada|falhou
+    data: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    evidence: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    chosen_name: Mapped[str] = mapped_column(String(200), default="")
+    channel_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    job_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    action_id: Mapped[str | None] = mapped_column(String(32), nullable=True)  # a ação "montar_canal" na fila
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reason: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
+    decided_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+
+
+class AgentGoal(Base):
+    """Meta de um canal (ADR 0006): alvo em 90 dias, piso de tração e o ponto de checagem (60 dias ou N vídeos).
+
+    Abaixo do piso no ponto de checagem, o agente propõe pausar ou pivotar, sempre com a sua aprovação.
+    """
+
+    __tablename__ = "agent_goals"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)  # new_id("gol")
+    channel_id: Mapped[str] = mapped_column(ForeignKey("channels.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(20), default="views")  # views|inscritos|videos|receita
+    target: Mapped[float] = mapped_column(Float, default=0.0)
+    floor: Mapped[float] = mapped_column(Float, default=0.0)
+    description: Mapped[str] = mapped_column(Text, default="")
+    baseline: Mapped[float] = mapped_column(Float, default=0.0)
+    current: Mapped[float] = mapped_column(Float, default=0.0)
+    videos: Mapped[int] = mapped_column(Integer, default=0)  # vídeos publicados desde o começo da meta
+    deadline: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    checkpoint_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    checkpoint_videos: Mapped[int] = mapped_column(Integer, default=30)
+    status: Mapped[str] = mapped_column(String(20), default="ativa", index=True)  # ativa|batida|pausada|abandonada
+    plan: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)  # plano de 90 dias
+    proposal_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+    checked_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)

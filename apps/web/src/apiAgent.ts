@@ -175,6 +175,69 @@ export type AgentLearning = {
   explore: { projetos: number; exploracao: number; share: number | null; target: number };
 };
 
+export type ProposalData = {
+  nicho: string;
+  por_que_agora: string;
+  referencias: { id: string; nome: string; url: string; inscritos: number | null; views_por_mes: number | null; veredito: string | null; o_que_modelar: string }[];
+  publico: string;
+  promessa: string;
+  persona: string;
+  nomes: string[];
+  estilo_id: string;
+  formato: 'short' | 'long';
+  cadencia: string;
+  posts_por_dia: number;
+  estoque_minimo: number;
+  horarios: { dias: number[]; hora: string }[];
+  ideias: { titulo: string; angulo: string; nota: number; formato: string }[];
+  plano_90_dias: { periodo: string; objetivo: string; acoes: string[] }[];
+  meta: { tipo: string; alvo: number; piso: number; descricao: string };
+  dinheiro: { caminho: string; como: string; quando: string }[];
+  riscos: string[];
+  banner_prompt: string | null;
+  avatar_prompt: string | null;
+};
+
+/** Proposta de canal novo (fase 4): o agente monta, você aprova, ele cria o canal no app. */
+export type ChannelProposal = {
+  id: string;
+  niche: string;
+  note: string;
+  status: 'gerando' | 'pronta' | 'montada' | 'recusada' | 'falhou';
+  status_label: string;
+  data: Partial<ProposalData>;
+  evidence: { aviso?: string; coleta?: string; nichos?: { nome: string; mediana_views: number; hits_100k: number; rpm_usd: number }[] };
+  chosen_name: string;
+  channel_id: string | null;
+  job_id: string | null;
+  action_id: string | null;
+  error: string | null;
+  reason: string;
+  created_at: string | null;
+  decided_at: string | null;
+};
+
+export type AgentGoal = {
+  id: string;
+  channel_id: string;
+  kind: string;
+  kind_label: string;
+  target: number;
+  floor: number;
+  description: string;
+  current: number;
+  progress: number | null;
+  videos: number;
+  deadline: string | null;
+  checkpoint_at: string | null;
+  checkpoint_videos: number;
+  status: 'ativa' | 'batida' | 'pausada' | 'abandonada';
+  status_label: string;
+  note: string;
+  created_at: string | null;
+  checked_at: string | null;
+};
+
 export type AgentMessage = {
   id: string;
   role: 'voce' | 'agente';
@@ -225,6 +288,8 @@ export const AGENT_SETTINGS_KEY = ['agent', 'settings'] as const;
 export const AGENT_CATALOG_KEY = ['agent', 'catalog'] as const;
 export const AGENT_MEMORY_KEY = ['agent', 'memory'] as const;
 export const AGENT_LEARNING_KEY = ['agent', 'learning'] as const;
+export const AGENT_PROPOSALS_KEY = ['agent', 'proposals'] as const;
+export const AGENT_GOALS_KEY = ['agent', 'goals'] as const;
 
 export const agentApi = {
   status: () => api.get<AgentStatus>('/api/agent/status'),
@@ -257,4 +322,10 @@ export const agentApi = {
   learning: () => api.get<AgentLearning>('/api/agent/learning'),
   reviewLesson: (id: string, keep: boolean, reason = '') =>
     api.post<{ id: string; status: string }>(`/api/agent/lessons/${id}/review`, { keep, reason }),
+  proposals: () => api.get<ChannelProposal[]>('/api/agent/proposals'),
+  proposalSuggestions: () => api.get<{ name: string; channels: number; median: number | null; rpm: number | null }[]>('/api/agent/proposals/suggestions'),
+  startProposal: (niche: string, note = '') => api.post<ChannelProposal>('/api/agent/proposals', { niche, note }),
+  assembleProposal: (id: string, name: string) => api.post<AgentAction>(`/api/agent/proposals/${id}/assemble`, { name }),
+  rejectProposal: (id: string, reason = '') => api.post<AgentAction>(`/api/agent/proposals/${id}/reject`, { reason }),
+  goals: () => api.get<AgentGoal[]>('/api/agent/goals'),
 };

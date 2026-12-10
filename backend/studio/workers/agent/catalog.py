@@ -68,6 +68,7 @@ class ActionSpec:
     youtube_quota: bool = False  # gasta cota do YouTube
     estimate: Callable[[Any], float] | None = None  # custo estimado em US$ (provedores pagos)
     classify: Callable[[Any], tuple[str, int]] | None = None  # categoria e nível que dependem dos argumentos
+    on_reject: Callable[[Any, str], None] | None = None  # o que fazer quando você recusa a proposta
 
     def parse(self, raw: Any) -> Args:
         if raw is None:
@@ -762,6 +763,99 @@ def anotar_preferencia(a: PreferenceArgs, ctx: Ctx) -> dict[str, Any]:
     except memory.AgentMemoryError as exc:
         raise ActionFailed(f"preferência: {exc}") from exc
     return {"texto": f"anotado: {a.texto[:120]}", "feedback_id": feedback_id, "memory_id": mem["id"]}
+
+
+class ChannelProposalArgs(Args):
+    nicho: str = Field(min_length=2, max_length=200)
+    referencias: list[str] = Field(default_factory=list, max_length=8)  # ids de canal do radar
+    observacao: str = Field(default="", max_length=2000)
+
+
+@action("propor_canal", label="Propor um canal novo", category="pesquisa", level=0, args=ChannelProposalArgs,
+        description="monta (job) a proposta de um canal novo para um nicho: público, persona, nomes, estilo, 30 "
+                    "ideias, plano de 90 dias, meta, dinheiro e riscos; referencias = ids de canais do radar. Só com "
+                    "evidência (radar) ou pedido seu; a montagem do canal sempre espera você")
+def propor_canal(a: ChannelProposalArgs, ctx: Ctx) -> dict[str, Any]:
+    from studio.workers.agent import channels
+
+    try:
+        out = channels.start(a.nicho, note=a.observacao, radar_ids=a.referencias, submit=ctx.submit, now=ctx.now)
+    except channels.ChannelError as exc:
+        raise ActionFailed(str(exc)) from exc
+    if out.get("duplicate"):
+        return {"texto": f"já há proposta aberta para {out['niche']}", "proposal_id": out["id"], "duplicada": True}
+    return {"texto": f"proposta de canal em preparo: {out['niche']}", "proposal_id": out["id"],
+            "job_id": out["job_id"]}
+
+
+class AssembleArgs(Args):
+    proposal_id: str = Field(min_length=1, max_length=32)
+    nome: str = Field(min_length=2, max_length=200)
+
+
+def _assemble_rejected(args: Any, reason: str) -> None:
+    from studio.workers.agent import channels
+
+    channels.mark_rejected(args.proposal_id, reason)
+
+
+@action("montar_canal", label="Montar o canal novo no app", category="canais", level=2, args=AssembleArgs,
+        on_reject=_assemble_rejected,
+        description="monta no app o canal de uma proposta pronta (canal, ideias, série inicial, meta, horários e as "
+                    "pendências de criar a conta no YouTube e o banner); nunca cria conta")
+def montar_canal(a: AssembleArgs, ctx: Ctx) -> dict[str, Any]:
+    from studio.workers.agent import channels
+
+    try:
+        return channels.assemble(a.proposal_id, a.nome, now=ctx.now)
+    except channels.ChannelError as exc:
+        raise ActionFailed(str(exc)) from exc
+    except Exception as exc:
+        raise ActionFailed(_http_detail(exc)) from exc
+
+
+class ReviewChannelArgs(Args):
+    channel_id: str = Field(min_length=1, max_length=32)
+    decisao: Literal["pausar", "pivotar", "continuar"]
+    motivo: str = Field(min_length=3, max_length=2000)
+    novo_nicho: str = Field(default="", max_length=200)
+
+
+@action("revisar_canal", label="Pausar, pivotar ou continuar um canal", category="canais", level=2,
+        args=ReviewChannelArgs,
+        description="canal abaixo do piso da meta no ponto de checagem: pausar (para a produção do agente), pivotar "
+                    "(novo_nicho) ou continuar mais 30 dias")
+def revisar_canal(a: ReviewChannelArgs, ctx: Ctx) -> dict[str, Any]:
+    from studio.workers.agent import channels
+
+    try:
+        return channels.review(a.channel_id, a.decisao, a.motivo, a.novo_nicho, now=ctx.now)
+    except channels.ChannelError as exc:
+        raise ActionFailed(str(exc)) from exc
+
+
+class GoalArgs(Args):
+    channel_id: str = Field(min_length=1, max_length=32)
+    tipo_meta: Literal["views", "inscritos", "videos", "receita"]
+    alvo: float = Field(gt=0)
+    piso: float = Field(ge=0)
+    descricao: str = Field(default="", max_length=400)
+
+
+@action("definir_meta", label="Definir a meta do canal", category="estrategia", level=2, args=GoalArgs,
+        description="meta de 90 dias do canal (alvo) com o piso de tração aos 60 dias; troca a meta ativa")
+def definir_meta(a: GoalArgs, ctx: Ctx) -> dict[str, Any]:
+    from studio.workers.agent import channels
+
+    try:
+        goal = channels.create_goal(a.channel_id, {"tipo": a.tipo_meta, "alvo": a.alvo, "piso": a.piso,
+                                                   "descricao": a.descricao}, now=ctx.now)
+    except channels.ChannelError as exc:
+        raise ActionFailed(str(exc)) from exc
+    except Exception as exc:
+        raise ActionFailed(_http_detail(exc)) from exc
+    return {"texto": f"meta: {a.alvo:g} {channels.GOAL_KINDS[a.tipo_meta]} em 90 dias (piso {a.piso:g})",
+            "goal_id": goal["id"], "channel_id": a.channel_id}
 
 
 class MemoryArgs(Args):
